@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The test program doubles as the update, which is started with -version.
@@ -28,10 +29,24 @@ func TestNewer(t *testing.T) {
 		want            bool
 	}{
 		{"1.2.3", "v1.2.4", true}, {"1.9.0", "v1.10.0", true}, {"1.2.3", "v1.2.3", false},
-		{"2.0.0", "v1.9.9", false}, {"dev", "v1.0.0", true}, {"a1b2c3d", "v1.0.0", true}, {"1.0.0", "nightly", false},
+		{"2.0.0", "v1.9.9", false}, {"1.0.0", "nightly", false},
 	} {
 		if got := newer(c.current, c.latest); got != c.want {
 			t.Errorf("newer(%q, %q) = %v", c.current, c.latest, got)
+		}
+	}
+}
+
+func TestUnreleasedBuildsGoByDate(t *testing.T) {
+	u := release(t, nil, "")
+	u.Version = "a1b2c3d"
+	for built, want := range map[string]bool{"2026-04-30T12:00:00Z": true, "2026-05-02T12:00:00Z": false} {
+		var err error
+		if u.Built, err = time.Parse(time.RFC3339, built); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := u.Check(context.Background()); err != nil || r.Newer != want {
+			t.Errorf("built %s: newer = %v, %v", built, r.Newer, err)
 		}
 	}
 }
@@ -43,7 +58,7 @@ func release(t *testing.T, program []byte, sum string) *Updater {
 	answer := func(path, body string) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
 	}
-	answer("/latest", `{"tag_name":"v2.0.0","html_url":"https://github.com/x"}`)
+	answer("/latest", `{"tag_name":"v2.0.0","html_url":"https://github.com/x","published_at":"2026-05-01T12:00:00Z"}`)
 	answer("/dl/v2.0.0/agent", string(program))
 	answer("/dl/v2.0.0/SHA256SUMS.txt", sum+"  agent\n")
 	srv := httptest.NewServer(mux)

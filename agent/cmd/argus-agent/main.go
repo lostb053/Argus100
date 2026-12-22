@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,18 +44,32 @@ import (
 )
 
 // Set at build time with -ldflags "-X main.version=... -X main.defaultTray=true".
-// The tray build (argus-agent-tray.exe, a GUI program with no console) sets
+// The Windows build is a GUI program, which gets no console of its own. It sets
 // defaultTray so a double-click starts it in the tray.
 var (
 	version     = "dev"
 	defaultTray = "false"
 	// asset is this build's file name in a release, for updating.
 	asset = ""
+	// built is when a build that is no release was made, in seconds since 1970.
+	built = "0"
 )
 
 var errRestart = errors.New("restarting after an update")
 
+func newUpdater() (*update.Updater, error) {
+	u, err := update.New(version, asset)
+	if err != nil {
+		return nil, err
+	}
+	if sec, err := strconv.ParseInt(built, 10, 64); err == nil {
+		u.Built = time.Unix(sec, 0)
+	}
+	return u, nil
+}
+
 func main() {
+	attachConsole()
 	cfgPath := flag.String("config", "", "path to the config file (default: config.yaml next to the program, then /etc/argus-agent/config.yaml)")
 	once := flag.Bool("once", false, "collect every host once, print the JSON and exit")
 	trayMode := flag.Bool("tray", defaultTray == "true", "show an icon in the Windows notification area")
@@ -425,7 +440,7 @@ func (a *agent) serviceProblems() []health.Problem {
 
 // updates offers updating from the page.
 func (a *agent) updates() api.Updates {
-	u, err := update.New(version, asset)
+	u, err := newUpdater()
 	if err != nil {
 		a.log.Error("no updates", "err", err)
 		return api.Updates{}
@@ -435,7 +450,7 @@ func (a *agent) updates() api.Updates {
 }
 
 func updateProgram() error {
-	u, err := update.New(version, asset)
+	u, err := newUpdater()
 	if err != nil {
 		return err
 	}
@@ -543,6 +558,7 @@ func runTray(cfgPath string, background bool) error {
 	if !tray.Supported {
 		return tray.Run(tray.Options{})
 	}
+	leaveConsole()
 	abs, err := filepath.Abs(cfgPath)
 	if err != nil {
 		abs = cfgPath
