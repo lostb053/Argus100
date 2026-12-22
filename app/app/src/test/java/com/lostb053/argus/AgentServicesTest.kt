@@ -25,6 +25,9 @@ class AgentServicesTest {
         const val SONARR = "sonarr"
         const val RADARR = "radarr"
         const val FILES = "files"
+        const val AG_SONARR = "ag:sonarr"
+        const val AG_FILES = "ag:files"
+        const val NEW_URL = "http://new"
         const val AGENT = "ag"
         const val MY_PC = "mypc"
         const val PC_NAME = "My PC"
@@ -66,13 +69,13 @@ class AgentServicesTest {
     @Test fun mergesUnderTheHostsAlreadyKnown() {
         val c = AgentServices.parse(body).copy(keys = mapOf(SONARR to "k"))
         val m = AgentServices.merge(config(), mapOf(AGENT to c))
-        assertEquals(listOf(AGENT, "ag:sonarr", "ag:radarr", "ag:files"), m.config.services.map { it.id })
+        assertEquals(listOf(AGENT, AG_SONARR, "ag:radarr", AG_FILES), m.config.services.map { it.id })
         val sonarr = m.config.services[1]
         assertEquals(MY_PC, sonarr.hostId) // same address, so the same host
         assertEquals("k", sonarr.apiKey)
         assertEquals(listOf(PC_NAME, "NAS"), m.config.hosts.map { it.name })
         assertEquals("ag:nas", m.config.services[3].hostId)
-        assertTrue(m.status.getValue("ag:sonarr").online)
+        assertTrue(m.status.getValue(AG_SONARR).online)
         // Without an answer from the agent nothing changes.
         assertEquals(config(), AgentServices.merge(config(), emptyMap()).config)
     }
@@ -80,12 +83,12 @@ class AgentServicesTest {
     @Test fun trustsAnAgentThatJustAnswered() {
         val m = AgentServices.merge(config(), mapOf(AGENT to AgentServices.parse(body)))
         // Radarr has no result yet, so the phone has to check it.
-        assertEquals(setOf("ag:sonarr", "ag:files"), AgentServices.checkedBy(setOf(AGENT), m).keys)
+        assertEquals(setOf(AG_SONARR, AG_FILES), AgentServices.checkedBy(setOf(AGENT), m).keys)
         assertTrue(AgentServices.checkedBy(emptySet(), m).isEmpty())
         val before = ServiceStatus(true, url = "http://old", details = listOf("version" to "4"))
-        val up = AgentServices.withoutAsking(m.status.getValue("ag:sonarr"), before, "http://new")
-        assertEquals(listOf(true, 9L, "http://new", before.details), listOf(up.online, up.latencyMs, up.url, up.details))
-        val down = AgentServices.withoutAsking(m.status.getValue("ag:files"), before, "http://new")
+        val up = AgentServices.withoutAsking(m.status.getValue(AG_SONARR), before, NEW_URL)
+        assertEquals(listOf(true, 9L, NEW_URL, before.details), listOf(up.online, up.latencyMs, up.url, up.details))
+        val down = AgentServices.withoutAsking(m.status.getValue(AG_FILES), before, NEW_URL)
         assertEquals(listOf(false, "connection refused", emptyList<Any>()), listOf(down.online, down.error, down.details))
     }
 
@@ -96,7 +99,7 @@ class AgentServicesTest {
         val cfg = config(withKey, noKey, other)
         val c = AgentServices.parse(body)
         val m = AgentServices.merge(cfg, mapOf(AGENT to c))
-        assertEquals(listOf(AGENT, "s1", "r1", "x1", "ag:files"), m.config.services.map { it.id })
+        assertEquals(listOf(AGENT, "s1", "r1", "x1", AG_FILES), m.config.services.map { it.id })
         // The key exists only on the phone, so that service is not offered for removal.
         assertEquals(listOf("r1"), AgentServices.replaceable(cfg, c).map { it.id })
         assertEquals(listOf("s1", "r1"), AgentServices.replaceable(cfg, c.copy(keys = mapOf(SONARR to "k"))).map { it.id })
