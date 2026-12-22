@@ -612,7 +612,7 @@ func pageURL(cfg *config.Config) string {
 	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/"}
 	// Encode the fragment by hand: url.URL would escape it a second time, and
 	// the page decodes it with decodeURIComponent, which does not read "+" as a space.
-	return u.String() + "#token=" + strings.ReplaceAll(url.QueryEscape(cfg.Token), "+", "%20")
+	return u.String() + "#" + strings.ReplaceAll(url.Values{"token": {cfg.Token}}.Encode(), "+", "%20")
 }
 
 // buildTargets also adds a switch to a.docker for each host it can list. A host

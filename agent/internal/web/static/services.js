@@ -374,11 +374,11 @@ function backupDialog() {
     save: "Save backup",
     onSave: async () => {
       if (pass.value !== again.value) throw new Error("The passwords differ");
-      const r = await fetch("/v1/backup", {
+      const answer = await fetch("/v1/backup", {
         method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ password: pass.value }), cache: "no-store",
       });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
-      const link = el("a", { href: URL.createObjectURL(await r.blob()), download: `argus-agent-${new Date().toISOString().slice(0, 10)}.zip` });
+      if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || `HTTP ${answer.status}`);
+      const link = el("a", { href: URL.createObjectURL(await answer.blob()), download: `argus-agent-${new Date().toISOString().slice(0, 10)}.zip` });
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     },
@@ -399,8 +399,8 @@ function restoreDialog() {
       const form = new FormData();
       form.append("password", pass.value);
       form.append("file", file.files[0]);
-      const r = await fetch("/v1/restore", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      const answer = await fetch("/v1/restore", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+      if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || `HTTP ${answer.status}`);
       openDialog({ title: "Restoring", content: el("p", {}, "The backup is fine. The agent is restarting with it…") });
       await waitForRestart(agent.startedAt);
       return false;
@@ -413,8 +413,8 @@ function restoreDialog() {
 async function waitForRestart(before) {
   for (let i = 0; i < 60; i++) {
     await new Promise((done) => { setTimeout(done, 1000); });
-    const r = await fetch("/v1/status", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
-    if (r?.status === 401 || (r?.ok && (await r.json()).agent.startedAt !== before)) {
+    const answer = await fetch("/v1/status", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
+    if (answer?.status === 401 || (answer?.ok && (await answer.json()).agent.startedAt !== before)) {
       location.reload();
       return;
     }
