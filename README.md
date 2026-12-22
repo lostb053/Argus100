@@ -12,6 +12,13 @@ An Android app that keeps an eye on your home server, and a small agent that doe
 
 You can use the app on its own. With the agent, you scan one QR code instead of adding every service by hand.
 
+![The agent on Windows: two machines, their processor and memory over the day, and the services](docs/pictures/overview.png)
+
+<p>
+  <img src="docs/pictures/services.png" width="49%" alt="Services with their last 24 hours">
+  <img src="docs/pictures/machines.png" width="49%" alt="One machine: disks, drive health and containers">
+</p>
+
 ## Download
 
 From the [latest release](https://github.com/lostb053/Argus100/releases/latest):
@@ -19,7 +26,8 @@ From the [latest release](https://github.com/lostb053/Argus100/releases/latest):
 | File | For |
 |---|---|
 | `Argus.apk` | Android 8.0 or newer |
-| `argus-agent-tray-windows-amd64.exe` | The agent on your own Windows PC, with a tray icon |
+| `argus-agent-setup.exe` | The agent on your own Windows PC, with a window and a tray icon |
+| `argus-agent-tray-windows-amd64.exe` | The same without an installer |
 | `argus-agent-windows-amd64.exe` | The agent as a Windows service |
 | `argus-agent-linux-amd64` | The agent on 64-bit Linux with systemd |
 
@@ -29,7 +37,7 @@ Both can update themselves from their settings.
 
 1. Install the agent on a machine that is always on.
 
-   **Windows PC:** put the tray program in a folder of its own, with [`config.example.yaml`](agent/config.example.yaml) saved there as `config.yaml`. Set your addresses, a token and your hosts, then start the program.
+   **Windows PC:** run `argus-agent-setup.exe`. It needs no administrator. The program isn't signed, so Windows may warn about it: choose **More info > Run anyway**.
 
    **Linux:** download `install-linux.sh` as well and run it with the address your phone will use:
 
@@ -37,8 +45,8 @@ Both can update themselves from their settings.
    sudo sh install-linux.sh --listen 192.168.1.10:7780
    ```
 
-2. Open the agent's page on that machine, from the tray icon or at `http://127.0.0.1:7780`. Add your hosts under **Settings** and click **Find services** under **Services**.
-3. In the app, go to **Settings > Scan agent code** and scan the code from the agent's **Settings** page.
+2. Add your other machines and services. On Windows, in the window: **Add a machine**, then **Services > More > Find services**. On Linux, with `argus-agent help` in a terminal, or on the agent's page at `http://127.0.0.1:7780`.
+3. In the app, go to **Settings > Scan agent code** and scan the code under **Phone** in the window. On Linux, `argus-agent pair` shows it in the terminal.
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
@@ -67,10 +75,11 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 ```sh
 cd app && ./gradlew assembleRelease             # needs JDK 17 and the Android SDK
 cd agent && go build ./cmd/argus-agent          # needs Go
+cd desktop && dotnet publish -r win-x64         # the Windows app; needs .NET 10 and the C++ build tools
 ```
 
 Pushing a tag such as `v1.2.0` builds and publishes a release.
 
 ## Licence
 
-[MIT](LICENSE). The libraries used are listed with their licences in the app under **Settings > About** and on the agent's page.
+[MIT](LICENSE). The libraries used are listed with their licences in the app under **Settings > About** on the agent's page, and in the Windows app under **Settings > Licences**.

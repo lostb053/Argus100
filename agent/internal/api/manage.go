@@ -30,6 +30,8 @@ type Services struct {
 	Docker Docker
 	// Updates may be empty, for no updating.
 	Updates Updates
+	// Setup may be empty, for a config that is only edited by hand.
+	Setup Setup
 	// Backups may be empty, for none.
 	Backups Backups
 }
@@ -78,6 +80,7 @@ func (s Services) register(mux *http.ServeMux, token string) {
 	s.Docker.register(local)
 	s.Updates.register(mux, token)
 	s.Backups.register(local)
+	s.Setup.register(mux, token)
 	local("GET /v1/manage", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"types": services.Types})
 	})

@@ -48,6 +48,8 @@ type Result struct {
 	// Reconnected is true when the route's connection had been lost and was set
 	// up again during this poll.
 	Reconnected bool
+	// Snapshot is what it collected, or nil.
+	Snapshot *collect.Snapshot
 }
 
 // connector is implemented by collectors that hold a connection.
@@ -183,7 +185,7 @@ func (p *Poller) PollOnce(ctx context.Context, t Target) {
 	for _, o := range outcomes {
 		if p.record != nil {
 			// The same time on every route is what lets the log compare them.
-			p.record(Result{Host: t.Name, Source: o.source, At: start, Took: o.took, Err: o.err, Reconnected: o.reconnected})
+			p.record(Result{Host: t.Name, Source: o.source, At: start, Took: o.took, Err: o.err, Reconnected: o.reconnected, Snapshot: o.snap})
 		}
 	}
 	p.store(t.Name, best, outcomes, start)

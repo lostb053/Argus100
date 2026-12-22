@@ -3,7 +3,7 @@ version = 1
 # The terminal emulator comes from Termux and is kept as it is there.
 exclude_patterns = ["app/app/src/main/java/com/termux/**"]
 
-test_patterns = ["agent/**/*_test.go", "app/app/src/test/**"]
+test_patterns = ["agent/**/*_test.go", "app/app/src/test/**", "desktop/tests/**"]
 
 [[analyzers]]
 name = "go"
@@ -28,6 +28,9 @@ name = "javascript"
 
   [analyzers.meta]
   environment = ["browser"]
+
+[[analyzers]]
+name = "csharp"
 
 [[analyzers]]
 name = "shell"

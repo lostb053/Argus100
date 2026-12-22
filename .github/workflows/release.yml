@@ -36,6 +36,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: dist
+          pattern: "{Argus.apk,argus-agent-*}" # the parts are inside these
           merge-multiple: true
       - name: Publish
         env:

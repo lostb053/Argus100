@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/tray"
 	"github.com/lostb053/Argus100/agent/internal/update"
+	"github.com/lostb053/Argus100/agent/internal/window"
 	"github.com/lostb053/Argus100/agent/internal/winservice"
 )
 
@@ -56,6 +58,7 @@ func main() {
 	cfgPath := flag.String("config", "", "path to the config file (default: config.yaml next to the program, then /etc/argus-agent/config.yaml)")
 	once := flag.Bool("once", false, "collect every host once, print the JSON and exit")
 	trayMode := flag.Bool("tray", defaultTray == "true", "show an icon in the Windows notification area")
+	background := flag.Bool("background", false, "with -tray: start without opening the window, as when signing in")
 	install := flag.Bool("install-service", false, "register as a Windows service with this -config, and start it (administrator)")
 	remove := flag.Bool("remove-service", false, "stop and remove the Windows service (administrator)")
 	installReader := flag.Bool("install-drive-reader", false, "let a scheduled task read external drives (Windows, administrator)")
@@ -106,7 +109,7 @@ func main() {
 	case *once:
 		err = runOnce(path)
 	case *trayMode:
-		err = runTray(path)
+		err = runTray(path, *background)
 	default:
 		err = runConsole(path)
 	}
@@ -149,7 +152,9 @@ type agent struct {
 	// services is empty until serve opens it.
 	services atomic.Pointer[services.Monitor]
 	docker   dockerSwitches
-	// restart gets a value when an update was installed.
+	// canAutostart is set for the tray app.
+	canAutostart bool
+	// restart gets a value when the agent should start again.
 	restart chan struct{}
 }
 
@@ -315,6 +320,8 @@ func (a *agent) openReliability() api.ReliabilitySource {
 		}
 		if r.Err != nil {
 			e.Error = r.Err.Error()
+		} else if r.Snapshot.CPU != nil && r.Snapshot.Memory != nil {
+			e.CPU, e.Memory = &r.Snapshot.CPU.Percent, &r.Snapshot.Memory.UsedPercent
 		}
 		if err := store.Add(e); err != nil {
 			a.log.Error("reliability log write", "err", err)
@@ -325,7 +332,7 @@ func (a *agent) openReliability() api.ReliabilitySource {
 
 // openServices opens the list of services and starts their checks.
 func (a *agent) openServices() api.Services {
-	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates()}
+	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates(), Setup: a.setup()}
 	for _, h := range a.cfg.Hosts {
 		if h.SSH != nil {
 			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User, Key: func() ([]byte, error) {
@@ -529,7 +536,7 @@ func fileLog(dir string) (log *slog.Logger, path string, done func()) {
 
 // runTray logs to a file beside the config, since the tray build has no
 // console, and hands the agent to the tray.
-func runTray(cfgPath string) error {
+func runTray(cfgPath string, background bool) error {
 	if !tray.Supported {
 		return tray.Run(tray.Options{})
 	}
@@ -538,14 +545,32 @@ func runTray(cfgPath string) error {
 		abs = cfgPath
 	}
 	dir := filepath.Dir(abs)
+	first, err := config.CreateMissing(abs)
+	if err != nil {
+		return err
+	}
+	open := func(string) {}
+	if cfg, err := config.Load(abs); err == nil {
+		open = func(logPath string) { window.Open(dir, pageURL(cfg), logPath) }
+		if alreadyRunning(cfg) {
+			if !background {
+				open("")
+			}
+			return nil
+		}
+	}
 	log, logPath, closeLog := fileLog(dir)
 	defer closeLog()
+	if first {
+		log.Info("made a new config", "path", abs)
+	}
 
 	a, err := newAgent(abs, log, serving)
 	if err != nil {
 		log.Error("cannot start", "err", err)
 		return err
 	}
+	a.canAutostart = true
 	names := make([]string, len(a.targets))
 	for i, t := range a.targets {
 		names[i] = t.Name
@@ -566,12 +591,23 @@ func runTray(cfgPath string) error {
 			return err
 		},
 		Check: func() error { return checkConfig(abs, log) },
-		Log:   log,
+		Open:  func() { open(logPath) },
+		// Whoever starts it by hand wants to see it.
+		OpenNow: !background,
+		Log:     log,
 	})
 	if errors.Is(err, tray.ErrRestart) {
 		return relaunch()
 	}
 	return err
+}
+
+// alreadyRunning reports whether an agent answers where this one would listen.
+func alreadyRunning(cfg *config.Config) bool {
+	c := newClient(cfg)
+	c.http.Timeout = 2 * time.Second
+	_, err := c.status()
+	return err == nil
 }
 
 // checkConfig loads the config the way a start would, without connecting to
@@ -592,7 +628,11 @@ func relaunch() error {
 	if err != nil {
 		return fmt.Errorf("restart: %w", err)
 	}
-	cmd := exec.Command(exe, os.Args[1:]...) //nolint:gosec // this program, with the arguments it was started with
+	args := os.Args[1:]
+	if (defaultTray == "true" || slices.Contains(args, "-tray")) && !slices.Contains(args, "-background") {
+		args = append(slices.Clone(args), "-background") // its window is still there
+	}
+	cmd := exec.Command(exe, args...) //nolint:gosec // this program, with the arguments it was started with
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("restart: %w", err)
 	}

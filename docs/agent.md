@@ -139,14 +139,17 @@ Every poll is logged and kept for 90 days. `GET /v1/reliability` and the page su
 
 Time when the agent was not running (or its PC was asleep) is not counted as downtime.
 
-## Windows tray app
+## The Windows app
 
-`argus-agent-tray-windows-amd64.exe` is the same agent built as a GUI program: double-click it and it runs in the notification area, with no console window.
+`argus-agent-setup.exe` installs the agent for you alone, in `%LOCALAPPDATA%\Programs\Argus Agent`. `argus-agent-tray-windows-amd64.exe` is the same program without an installer: put it in a folder of its own. The first start makes a config that watches this computer and answers only this computer.
 
-- The icon is green when everything is fine, amber at 80%, red at 90% or when a host stops reporting, grey while starting.
-- The menu shows one line per host (`server · CPU 10% · RAM 27% · disk / 21%`), plus **Open Argus Agent** (a window of its own; clicking the icon does the same), **Open in browser**, **Open config folder**, **Open log**, **Restart (reload config)** and **Quit**.
-- After editing `config.yaml`, choose **Restart (reload config)**. The new config is checked first: if it has a mistake, a message says what is wrong and the agent keeps running with the old one.
-- It reads `config.yaml` from its own folder and writes `argus-agent.log` there.
+- **The window** shows and changes everything: machines, services, phones, backups and updates. It is a separate program that runs only while it is open; closing it leaves the agent running. Drag cards to rearrange them, or use Alt and the arrow keys. Ctrl and a number opens a page.
+- **The icon** beside the clock is green when everything is fine, amber at 80%, red at 90% or when a machine stops reporting, grey while starting. Click it to open the window.
+- **Its menu** has a line per machine, plus **Open in browser**, **Open config folder**, **Open log**, **Restart (reload config)** and **Quit**. After editing `config.yaml` by hand, choose **Restart**. A config with a mistake is not used: a message says what is wrong.
+- **Adding a machine over SSH** shows the fingerprint of its host key and asks whether it is the right one. The agent then keeps the key encrypted in its database.
+- **Uninstalling** leaves the config and the data in the folder.
+
+A build from source has no window and opens the page in the browser. To include it, publish `desktop/`, zip the result to `agent/internal/window/window.zip` and build the agent with `-tags window`.
 
 The console build accepts `-tray` too. On Linux `-tray` is refused: run it as a service instead.
 

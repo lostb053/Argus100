@@ -1,0 +1,193 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+
+namespace Argus.Desktop.Tests;
+
+/// <summary>Answers like an agent, with made-up machines, and keeps what it was asked to change.</summary>
+public sealed class FakeAgent : IDisposable
+{
+    static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    readonly HttpListener listener = new();
+    readonly int port;
+    DateTimeOffset started = DateTimeOffset.Now.AddDays(-3);
+
+    public ConcurrentQueue<(string Request, JsonElement Body)> Changes { get; } = new();
+    /// <summary>The next change is refused with this.</summary>
+    public string? Refuse { get; set; }
+    public bool Trouble { get; init; }
+    public bool Empty { get; init; }
+    public bool Network { get; set; } = true;
+
+    public FakeAgent()
+    {
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        _ = Serve();
+    }
+
+    public AgentClient Client() => new($"http://127.0.0.1:{port}/#token=not%20a%20secret");
+
+    async Task Serve()
+    {
+        while (listener.IsListening)
+        {
+            HttpListenerContext c;
+            try { c = await listener.GetContextAsync(); }
+            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
+            try { await Answer(c); }
+            catch (HttpListenerException) { } // the window went away
+        }
+    }
+
+    async Task Answer(HttpListenerContext c)
+    {
+        var request = $"{c.Request.HttpMethod} {c.Request.Url!.AbsolutePath}";
+        var (code, body) = (200, (object?)null);
+        if (c.Request.Headers["Authorization"] != "Bearer not a secret") code = 401;
+        else if (c.Request.HttpMethod == "GET") body = Get(request);
+        else
+        {
+            var text = await new StreamReader(c.Request.InputStream).ReadToEndAsync();
+            Changes.Enqueue((request, text.StartsWith('{') ? JsonDocument.Parse(text).RootElement.Clone() : default));
+            if (Refuse is { } why) (code, body, Refuse) = (400, new { error = why }, null);
+            else body = Change(request);
+        }
+        if (body is null && code == 200) code = 404;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(body, Web);
+        c.Response.StatusCode = code;
+        await c.Response.OutputStream.WriteAsync(bytes);
+        c.Response.Close();
+    }
+
+    object Change(string request)
+    {
+        if (request.StartsWith("PUT /v1/machines/", StringComparison.Ordinal) || request is "PUT /v1/setup/network" or "POST /v1/update") started = DateTimeOffset.Now;
+        if (request == "PUT /v1/setup/network") Network = true;
+        return request switch
+        {
+            "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
+            "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
+            _ => new { ok = true },
+        };
+    }
+
+    object? Get(string request) => request switch
+    {
+        "GET /v1/status" => Status(),
+        "GET /v1/services" => Services(),
+        "GET /v1/manage" => new { types = new object[] { new { id = "generic", label = "Website" }, new { id = "jellyfin", label = "Jellyfin", keyHint = "API key", port = 8096, fetch = true }, new { id = "sonarr", label = "Sonarr", keyHint = "API key", port = 8989, fetch = true } } },
+        "GET /v1/history" => History(),
+        "GET /v1/reliability" => Reliability(),
+        "GET /v1/setup" => new
+        {
+            machines = new object[] { new { name = "desktop", mode = "local" }, new { name = "server", mode = "ssh", address = "192.168.1.10:22", user = "argus" } },
+            listen = new[] { Network ? "0.0.0.0:7780" : "127.0.0.1:7780" }, network = Network, writable = true, config = @"C:\Users\you\AppData\Local\Argus Agent\config.yaml", data = "", autostart = true,
+        },
+        "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
+        "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
+        "GET /v1/drive-reader" => new { useful = true, on = true },
+        "GET /v1/update" => new { current = "1.0.0", latest = "1.1.0", newer = true, page = "https://example.com" },
+        _ => null,
+    };
+
+    object Status()
+    {
+        var now = DateTimeOffset.Now.AddSeconds(-2);
+        object Disk(string mount, string fs, double total, double percent) => new { mount, fs, total = (long)(total * 1e9), used = (long)(total * 1e7 * percent), free = (long)(total * 1e7 * (100 - percent)), usedPercent = percent };
+        object Container(string name, string ports, double cpu, long memory, bool up = true) => new { kind = "docker", name, state = up ? "running" : "exited", detail = up ? "Up 12 days" : "Exited (1) 5 minutes ago", up, trouble = !up, watched = false, image = name, project = "media", ports = new[] { ports }, cpuPercent = cpu, memory = memory << 20 };
+        var hosts = new List<object>
+        {
+            new
+            {
+                name = "desktop", source = "local", ok = true, level = "ok", collectedAt = now, durationMs = 40, host = new { hostname = "DESKTOP", os = "windows", platform = "Windows 11 Pro", kernel = "26100", uptimeSec = 51000 },
+                cpu = new { cores = 12, percent = 23.0 }, memory = new { total = 32L << 30, used = 17L << 30, usedPercent = 53.0, swapTotal = 0, swapUsed = 0 },
+                disks = new[] { Disk("C:", "NTFS", 512, 61), Disk("D:", "NTFS", 2000, 38) },
+                drives = new object[] { new { device = "nvme0", model = "Samsung SSD 990 PRO", type = "NVMe", size = 2000L << 30, passed = true, tempC = 41, powerOnHours = 6100, wearPercent = 3 } },
+            },
+        };
+        if (!Empty)
+            hosts.Add(new
+            {
+                name = "server", source = "ssh", ok = true, level = Trouble ? "crit" : "ok", collectedAt = now, durationMs = 210, routes = new[] { new { source = "ssh", ok = true, durationMs = 210 } },
+                host = new { hostname = "server", os = "linux", platform = "Debian GNU/Linux 13 (trixie)", kernel = "6.12", uptimeSec = 3500000, load = new[] { 0.31, 0.42, 0.38 } },
+                cpu = new { cores = 8, percent = 7.0 }, memory = new { total = 16L << 30, used = 6L << 30, usedPercent = 38.0, swapTotal = 1L << 30, swapUsed = 90L << 20 },
+                disks = new[] { Disk("/", "ext4", 250, 34), Disk("/media", "ext4", 4000, Trouble ? 94 : 71) },
+                drives = new object[]
+                {
+                    new { device = "sda", model = "WDC WD40EFPX", type = "HDD", size = 4000L << 30, passed = true, tempC = 36, powerOnHours = 14300 },
+                    new { device = "nvme0n1", model = "Crucial P3", type = "NVMe", size = 250L << 30, passed = true, tempC = 39, powerOnHours = 14300, wearPercent = 8 },
+                },
+                units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
+            });
+        var problems = Trouble ? new object[] { new { key = "disk", host = "server", level = "crit", text = "/media is 94% full" }, new { key = "service", host = "", level = "down", text = "Navidrome is down: connection refused" } } : [];
+        return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems };
+    }
+
+    object Services()
+    {
+        if (Empty) return new { hosts = Array.Empty<object>(), services = Array.Empty<object>(), keysShared = false };
+        object Service(string id, string name, string type, int servicePort, int ms, double lost = 0) => new
+        {
+            id, name, type, host = "h1", scheme = "http", port = servicePort, path = "", hasKey = type != "generic",
+            status = Trouble && id == "s5" ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
+            uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0) },
+        };
+        return new
+        {
+            hosts = new object[] { new { id = "h1", name = "Server", addresses = new object[] { new { label = "LAN", address = "192.168.1.10", priority = 1, ssid = "Home" }, new { label = "WireGuard", address = "10.0.0.1", priority = 2 } } } },
+            services = new[]
+            {
+                Service("s1", "Jellyfin", "jellyfin", 8096, 18), Service("s2", "Sonarr", "sonarr", 8989, 9), Service("s3", "Radarr", "generic", 7878, 11, 0.06), Service("s4", "Vaultwarden", "generic", 8222, 6),
+                Service("s5", "Navidrome", "generic", 4533, 7, 0.4), Service("s6", "Home Assistant", "generic", 8123, 24), Service("s7", "Paperless", "generic", 8000, 31), Service("s8", "Website", "generic", 443, 88),
+            },
+            keysShared = true,
+        };
+    }
+
+    object History()
+    {
+        var to = DateTimeOffset.Now;
+        var from = to.AddDays(-1);
+        object Host(string name, double cpu, double memory, int seed)
+        {
+            var r = new Random(seed);
+            return new
+            {
+                name, points = Enumerable.Range(0, 144).Select(i => new
+                {
+                    at = from.ToUnixTimeSeconds() + i * 600, cpu = cpu + 6 * Math.Sin(i / 14.0 + seed) + r.NextDouble() * 6 + (r.NextDouble() < 0.05 ? 35 : 0), memory = memory + 5 * Math.Sin(i / 30.0 + seed),
+                }),
+            };
+        }
+        return new { from, to, stepSec = 600, hosts = new[] { Host("desktop", 18, 52, 1), Host("server", 8, 38, 2) } };
+    }
+
+    static object Reliability()
+    {
+        object Window(string name, int polls, int failures, int outages) => new
+        {
+            name, polls, failures, successPercent = 100.0 * (polls - failures) / polls, failuresByKind = failures > 0 ? new Dictionary<string, int> { ["timeout"] = failures } : null, onlyThisRoute = 0,
+            outages, downtimeSec = failures * 30, recoveredDrops = 1, medianMs = 210, p95Ms = 340,
+        };
+        object Route(string name, string source, int failures) => new
+        {
+            name, source, since = DateTimeOffset.Now.AddDays(-30), windows = new[] { Window("24h", 2880, failures, failures > 0 ? 1 : 0), Window("7d", 20160, failures * 2, failures > 0 ? 2 : 0), Window("30d", 86400, failures * 4, failures > 0 ? 3 : 0) },
+            outages = failures > 0 ? new[] { new { start = DateTimeOffset.Now.AddHours(-9), end = DateTimeOffset.Now.AddHours(-8.8), ongoing = false, durationSec = 660, kind = "timeout", error = "i/o timeout" } } : [],
+        };
+        return new { generatedAt = DateTimeOffset.Now, hosts = new[] { Route("desktop", "local", 0), Route("server", "ssh", 22) } };
+    }
+
+    // One white pixel: what it says does not matter here.
+    const string Code = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+    public void Dispose() => listener.Close();
+}

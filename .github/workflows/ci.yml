@@ -103,17 +103,42 @@ jobs:
           cache-dependency-path: agent/go.sum
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
+  # The Windows app. It goes into the tray build below, so that stays one file.
+  window:
+    name: window
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run --project tests
+      - name: Build
+        run: |
+          $version = if ($env:ARGUS_VERSION) { $env:ARGUS_VERSION } else { '0.0.0' }
+          dotnet publish Argus.Desktop.csproj -c Release -r win-x64 -p:Version=$version -o out
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem out | Format-Table Name, Length
+          Compress-Archive out/* window.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: part-window
+          path: desktop/window.zip
+
   agent-build:
     name: agent build
-    needs: agent-test
+    needs: [agent-test, window]
     runs-on: ubuntu-latest
     strategy:
       matrix:
         include:
-          - { goos: linux, name: argus-agent-linux-amd64, flags: "" }
-          - { goos: windows, name: argus-agent-windows-amd64.exe, flags: "" }
-          # A program without a console window that starts in the tray.
-          - { goos: windows, name: argus-agent-tray-windows-amd64.exe, flags: "-H=windowsgui -X main.defaultTray=true" }
+          - { goos: linux, name: argus-agent-linux-amd64, flags: "", tags: "" }
+          - { goos: windows, name: argus-agent-windows-amd64.exe, flags: "", tags: "" }
+          # A program without a console that starts in the tray and has a window.
+          - { goos: windows, name: argus-agent-tray-windows-amd64.exe, flags: "-H=windowsgui -X main.defaultTray=true", tags: window }
     defaults:
       run:
         working-directory: agent
@@ -123,6 +148,11 @@ jobs:
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
+      - uses: actions/download-artifact@v5
+        if: matrix.tags == 'window'
+        with:
+          name: part-window
+          path: agent/internal/window
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
@@ -130,7 +160,8 @@ jobs:
           CGO_ENABLED: "0"
           NAME: ${{ matrix.name }}
           FLAGS: ${{ matrix.flags }}
-        run: go build -trimpath -ldflags "-s -w -X main.version=${ARGUS_VERSION:-${GITHUB_SHA::7}} -X main.asset=$NAME $FLAGS" -o "dist/$NAME" ./cmd/argus-agent
+          TAGS: ${{ matrix.tags }}
+        run: go build -trimpath -tags "$TAGS" -ldflags "-s -w -X main.version=${ARGUS_VERSION:-${GITHUB_SHA::7}} -X main.asset=$NAME $FLAGS" -o "dist/$NAME" ./cmd/argus-agent
       - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.name }}
@@ -255,3 +286,35 @@ jobs:
           & $exe -remove-drive-reader
           if ($LASTEXITCODE -or (Test-Path $dir)) { throw 'removing it failed' }
           if (Get-ScheduledTask 'argus-agent drives' -ErrorAction SilentlyContinue) { throw 'the task is still there' }
+
+  installer:
+    name: installer
+    needs: agent-build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent/install
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: argus-agent-tray-windows-amd64.exe
+          path: agent/install
+      - name: Build
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = if ($env:ARGUS_VERSION) { $env:ARGUS_VERSION } else { '0.0.0' }
+          & $iscc /Qp /DVersion=$version argus-agent.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, open, update, remove
+        run: ./test-installer.ps1 -Picture "$env:RUNNER_TEMP/window.png"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: part-picture
+          path: ${{ runner.temp }}/window.png
+      - uses: actions/upload-artifact@v5
+        with:
+          name: argus-agent-setup.exe
+          path: agent/install/argus-agent-setup.exe

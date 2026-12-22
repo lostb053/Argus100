@@ -1,0 +1,79 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Argus.Desktop.App" RequestedThemeVariant="Dark" Name="Argus Agent">
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#2EC4A0" RegionColor="#0A0F14" ErrorText="#F2545B" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="fonts:Inter#Inter, Segoe UI" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="#F2F6F8" />
+      <Setter Property="Background" Value="#0A0F14" />
+    </Style>
+
+    <!-- Text -->
+    <Style Selector="TextBlock.hero"><Setter Property="FontSize" Value="30" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.8" /></Style>
+    <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="24" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.5" /></Style>
+    <Style Selector="TextBlock.heading"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.1" /></Style>
+    <Style Selector="TextBlock.big"><Setter Property="FontSize" Value="26" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.6" /></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#8798A5" /></Style>
+    <Style Selector="TextBlock.small"><Setter Property="FontSize" Value="12" /></Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="#8798A5" /></Style>
+
+    <!-- Cards -->
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="#111920" />
+      <Setter Property="BorderBrush" Value="#1F2C36" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="Border.click">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.12" /><BrushTransition Property="BorderBrush" Duration="0:0:0.12" /></Transitions></Setter>
+    </Style>
+    <Style Selector="Border.click:pointerover"><Setter Property="Background" Value="#16212A" /><Setter Property="BorderBrush" Value="#2C3D4A" /></Style>
+    <Style Selector="Border.click:focus-visible"><Setter Property="BorderBrush" Value="#2EC4A0" /></Style>
+    <Style Selector="Border.badge">
+      <Setter Property="Background" Value="#16212A" /><Setter Property="BorderBrush" Value="#1F2C36" /><Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="99" /><Setter Property="Padding" Value="8,2" /><Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Buttons -->
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="8" /><Setter Property="Padding" Value="14,8" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="#16212A" /><Setter Property="BorderBrush" Value="#2C3D4A" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Foreground" Value="#C9D5DD" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#1C2934" /><Setter Property="BorderBrush" Value="#3A4E5D" /><Setter Property="Foreground" Value="#F2F6F8" /></Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#22313D" /></Style>
+    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Opacity" Value="0.4" /></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="#2EC4A0" /><Setter Property="BorderBrush" Value="#2EC4A0" /><Setter Property="Foreground" Value="#00201A" /></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#5FDDBE" /><Setter Property="BorderBrush" Value="#5FDDBE" /><Setter Property="Foreground" Value="#00201A" /></Style>
+    <Style Selector="Button.danger"><Setter Property="Foreground" Value="#F2545B" /></Style>
+    <Style Selector="Button.icon"><Setter Property="Padding" Value="7" /></Style>
+    <Style Selector="Button.icon"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="#8798A5" /></Style>
+    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#1C2934" /><Setter Property="Foreground" Value="#F2F6F8" /></Style>
+
+    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="#8798A5" /></Style>
+
+    <!-- The rail and other choices -->
+    <Style Selector="ListBox.rail"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="ListBox.rail ListBoxItem"><Setter Property="Padding" Value="12,9" /><Setter Property="Margin" Value="0,1" /><Setter Property="CornerRadius" Value="8" /><Setter Property="Foreground" Value="#8798A5" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" /></Style>
+    <Style Selector="ListBox.rail ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#131C24" /><Setter Property="Foreground" Value="#C9D5DD" /></Style>
+    <Style Selector="ListBox.rail ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#16212A" /><Setter Property="Foreground" Value="#F2F6F8" /></Style>
+    <Style Selector="ListBox.choice"><Setter Property="Background" Value="#111920" /><Setter Property="BorderBrush" Value="#1F2C36" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="9" /><Setter Property="Padding" Value="2" /></Style>
+    <Style Selector="ListBox.choice ListBoxItem"><Setter Property="Padding" Value="12,5" /><Setter Property="CornerRadius" Value="7" /><Setter Property="Foreground" Value="#8798A5" /><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" /></Style>
+    <Style Selector="ListBox.choice ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#22313D" /><Setter Property="Foreground" Value="#F2F6F8" /></Style>
+
+    <!-- Fields -->
+    <Style Selector="TextBox, ComboBox"><Setter Property="CornerRadius" Value="8" /><Setter Property="MinHeight" Value="36" /><Setter Property="Background" Value="#0D141A" /><Setter Property="BorderBrush" Value="#2C3D4A" /></Style>
+    <Style Selector="TextBox"><Setter Property="VerticalContentAlignment" Value="Center" /></Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="#0D141A" /><Setter Property="BorderBrush" Value="#2EC4A0" /><Setter Property="BorderThickness" Value="1" /></Style>
+    <Style Selector="ToggleSwitch"><Setter Property="OnContent" Value="" /><Setter Property="OffContent" Value="" /><Setter Property="MinWidth" Value="0" /></Style>
+    <Style Selector="ToolTip"><Setter Property="Background" Value="#1C2934" /><Setter Property="BorderBrush" Value="#2C3D4A" /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontSize" Value="12" /></Style>
+  </Application.Styles>
+</Application>

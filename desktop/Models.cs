@@ -1,0 +1,118 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Argus.Desktop;
+
+// What the agent answers. Fields the window doesn't show are left out.
+
+public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems);
+public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
+public sealed record Problem(string Key, string Host, string Level, string Text);
+
+public sealed record Machine(
+    string Name, string Source, bool Ok, string? Error, string Level, DateTimeOffset CollectedAt, DateTimeOffset? LastOkAt, long DurationMs,
+    HostInfo? Host, Cpu? Cpu, Memory? Memory, List<Route>? Routes, List<Disk>? Disks, List<Drive>? Drives, string? DrivesError, List<Unit>? Units, string? UnitsError);
+
+public sealed record HostInfo(string Hostname, string Os, string Platform, string Kernel, long UptimeSec, double[]? Load);
+public sealed record Cpu(int Cores, double Percent);
+public sealed record Memory(long Total, long Used, double UsedPercent, long SwapTotal, long SwapUsed);
+public sealed record Route(string Source, bool Ok, string? Error);
+public sealed record Disk(string Mount, string Fs, long Total, long Used, long Free, double UsedPercent);
+public sealed record Drive(
+    string Device, string? Model, string? Type, long Size, bool? Passed, int TempC, long PowerOnHours, int? WearPercent,
+    long Reallocated, long Pending, long Uncorrectable, bool Asleep, string? Error);
+public sealed record Unit(
+    string Kind, string Name, string State, string? Detail, bool Up, bool Trouble, bool Watched,
+    string? Image, string? Project, List<string>? Ports, double? CpuPercent, long Memory);
+
+public sealed record Catalog(List<ServiceHost> Hosts, List<Service> Services, bool KeysShared);
+public sealed record ServiceHost(string Id, string Name, List<Address> Addresses);
+public sealed record Address(
+    string Label, [property: JsonPropertyName("address")] string Value, int Priority,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ssid = null);
+public sealed record Service(
+    string Id, string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey, bool HasKey, ServiceStatus? Status, Uptime? Uptime);
+public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset CheckedAt, int HttpCode, long LatencyMs, string? Via, string? Error);
+public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets);
+public sealed record ServiceType(string Id, string Label, string? KeyHint, int Port, string? Path, bool Fetch);
+public sealed record ServiceTypes(List<ServiceType> Types);
+
+public sealed record History(DateTimeOffset From, DateTimeOffset To, long StepSec, List<HostHistory> Hosts);
+public sealed record HostHistory(string Name, List<Point> Points);
+public sealed record Point(long At, double Cpu, double Memory);
+
+public sealed record Reliability(DateTimeOffset GeneratedAt, List<RouteReport> Hosts);
+public sealed record RouteReport(string Name, string Source, DateTimeOffset Since, List<Window> Windows, List<Outage>? Outages);
+public sealed record Window(
+    string Name, int Polls, int Failures, double SuccessPercent, Dictionary<string, int>? FailuresByKind, int OnlyThisRoute,
+    int Outages, long DowntimeSec, int RecoveredDrops, long MedianMs, long P95Ms);
+public sealed record Outage(DateTimeOffset Start, DateTimeOffset? End, bool Ongoing, long DurationSec, string Kind, string Error);
+
+public sealed record Setup(List<SetupMachine> Machines, List<string> Listen, bool Network, bool Writable, string Config, string Data, bool? Autostart);
+public sealed record SetupMachine(string Name, string Mode, string? Address, string? User, string? KeyFile, string? AgentUrl, List<string>? Watch);
+public sealed record MachineChange(
+    string Name, string Mode, string? Address, string? User, string? KeyFile, string? AgentUrl, List<string>? Watch,
+    string? Key, string? HostKey, string? AgentToken);
+public sealed record Probe(string HostKey, string Fingerprint, bool LoggedIn, string? Error);
+
+public sealed record DockerHosts(List<DockerHost> Hosts);
+public sealed record DockerHost(string Name, bool On, bool Fixed, string? Error);
+public sealed record DriveReader(bool Useful, bool On);
+public sealed record Release(string Current, string Latest, bool Newer, string Page, string? Command);
+public sealed record Installed(string Version);
+public sealed record Pairing(List<Address> Addresses);
+public sealed record PairingCode(string Image, string Link);
+public sealed record Found(List<FoundService> Services);
+public sealed record FoundService(string Id, string Name, string Type, string Host, string Scheme, int Port, string Path);
+public sealed record KeyResults(List<KeyResult>? Results);
+public sealed record KeyResult(string Name, bool Found, string Message);
+public sealed record Imported(int Hosts, int Services);
+public sealed record Failure(string? Error);
+
+// What the window sends.
+public sealed record Switch(bool On);
+public sealed record Password([property: JsonPropertyName("password")] string Value);
+public sealed record Order(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? Hosts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? Services);
+public sealed record HostChange(string Name, List<Address> Addresses);
+public sealed record ServiceChange(
+    string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey,
+    // Missing keeps the saved key.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey);
+public sealed record FetchKeys(string User, string Password, bool OnlyMissing);
+public sealed record PairWith(List<string> Addresses);
+public sealed record ImportBackup(JsonElement Backup, string Password);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(Status))]
+[JsonSerializable(typeof(Catalog))]
+[JsonSerializable(typeof(ServiceTypes))]
+[JsonSerializable(typeof(History))]
+[JsonSerializable(typeof(Reliability))]
+[JsonSerializable(typeof(Setup))]
+[JsonSerializable(typeof(MachineChange))]
+[JsonSerializable(typeof(Probe))]
+[JsonSerializable(typeof(DockerHosts))]
+[JsonSerializable(typeof(DriveReader))]
+[JsonSerializable(typeof(Release))]
+[JsonSerializable(typeof(Installed))]
+[JsonSerializable(typeof(Pairing))]
+[JsonSerializable(typeof(PairingCode))]
+[JsonSerializable(typeof(Found))]
+[JsonSerializable(typeof(KeyResults))]
+[JsonSerializable(typeof(Imported))]
+[JsonSerializable(typeof(Failure))]
+[JsonSerializable(typeof(Switch))]
+[JsonSerializable(typeof(Password))]
+[JsonSerializable(typeof(Order))]
+[JsonSerializable(typeof(HostChange))]
+[JsonSerializable(typeof(ServiceChange))]
+[JsonSerializable(typeof(FetchKeys))]
+[JsonSerializable(typeof(PairWith))]
+[JsonSerializable(typeof(ImportBackup))]
+[JsonSerializable(typeof(WindowState))]
+public sealed partial class Json : JsonSerializerContext;
+
+/// <summary>Where the window was, for the next time.</summary>
+public sealed record WindowState(int X, int Y, double Width, double Height, bool Maximized, bool Fits);
