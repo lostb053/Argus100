@@ -81,7 +81,7 @@ func main() {
 		fmt.Print(licences.Text)
 		return
 	}
-	path := resolveConfig(*cfgPath)
+	path := resolveConfig(*cfgPath, *trayMode)
 	if flag.NArg() > 0 {
 		if err := runCommand(path, flag.Args()); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, "argus-agent:", err)
@@ -123,13 +123,14 @@ func main() {
 const installedConfig = "/etc/argus-agent/config.yaml"
 
 // resolveConfig defaults to config.yaml beside the executable, so a
-// double-clicked tray build finds its config whatever the working folder is.
-func resolveConfig(flagValue string) string {
+// double-clicked tray build finds its config whatever the working folder is. The
+// tray app makes a missing one there too.
+func resolveConfig(flagValue string, forTray bool) string {
 	if flagValue != "" {
 		return flagValue
 	}
 	if exe, err := os.Executable(); err == nil {
-		if p := filepath.Join(filepath.Dir(exe), "config.yaml"); exists(p) {
+		if p := filepath.Join(filepath.Dir(exe), "config.yaml"); exists(p) || forTray && !exists("config.yaml") {
 			return p
 		}
 	}
@@ -522,9 +523,11 @@ func runService(cfgPath string) error {
 	return err
 }
 
+const logName = "argus-agent.log"
+
 // fileLog logs to a file in dir, for programs without a console.
 func fileLog(dir string) (log *slog.Logger, path string, done func()) {
-	path, done = filepath.Join(dir, "argus-agent.log"), func() {}
+	path, done = filepath.Join(dir, logName), func() {}
 	var out io.Writer = os.Stderr
 	if f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil { //nolint:gosec // a fixed name in the config's folder
 		out, done = f, func() { _ = f.Close() }
@@ -549,12 +552,12 @@ func runTray(cfgPath string, background bool) error {
 	if err != nil {
 		return err
 	}
-	open := func(string) {}
+	open := func() {}
 	if cfg, err := config.Load(abs); err == nil {
-		open = func(logPath string) { window.Open(dir, pageURL(cfg), logPath) }
+		open = func() { window.Open(dir, pageURL(cfg), filepath.Join(dir, logName)) }
 		if alreadyRunning(cfg) {
 			if !background {
-				open("")
+				open()
 			}
 			return nil
 		}
@@ -591,7 +594,7 @@ func runTray(cfgPath string, background bool) error {
 			return err
 		},
 		Check: func() error { return checkConfig(abs, log) },
-		Open:  func() { open(logPath) },
+		Open:  open,
 		// Whoever starts it by hand wants to see it.
 		OpenNow: !background,
 		Log:     log,
