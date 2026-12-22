@@ -19,13 +19,14 @@ import (
 type Local struct {
 	watch  []string
 	docker *atomic.Bool
+	localState
 }
 
 // NewLocal returns a collector for this machine. watch names the containers and
 // services that should always be running. Containers are only listed while
 // docker is true.
 func NewLocal(watch []string, docker *atomic.Bool) *Local {
-	return &Local{watch: watch, docker: docker}
+	return &Local{watch: watch, docker: docker, localState: localState{}}
 }
 
 // Source implements Collector.

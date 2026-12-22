@@ -109,7 +109,10 @@ func parseDocker(ps, stats string, watch []string) ([]Unit, error) {
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			return nil, &ParseError{"docker", err}
 		}
-		use := usage[c.Names]
+		var use dockerUse
+		if c.State == "running" { // the numbers may be from before it stopped
+			use = usage[c.Names]
+		}
 		units = append(units, Unit{
 			Kind: UnitDocker, Name: c.Names, State: c.State, Detail: c.Status, Image: c.Image,
 			Up:      c.State == "running",

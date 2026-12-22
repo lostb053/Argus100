@@ -59,14 +59,21 @@ func (l *Local) containers(ctx context.Context) ([]Unit, error) {
 	if err != nil {
 		return nil, errDockerDown
 	}
-	// Usage is extra: without it, the containers are still listed.
-	sctx, cancel := context.WithTimeout(ctx, statsTimeout)
-	defer cancel()
-	stats, err := hidden(sctx, exe, "stats", "--no-stream", "--format", dockerFormat).Output()
+	units, err := parseDocker(string(ps), "", l.watch)
 	if err != nil {
-		stats = nil
+		return nil, err
 	}
-	return parseDocker(string(ps), string(stats), l.watch)
+	// Usage is extra: without it, the containers are still listed.
+	stats := l.usage.get(time.Now(), units, func() string {
+		sctx, cancel := context.WithTimeout(ctx, statsTimeout)
+		defer cancel()
+		out, err := hidden(sctx, exe, "stats", "--no-stream", "--format", dockerFormat).Output()
+		if err != nil {
+			return ""
+		}
+		return string(out)
+	})
+	return parseDocker(string(ps), stats, l.watch)
 }
 
 var serviceStates = map[uint32]string{
