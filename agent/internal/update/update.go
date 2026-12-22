@@ -53,6 +53,9 @@ type Updater struct {
 	// Asset is this build's file name in a release. Empty for a build that was
 	// not made for one, which then can't update itself.
 	Asset string
+	// Built is when a build without a version number was made. Only releases
+	// published later are newer than it.
+	Built time.Time
 
 	exe               string
 	latest, downloads string
@@ -77,8 +80,7 @@ func (u *Updater) CleanUp() { _ = os.Remove(u.exe + ".old") }
 
 var semver = regexp.MustCompile(`^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})$`)
 
-// newer reports whether latest comes after current. Any release is newer than
-// a build without a version number.
+// newer reports whether latest comes after current.
 func newer(current, latest string) bool {
 	l := semver.FindStringSubmatch(latest)
 	if l == nil {
@@ -86,7 +88,7 @@ func newer(current, latest string) bool {
 	}
 	c := semver.FindStringSubmatch(current)
 	if c == nil {
-		return true
+		return false
 	}
 	for i := 1; i <= 3; i++ {
 		a, _ := strconv.Atoi(c[i])
@@ -109,11 +111,16 @@ func (u *Updater) Check(ctx context.Context) (Release, error) {
 	var in struct {
 		Tag  string `json:"tag_name"`
 		Page string `json:"html_url"`
+		// Zero if missing.
+		Published time.Time `json:"published_at"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil || !semver.MatchString(in.Tag) {
 		return Release{}, errors.New("the latest release has no version number")
 	}
 	r := Release{Current: u.Version, Latest: strings.TrimPrefix(in.Tag, "v"), Newer: newer(u.Version, in.Tag), Page: in.Page}
+	if !semver.MatchString(u.Version) {
+		r.Newer = in.Published.After(u.Built)
+	}
 	if u.Asset == "" || !strings.HasPrefix(r.Page, "https://github.com/") {
 		r.Page = "https://github.com/lostb053/Argus100/releases/latest"
 	}

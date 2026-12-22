@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
 Installs argus-agent as a Windows service, or updates it. Run it in an
-administrator's PowerShell, with argus-agent-windows-amd64.exe in the same folder.
+administrator's PowerShell, with argus-agent-tray-windows-amd64.exe in the same folder.
 
 .DESCRIPTION
-Use this on a machine nobody signs in to. On your own PC the tray app is the
-better fit, and both can't use the same port.
+Use this on a machine nobody signs in to. On your own PC, use the
+installer instead: it is the same program, and both can't use the same port.
 
 The program goes to Program Files, and the config and data to
 ProgramData\argus-agent, which only administrators can open: the service runs as
@@ -28,7 +28,7 @@ $exe = Join-Path $programDir 'argus-agent.exe'
 $config = Join-Path $dataDir 'config.yaml'
 
 function Invoke-Agent([string]$Option) {
-    & $exe $Option -config $config
+    & $exe $Option -config $config | Out-Default # piped, or PowerShell would not wait for it
     if ($LASTEXITCODE -ne 0) { throw "argus-agent $Option failed" }
 }
 
@@ -43,7 +43,7 @@ if ($Remove) {
 foreach ($a in $Listen) {
     if ($a -notmatch '^[A-Za-z0-9.:\[\]-]+:\d+$') { throw "-Listen needs ADDRESS:PORT, not '$a'" }
 }
-$source = Join-Path $PSScriptRoot 'argus-agent-windows-amd64.exe'
+$source = Join-Path $PSScriptRoot 'argus-agent-tray-windows-amd64.exe'
 if (-not (Test-Path $source)) { throw "$source is missing; download it from the release first" }
 
 if ($installed) { Invoke-Agent '-remove-service' }
