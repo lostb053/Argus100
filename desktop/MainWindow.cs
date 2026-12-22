@@ -48,7 +48,7 @@ public sealed class MainWindow : Avalonia.Controls.Window
     {
         Session = session;
         Title = "Argus Agent";
-        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Argus Agent/Assets/argus.ico")));
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://ArgusAgent/Assets/argus.ico")));
         (Width, Height, MinWidth, MinHeight) = (1180, 660, 760, 560);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ExtendClientAreaToDecorationsHint = true;

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	program = "Argus Agent.exe"
+	program = "ArgusAgent.exe"
 	folder  = "window"
 	maxFile = 200 << 20
 

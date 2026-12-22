@@ -58,7 +58,7 @@ procedure StopAgent;
 var
   Code: Integer;
 begin
-  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process ''Argus Agent'' -ErrorAction SilentlyContinue | ' +
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process ''Argus Agent'', ''ArgusAgent'' -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.Path -like ''' + ExpandConstant('{app}') + '\*'' } | Stop-Process -Force -PassThru | Wait-Process -Timeout 10"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

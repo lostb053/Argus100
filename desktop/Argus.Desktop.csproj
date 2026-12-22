@@ -2,7 +2,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>Argus Agent</AssemblyName>
+    <!-- No space: a build compiled ahead of time could not find its assets. -->
+    <AssemblyName>ArgusAgent</AssemblyName>
     <RootNamespace>Argus.Desktop</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -17,6 +18,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- Compiled ahead of time: it opens at once and needs no .NET installed. -->
     <PublishAot>true</PublishAot>
+    <DynamicCodeSupport>false</DynamicCodeSupport>
     <InvariantGlobalization>false</InvariantGlobalization>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
@@ -32,10 +34,11 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
   </ItemGroup>
 
-  <!-- It is drawn by the processor (see Program.cs), so ANGLE is not needed. -->
-  <Target Name="LeaveOutAngle" AfterTargets="ComputeResolvedFilesToPublishList">
+  <!-- It is drawn by the processor (see Program.cs), so ANGLE is not needed.
+       Nor are the libraries' debug files, which are 100 MB. -->
+  <Target Name="LeaveOutUnused" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'av_libglesv2'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'av_libglesv2' Or '%(Extension)' == '.pdb'" />
     </ItemGroup>
   </Target>
 </Project>

@@ -252,7 +252,7 @@ public sealed class LicenceTests
     {
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "licences.txt"));
         // The names of the libraries in the build, without what only runs elsewhere or in tests.
-        using var deps = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Argus Agent.deps.json")));
+        using var deps = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ArgusAgent.deps.json")));
         foreach (var name in deps.RootElement.GetProperty("libraries").EnumerateObject().Where(l => l.Value.GetProperty("type").GetString() == "package").Select(l => l.Name.Split('/')[0]))
         {
             if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue; // Linux only; .NET itself

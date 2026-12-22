@@ -41,7 +41,7 @@ function Get-AgentStatus {
     try { Invoke-RestMethod http://127.0.0.1:7780/v1/status -Headers @{ Authorization = "Bearer $token" } } catch { $null }
 }
 
-function Get-AgentWindow { Get-Process 'Argus Agent' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\window\*" } }
+function Get-AgentWindow { Get-Process ArgusAgent -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\window\*" } }
 
 Install-Agent
 $run = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'Argus Agent'
@@ -54,6 +54,10 @@ $status = Wait-For 'the agent' { Get-AgentStatus }
 $window = Wait-For 'the window' { Get-AgentWindow | Where-Object MainWindowHandle }
 Start-Sleep 8
 $window.Refresh()
+if ($window.HasExited) {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime' } -MaxEvents 1 -ErrorAction SilentlyContinue | ForEach-Object Message
+    throw 'the window crashed'
+}
 $start = $window.TotalProcessorTime.TotalSeconds
 $rect = New-Object Win+Rect
 [void][Win]::GetWindowRect($window.MainWindowHandle, [ref]$rect)
@@ -86,7 +90,7 @@ if (Get-AgentWindow) { throw '-background opened the window' }
 
 Start-Process "$dir\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
 [void](Wait-For 'the uninstaller' { -not (Test-Path $exe) })
-if (Get-Process 'Argus Agent' -ErrorAction SilentlyContinue) { throw 'the agent still runs' }
+if (Get-Process 'Argus Agent', ArgusAgent -ErrorAction SilentlyContinue) { throw 'the agent still runs' }
 if ((Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GetValue('Argus Agent')) { throw 'it still starts at sign-in' }
 "left: $((Get-ChildItem $dir).Name -join ', ')"
 if (-not (Test-Path "$dir\config.yaml")) { throw 'the config is gone' }

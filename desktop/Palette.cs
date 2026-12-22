@@ -14,7 +14,7 @@ public static class Palette
         InkTertiary = Solid("#5C6D79"), Green = Solid("#2EC4A0"), GreenTint = Solid("#0F2E2A"), Sky = Solid("#4FC3F7"), Red = Solid("#F2545B"), RedTint = Solid("#2B171B"),
         Amber = Solid("#F5B841"), AmberTint = Solid("#2A2315");
 
-    public static readonly FontFamily Mono = new("avares://Argus Agent/Assets#JetBrains Mono");
+    public static readonly FontFamily Mono = new("avares://ArgusAgent/Assets#JetBrains Mono");
 
     public const double Warn = 80, Critical = 90;
 
