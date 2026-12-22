@@ -231,7 +231,7 @@ func Ask(on bool) error {
 		return err
 	}
 	if code != 0 {
-		return fmt.Errorf("that failed; run argus-agent-windows-amd64.exe %s in an administrator's terminal to see why", option)
+		return fmt.Errorf("that failed; run this program with %s in an administrator's terminal to see why", option)
 	}
 	return nil
 }

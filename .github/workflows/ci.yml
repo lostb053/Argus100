@@ -136,8 +136,7 @@ jobs:
       matrix:
         include:
           - { goos: linux, name: argus-agent-linux-amd64, flags: "", tags: "" }
-          - { goos: windows, name: argus-agent-windows-amd64.exe, flags: "", tags: "" }
-          # A program without a console that starts in the tray and has a window.
+          # Without a console of its own. It starts in the tray, has a window, and can run as a service.
           - { goos: windows, name: argus-agent-tray-windows-amd64.exe, flags: "-H=windowsgui -X main.defaultTray=true", tags: window }
     defaults:
       run:
@@ -161,7 +160,7 @@ jobs:
           NAME: ${{ matrix.name }}
           FLAGS: ${{ matrix.flags }}
           TAGS: ${{ matrix.tags }}
-        run: go build -trimpath -tags "$TAGS" -ldflags "-s -w -X main.version=${ARGUS_VERSION:-${GITHUB_SHA::7}} -X main.asset=$NAME $FLAGS" -o "dist/$NAME" ./cmd/argus-agent
+        run: go build -trimpath -tags "$TAGS" -ldflags "-s -w -X main.version=${ARGUS_VERSION:-${GITHUB_SHA::7}} -X main.asset=$NAME -X main.built=$(date +%s) $FLAGS" -o "dist/$NAME" ./cmd/argus-agent
       - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.name }}
@@ -245,7 +244,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          name: argus-agent-windows-amd64.exe
+          name: argus-agent-tray-windows-amd64.exe
           path: agent/install
       - name: Install, check, update, remove
         run: |
@@ -262,6 +261,7 @@ jobs:
             Get-Content "$env:ProgramData\argus-agent\argus-agent.log"
             throw 'the service does not answer'
           }
+          if ((./install/argus-agent-tray-windows-amd64.exe help | Out-String) -notmatch 'Usage: argus-agent') { throw 'it prints nothing' }
           ./install/install-windows.ps1
           Test-Agent
           (Get-Service argus-agent).StartType
@@ -273,9 +273,9 @@ jobs:
       - name: Set up the drive reader, check, remove
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = './install/argus-agent-windows-amd64.exe'
+          $exe = './install/argus-agent-tray-windows-amd64.exe'
           $dir = "$env:ProgramFiles\argus-agent-drives"
-          & $exe -install-drive-reader
+          & $exe -install-drive-reader | Out-Default # piped, so that PowerShell waits
           if ($LASTEXITCODE) { throw 'setting it up failed' }
           Get-Content "$dir\drives.json"
           $task = Get-ScheduledTask 'argus-agent drives'
@@ -288,7 +288,7 @@ jobs:
               if ($r.IdentityReference.Value -in 'S-1-1-0', 'S-1-5-11', 'S-1-5-32-545' -and $r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band $write)) { throw "$f is writable for $($r.IdentityReference)" }
             }
           }
-          & $exe -remove-drive-reader
+          & $exe -remove-drive-reader | Out-Default
           if ($LASTEXITCODE -or (Test-Path $dir)) { throw 'removing it failed' }
           if (Get-ScheduledTask 'argus-agent drives' -ErrorAction SilentlyContinue) { throw 'the task is still there' }
 

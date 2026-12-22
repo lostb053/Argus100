@@ -6,13 +6,16 @@ One program for Windows and 64-bit Linux. It reports the health of the machine i
 
 Download the build for your system from [Releases](https://github.com/lostb053/Argus100/releases/latest).
 
-```powershell
-copy config.example.yaml config.yaml   # then edit it
-argus-agent.exe -config config.yaml -once   # collect once and print the JSON
-argus-agent.exe -config config.yaml         # serve the API
-```
+**On Windows**, `argus-agent-setup.exe` is all you need; see [The Windows app](#the-windows-app).
 
-On Linux it is the same with `./argus-agent-linux-amd64`. The token can come from the `ARGUS_AGENT_TOKEN` environment variable instead of the file.
+**On Linux**, the install script below sets it up as a service. To try it first:
+
+```sh
+cp config.example.yaml config.yaml                          # then edit it
+./argus-agent-linux-amd64 -config config.yaml -once         # collect once and print the JSON
+./argus-agent-linux-amd64 -config config.yaml               # serve the API
+```
+The token can come from the `ARGUS_AGENT_TOKEN` environment variable instead of the file.
 
 ### Updating
 
@@ -34,7 +37,7 @@ sudo sh install-linux.sh --listen 192.168.1.10:7780 --docker
 ```
 
 ```powershell
-# Windows, for a machine nobody signs in to. On your own PC, use the tray app.
+# Windows, for a machine nobody signs in to. Needs argus-agent-tray-windows-amd64.exe beside it.
 .\install-windows.ps1 -Listen 192.168.1.20:7780
 ```
 
@@ -110,7 +113,7 @@ sudo argus-agent address move Server 10.8.0.2 1  # try this one first
 sudo argus-agent pair                            # the QR code, in the terminal
 ```
 
-`argus-agent help` lists them all. On Windows use `argus-agent-windows-amd64.exe`; the tray build has no console.
+`argus-agent help` lists them all. On Windows, run the program with a command in a terminal: `& "$env:LOCALAPPDATA\Programs\Argus Agent\Argus Agent.exe" status | Out-Default`. Without the `| Out-Default`, PowerShell does not wait for it.
 
 ## Data and backups
 
@@ -141,7 +144,7 @@ Time when the agent was not running (or its PC was asleep) is not counted as dow
 
 ## The Windows app
 
-`argus-agent-setup.exe` installs the agent for you alone, in `%LOCALAPPDATA%\Programs\Argus Agent`. `argus-agent-tray-windows-amd64.exe` is the same program without an installer: put it in a folder of its own. The first start makes a config that watches this computer and answers only this computer.
+`argus-agent-setup.exe` installs the agent for you alone, in `%LOCALAPPDATA%\Programs\Argus Agent`. `argus-agent-tray-windows-amd64.exe` is the same program without the installer, which the updater downloads and which can run as a service. The first start makes a config that watches this computer and answers only this computer.
 
 - **The window** shows and changes everything: machines, services, phones, backups and updates. It is a separate program that runs only while it is open; closing it leaves the agent running. Drag cards to rearrange them, or use Alt and the arrow keys. Ctrl and a number opens a page.
 - **The icon** beside the clock is green when everything is fine, amber at 80%, red at 90% or when a machine stops reporting, grey while starting. Click it to open the window.
@@ -151,7 +154,7 @@ Time when the agent was not running (or its PC was asleep) is not counted as dow
 
 A build from source has no window and opens the page in the browser. To include it, publish `desktop/`, zip the result to `agent/internal/window/window.zip` and build the agent with `-tags window`.
 
-The console build accepts `-tray` too. On Linux `-tray` is refused: run it as a service instead.
+With `-tray=false` it runs without the icon. On Linux `-tray` is refused: run it as a service instead.
 
 ## How the SSH route works
 

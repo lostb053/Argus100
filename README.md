@@ -26,9 +26,7 @@ From the [latest release](https://github.com/lostb053/Argus100/releases/latest):
 | File | For |
 |---|---|
 | `Argus.apk` | Android 8.0 or newer |
-| `argus-agent-setup.exe` | The agent on your own Windows PC, with a window and a tray icon |
-| `argus-agent-tray-windows-amd64.exe` | The same without an installer |
-| `argus-agent-windows-amd64.exe` | The agent as a Windows service |
+| `argus-agent-setup.exe` | The agent on Windows, with a window and a tray icon |
 | `argus-agent-linux-amd64` | The agent on 64-bit Linux with systemd |
 
 Both can update themselves from their settings.
