@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONException
 import org.json.JSONObject
 
 /** Keeps the whole config (including API keys and saved passwords) in encrypted storage. */
@@ -69,7 +70,8 @@ class Store(context: Context) {
         val raw = prefs.getString("last_states", null) ?: return emptyMap()
         return try {
             val o = JSONObject(raw); o.keys().asSequence().associateWith { o.getBoolean(it) }
-        } catch (e: Exception) {
+        } catch (e: JSONException) {
+            android.util.Log.w("Argus", "last states are unreadable", e)
             // Only used to detect changes: a bad copy just means one round without change alerts.
             emptyMap()
         }

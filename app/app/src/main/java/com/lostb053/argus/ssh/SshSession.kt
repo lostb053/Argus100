@@ -46,30 +46,30 @@ class SshSession(
 
     private val output = object : TerminalOutput() {
         override fun write(data: ByteArray, offset: Int, count: Int) { outgoing.trySend(data.copyOfRange(offset, offset + count)) }
-        override fun titleChanged(oldTitle: String?, newTitle: String?) {}
-        override fun onCopyTextToClipboard(text: String?) {}
-        override fun onPasteTextFromClipboard() {}
-        override fun onBell() {}
-        override fun onColorsChanged() {}
+        override fun titleChanged(oldTitle: String?, newTitle: String?) = Unit
+        override fun onCopyTextToClipboard(text: String?) = Unit
+        override fun onPasteTextFromClipboard() = Unit
+        override fun onBell() = Unit
+        override fun onColorsChanged() = Unit
     }
 
     private val client = object : TerminalSessionClient {
-        override fun onTextChanged(changedSession: TerminalSession) {}
-        override fun onTitleChanged(changedSession: TerminalSession) {}
-        override fun onSessionFinished(finishedSession: TerminalSession) {}
-        override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {}
-        override fun onPasteTextFromClipboard(session: TerminalSession?) {}
-        override fun onBell(session: TerminalSession) {}
-        override fun onColorsChanged(session: TerminalSession) {}
-        override fun onTerminalCursorStateChange(state: Boolean) {}
+        override fun onTextChanged(changedSession: TerminalSession) = Unit
+        override fun onTitleChanged(changedSession: TerminalSession) = Unit
+        override fun onSessionFinished(finishedSession: TerminalSession) = Unit
+        override fun onCopyTextToClipboard(session: TerminalSession, text: String?) = Unit
+        override fun onPasteTextFromClipboard(session: TerminalSession?) = Unit
+        override fun onBell(session: TerminalSession) = Unit
+        override fun onColorsChanged(session: TerminalSession) = Unit
+        override fun onTerminalCursorStateChange(state: Boolean) = Unit
         override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
-        override fun logError(tag: String?, message: String?) {}
-        override fun logWarn(tag: String?, message: String?) {}
-        override fun logInfo(tag: String?, message: String?) {}
-        override fun logDebug(tag: String?, message: String?) {}
-        override fun logVerbose(tag: String?, message: String?) {}
-        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) {}
-        override fun logStackTrace(tag: String?, e: Exception?) {}
+        override fun logError(tag: String?, message: String?) = Unit
+        override fun logWarn(tag: String?, message: String?) = Unit
+        override fun logInfo(tag: String?, message: String?) = Unit
+        override fun logDebug(tag: String?, message: String?) = Unit
+        override fun logVerbose(tag: String?, message: String?) = Unit
+        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) = Unit
+        override fun logStackTrace(tag: String?, e: Exception?) = Unit
     }
 
     val emulator = TerminalEmulator(output, cols, rows, 3000, client)
@@ -185,10 +185,10 @@ class SshSession(
 }
 
 /** SHA256 fingerprint in OpenSSH format, so it can be compared with `ssh-keygen -lf`. */
-fun fingerprint(base64Key: String): String = try {
+fun fingerprint(base64Key: String): String = runCatching {
     val raw = java.util.Base64.getDecoder().decode(base64Key)
     "SHA256:" + java.util.Base64.getEncoder().withoutPadding().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(raw))
-} catch (e: Exception) { "?" }
+}.getOrDefault("?")
 
 /** A one-key host key repository: trust on first use, then only the pinned key. */
 internal class PinnedKeys(private val pinned: String) : com.jcraft.jsch.HostKeyRepository {
@@ -199,9 +199,9 @@ internal class PinnedKeys(private val pinned: String) : com.jcraft.jsch.HostKeyR
         if (pinned.isBlank()) { seen = k; return com.jcraft.jsch.HostKeyRepository.OK }
         return if (k == pinned) com.jcraft.jsch.HostKeyRepository.OK else com.jcraft.jsch.HostKeyRepository.CHANGED
     }
-    override fun add(hostkey: com.jcraft.jsch.HostKey?, ui: com.jcraft.jsch.UserInfo?) {}
-    override fun remove(host: String?, type: String?) {}
-    override fun remove(host: String?, type: String?, key: ByteArray?) {}
+    override fun add(hostkey: com.jcraft.jsch.HostKey?, ui: com.jcraft.jsch.UserInfo?) = Unit
+    override fun remove(host: String?, type: String?) = Unit
+    override fun remove(host: String?, type: String?, key: ByteArray?) = Unit
     override fun getKnownHostsRepositoryID(): String = "argus-pins"
     override fun getHostKey(): Array<com.jcraft.jsch.HostKey> = getHostKey(null, null)
 

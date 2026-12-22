@@ -19,7 +19,7 @@ sudoers=/etc/sudoers.d/$name
 
 die() { echo "error: $*" >&2; exit 1; }
 
-listen= docker= remove= purge=
+listen='' docker='' remove='' purge=''
 while [ $# -gt 0 ]; do
   case $1 in
     --listen)

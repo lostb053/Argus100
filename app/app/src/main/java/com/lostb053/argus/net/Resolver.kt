@@ -33,10 +33,8 @@ object Resolver {
             list.firstOrNull() to false
         }
 
-    fun reachable(address: String, port: Int, timeoutMs: Int): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(stripHost(address), port), timeoutMs) }
-        true
-    } catch (e: Exception) { false }
+    fun reachable(address: String, port: Int, timeoutMs: Int): Boolean =
+        runCatching { Socket().use { it.connect(InetSocketAddress(stripHost(address), port), timeoutMs) } }.isSuccess
 
     /** Accept "192.168.1.10", "server.lan", or a pasted "http://server.lan/". */
     fun stripHost(address: String): String =

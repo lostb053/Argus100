@@ -7,6 +7,10 @@ const REFRESH_MS = 10000;
 const RELIABILITY_MS = 60000;
 const STORE_KEY = "argusAgentToken";
 
+let token = null;
+let timer = null;
+let reliabilityTimer = null;
+
 const $ = (sel) => document.querySelector(sel);
 
 // el("div", {class: "x"}, child, "text") builds DOM without innerHTML, so
@@ -314,10 +318,6 @@ function initialToken() {
   }
   return localStorage.getItem(STORE_KEY);
 }
-
-let token = null;
-let timer = null;
-let reliabilityTimer = null;
 
 async function load() {
   if (!token) { showLogin(); return; }

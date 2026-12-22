@@ -139,7 +139,7 @@ A host can also be read from an argus-agent running on it (`mode: agent`), or ov
   - name: server
     mode: both
     ssh: { address: 192.168.1.10, user: you, key: C:/Users/you/.ssh/argus_agent }
-    agent: { url: "http://192.168.1.10:7780", token: "the token in the server's own config" }
+    agent: { url: "http://192.168.1.10:7780", token: "..." }   # the token in the server's own config
 ```
 
 ## Containers and services

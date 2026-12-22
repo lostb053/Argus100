@@ -83,7 +83,7 @@ function serviceCard(s) {
 
 function renderServices() {
   const list = catalog.services;
-  const up = list.filter((s) => s.status && s.status.online).length;
+  const up = list.filter((s) => s.status?.online).length;
   $("#service-count").textContent = list.length ? `${up}/${list.length}` : "";
   document.body.classList.toggle("read-only", !catalog.canManage);
   const groups = catalog.hosts.map((h) => [h, list.filter((s) => s.host === h.id)]).filter(([, l]) => l.length);
@@ -386,7 +386,7 @@ function fetchKeysDialog() {
       const { results } = await api("POST", "/v1/keys/fetch", { user: user.value.trim(), password: pass.value, onlyMissing: missing.input.checked });
       openDialog({
         title: "Fetch API keys",
-        content: results && results.length
+        content: results?.length
           ? results.map((r) => el("div", { class: `result ${r.found ? "ok" : "down"}` }, el("span", { class: "dot" }), el("span", {}, r.name), el("span", { class: "spacer" }), el("span", { class: "muted" }, r.message)))
           : el("p", {}, "Every service that has a key already has it saved."),
       });

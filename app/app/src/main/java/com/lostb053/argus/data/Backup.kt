@@ -1,7 +1,9 @@
 package com.lostb053.argus.data
 
 import java.util.Base64
+import org.json.JSONException
 import org.json.JSONObject
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -16,6 +18,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object Backup {
     private const val FORMAT = "argus-backup"
+    private const val ENCRYPTED = "encrypted"
     private const val ITER = 210_000
 
     fun export(config: Config, password: String): String {
@@ -27,27 +30,27 @@ object Backup {
             val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, key(password, salt), GCMParameterSpec(128, iv))
-            o.put("encrypted", true).put("kdf", "PBKDF2WithHmacSHA256").put("iterations", ITER)
+            o.put(ENCRYPTED, true).put("kdf", "PBKDF2WithHmacSHA256").put("iterations", ITER)
                 .put("salt", b64(salt)).put("iv", b64(iv)).put("data", b64(c.doFinal(plain)))
         }
         return o.toString(2)
     }
 
-    fun isEncrypted(text: String): Boolean = try { JSONObject(text).optBoolean("encrypted") } catch (e: Exception) { false }
+    fun isEncrypted(text: String): Boolean = runCatching { JSONObject(text).optBoolean(ENCRYPTED) }.getOrDefault(false)
 
     /** Returns the restored config, or throws with a readable message. */
     fun import(text: String, password: String): Config {
-        val o = try { JSONObject(text) } catch (e: Exception) { throw IllegalArgumentException("Not an Argus backup (file is damaged or the wrong file)") }
+        val o = try { JSONObject(text) } catch (e: JSONException) { throw IllegalArgumentException("Not an Argus backup (file is damaged or the wrong file)", e) }
         if (o.optString("format") != FORMAT) {
             // Accept an older plain config copied from the clipboard export.
             if (o.has("hosts") && o.has("services")) return Config.fromJson(o)
             throw IllegalArgumentException("Not an Argus backup")
         }
-        val plain: ByteArray = if (o.optBoolean("encrypted")) {
-            if (password.isEmpty()) throw IllegalArgumentException("This backup is password-protected")
+        val plain: ByteArray = if (o.optBoolean(ENCRYPTED)) {
+            require(password.isNotEmpty()) { "This backup is password-protected" }
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, key(password, unb64(o.getString("salt")), o.optInt("iterations", ITER)), GCMParameterSpec(128, unb64(o.getString("iv"))))
-            try { c.doFinal(unb64(o.getString("data"))) } catch (e: Exception) { throw IllegalArgumentException("Wrong password, or the file is damaged") }
+            try { c.doFinal(unb64(o.getString("data"))) } catch (e: GeneralSecurityException) { throw IllegalArgumentException("Wrong password, or the file is damaged", e) }
         } else {
             val data = o.getJSONObject("data").toString().toByteArray(Charsets.UTF_8)
             // org.json keeps key order, so re-serialising an untouched "data" object reproduces the checksummed bytes.
