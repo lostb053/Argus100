@@ -89,12 +89,38 @@ Open `http://<listen address>/` in a browser. The page asks for the token once, 
 
 ## Services and uptime
 
-The agent checks your services once a minute and keeps 30 days of history in `uptime.db`, so the Argus app needs one entry (this agent) instead of one per service.
+The agent checks your services once a minute and keeps 30 days of history, so the Argus app needs one entry (this agent) instead of one per service.
 
 - Any HTTP answer counts as online, as in Argus. Two failed checks in a row, at least 30 seconds apart, count as down, which is a problem like any other.
 - To fill the list: import a backup from Argus (**Settings**), let the agent find services at their usual ports, or add them by hand.
 - **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins.
-- The list is in `services.json`. On Windows its keys are encrypted for your Windows user (DPAPI). On Linux the file is readable by its owner only.
+- A host can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Settings > Service hosts > Edit**, or with `argus-agent address move`.
+
+## Command line
+
+On a machine without a screen, everything on the page can be done with commands. They talk to the running agent, so changes apply at once. On Linux use `sudo`, since the config holds the token.
+
+```sh
+sudo argus-agent status
+sudo argus-agent host add Server 192.168.1.10=LAN 10.8.0.2=VPN
+sudo argus-agent find -add                       # services at their usual ports
+sudo argus-agent service add Blog -host Server -port 8080
+sudo argus-agent service edit Sonarr -key        # asks for the key
+sudo argus-agent address move Server 10.8.0.2 1  # try this one first
+sudo argus-agent pair                            # the QR code, in the terminal
+```
+
+`argus-agent help` lists them all. On Windows use `argus-agent-windows-amd64.exe`; the tray build has no console.
+
+## Data and backups
+
+Everything is in one SQLite database, `argus.db`, in the config's folder or in `data_dir` if that is set. API keys, saved SSH keys and the pairing secret are encrypted in it (AES-256-GCM). On Windows only the user who runs the agent can open them. On Linux the key for them is in `argus.key` beside the database, readable by the agent's user only, so a copy of the database alone gives no keys away.
+
+**Settings > Back up**, or `argus-agent backup FILE.zip`, saves everything in one zip file: the database, and, encrypted with a password you choose, the keys and `config.yaml`. SSH keys the config names are included, so a restored agent can log in from a new computer. The services and history in the zip are not encrypted.
+
+**Restore** checks the whole file first, then restarts the agent with it. What was there before is kept in `before-restore`. Where the agent listens stays as it is on that computer. On Linux the agent may not change its own config, so `argus-agent restore` prints the command that puts it in place.
+
+Version 1.0 kept its data in three files. They are taken over at the first start and stay in `before-1.1`.
 
 ## Pairing Argus and sharing keys
 
@@ -104,7 +130,7 @@ Argus also gets a terminal for each SSH host in `config.yaml`. Keys are not shar
 
 ## Reliability log
 
-Every poll is logged to `reliability.db` (SQLite), kept for 90 days, in the config's folder or in `data_dir` if that is set. `GET /v1/reliability` and the page sum it up per host and route:
+Every poll is logged and kept for 90 days. `GET /v1/reliability` and the page sum it up per host and route:
 
 - **Success, failed polls, outages, time down.** An outage is a run of failed polls in a row.
 - **Recovered drops.** The SSH connection broke between two polls and was set up again without losing data. Without the log these would go unnoticed.

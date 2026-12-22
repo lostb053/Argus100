@@ -21,22 +21,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/data"
 )
+
+func openDB(t *testing.T, dir string) *data.DB {
+	t.Helper()
+	db, err := data.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
 
 func openTest(t *testing.T) (*Store, *Monitor, string) {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "services.json")
-	s, err := OpenStore(path)
+	db := openDB(t, dir)
+	s, err := OpenStore(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := NewMonitor(s, filepath.Join(dir, "uptime.db"), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = m.Close() })
-	return s, m, path
+	return s, NewMonitor(s, db, slog.New(slog.DiscardHandler)), dir
 }
 
 func must(t *testing.T, err error) {
@@ -62,18 +69,19 @@ func serve(t *testing.T, s *Store, kind, path string, h http.Handler) (Service, 
 const key32 = "0123456789abcdef0123456789abcdef"
 
 func TestStoreRoundTrip(t *testing.T) {
-	s, _, path := openTest(t)
+	s, _, dir := openTest(t)
 	must(t, s.PutHost(Host{ID: "pc", Name: " PC ", Addresses: []Address{{Address: "10.0.0.4", Priority: 2}, {Address: ""}, {Address: "192.168.1.10", Priority: 1}}}))
 	must(t, s.PutService(Service{ID: "sonarr", Name: "Sonarr", Type: "sonarr", Host: "pc", Port: 8989, Path: "sonarr/", APIKey: key32}, false))
-	secret, err := s.PairingSecret()
-	must(t, err)
+	secret := s.PairingSecret()
 
-	raw, err := os.ReadFile(path)
-	must(t, err)
-	if bytes.Contains(raw, []byte(key32)) {
-		t.Error("the key is in the file in plain text")
+	for _, end := range []string{"", "-wal"} {
+		raw, err := os.ReadFile(filepath.Join(dir, data.File+end))
+		must(t, err)
+		if bytes.Contains(raw, []byte(key32)) || bytes.Contains(raw, secret) {
+			t.Error("a secret is in the file in plain text")
+		}
 	}
-	again, err := OpenStore(path)
+	again, err := OpenStore(openDB(t, dir))
 	must(t, err)
 	d := again.snapshot()
 	if d.Services[0].APIKey != key32 || d.Services[0].Path != "/sonarr" || !bytes.Equal(d.Secret, secret) {
@@ -131,14 +139,6 @@ func TestStoreRefusesBadInput(t *testing.T) {
 	}
 	if d := s.snapshot(); len(d.Hosts) != 1 || len(d.Services) != 0 {
 		t.Errorf("import left %+v", d)
-	}
-}
-
-func TestDamagedStoreIsNotOverwritten(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "services.json")
-	must(t, os.WriteFile(path, []byte("{"), 0o600))
-	if _, err := OpenStore(path); err == nil {
-		t.Fatal("opened a damaged file")
 	}
 }
 

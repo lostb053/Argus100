@@ -12,10 +12,7 @@ import (
 
 func TestDocker(t *testing.T) {
 	on := false
-	st, err := services.OpenStore(t.TempDir() + "/services.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, st := openStore(t)
 	d := Docker{
 		Hosts: func() []DockerHost { return []DockerHost{{Name: "server", On: on}} },
 		Set: func(_ context.Context, host string, want bool) error {

@@ -36,7 +36,7 @@ type Config struct {
 	Token    string        `yaml:"token"`
 	Interval time.Duration `yaml:"interval"`
 	Timeout  time.Duration `yaml:"timeout"`
-	// DataDir holds the reliability log. Empty means the config file's folder.
+	// DataDir holds the database. Empty means the config file's folder.
 	DataDir string `yaml:"data_dir"`
 	Hosts   []Host `yaml:"hosts"`
 }
@@ -65,8 +65,9 @@ type Agent struct {
 
 // SSH holds connection details for modes ssh and both.
 type SSH struct {
-	Address    string `yaml:"address"`
-	User       string `yaml:"user"`
+	Address string `yaml:"address"`
+	User    string `yaml:"user"`
+	// Key is a file. Empty means the key was saved in the agent's database.
 	Key        string `yaml:"key"`
 	KnownHosts string `yaml:"known_hosts"`
 }
@@ -191,8 +192,8 @@ func (h Host) validateRoutes() error {
 	switch s := h.SSH; {
 	case !h.UsesSSH() && s != nil:
 		errs = append(errs, fmt.Errorf("ssh settings given, but the mode is %s", h.Mode))
-	case h.UsesSSH() && (s == nil || s.Address == "" || s.User == "" || s.Key == ""):
-		errs = append(errs, fmt.Errorf("mode %s needs ssh.address, ssh.user and ssh.key", h.Mode))
+	case h.UsesSSH() && (s == nil || s.Address == "" || s.User == ""):
+		errs = append(errs, fmt.Errorf("mode %s needs ssh.address and ssh.user", h.Mode))
 	}
 	switch a := h.Agent; {
 	case !h.UsesAgent() && a != nil:

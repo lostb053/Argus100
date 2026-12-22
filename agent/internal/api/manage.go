@@ -30,6 +30,8 @@ type Services struct {
 	Docker Docker
 	// Updates may be empty, for no updating.
 	Updates Updates
+	// Backups may be empty, for none.
+	Backups Backups
 }
 
 const (
@@ -75,6 +77,7 @@ func (s Services) register(mux *http.ServeMux, token string) {
 	s.Drives.register(mux, token)
 	s.Docker.register(local)
 	s.Updates.register(mux, token)
+	s.Backups.register(local)
 	local("GET /v1/manage", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"types": services.Types})
 	})
@@ -290,14 +293,8 @@ func (s Services) pair(w http.ResponseWriter, r *http.Request, token string) {
 		fail(w, http.StatusBadRequest, "choose at least one address")
 		return
 	}
-	secret, err := s.Store.PairingSecret()
-	if err != nil {
-		slog.Error("pairing", "err", err)
-		fail(w, http.StatusInternalServerError, "the pairing secret could not be saved; see the agent's log")
-		return
-	}
 	name, _ := os.Hostname()
-	offer := pairing.Offer{Name: name, Port: port, Addresses: chosen, Token: token, Secret: secret}
+	offer := pairing.Offer{Name: name, Port: port, Addresses: chosen, Token: token, Secret: s.Store.PairingSecret()}
 	png, err := offer.PNG()
 	if err != nil {
 		slog.Error("pairing code", "err", err)

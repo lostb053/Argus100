@@ -2,21 +2,28 @@ package reliability
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/data"
 )
 
 var t0 = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
-// newStore opens a log in a folder whose name needs escaping, with a fixed clock.
-func newStore(t *testing.T, now time.Time) *Store {
+func openLog(t *testing.T, dir string) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "a#b !c%20.db"), []string{"server"}, 30*time.Second)
+	db, err := data.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = db.Close() })
+	return New(db, []string{"server"}, 30*time.Second)
+}
+
+// newStore opens a log with a fixed clock.
+func newStore(t *testing.T, now time.Time) *Store {
+	t.Helper()
+	s := openLog(t, t.TempDir())
 	s.now = func() time.Time { return now }
 	return s
 }
@@ -131,22 +138,15 @@ func TestPrune(t *testing.T) {
 }
 
 func TestReopenKeepsHistory(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "r.db")
+	dir := t.TempDir()
 	for range 2 {
-		s, err := Open(path, []string{"server"}, 30*time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := openLog(t, dir)
 		add(t, s, time.Now(), "", false)
-		if err := s.Close(); err != nil {
+		if err := s.db.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, err := Open(path, []string{"server"}, 30*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
+	s := openLog(t, dir)
 	if got := report(t, s).Windows[0].Polls; got != 2 {
 		t.Errorf("polls = %d, want 2", got)
 	}

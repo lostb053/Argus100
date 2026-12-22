@@ -13,7 +13,7 @@ token: "change-me-to-a-long-random-string"
 interval: 30s   # how often each host is collected
 timeout: 20s    # longest a single collection may take
 
-# Folder for the reliability log. Default: the folder this file is in.
+# Folder for the database. Default: the folder this file is in.
 # data_dir: C:/ProgramData/argus-agent
 
 hosts:

@@ -117,3 +117,31 @@ func isVirtual(name string) bool {
 	}
 	return false
 }
+
+// Text draws link as a QR code out of half blocks, for a terminal. It sets both
+// colours, so it can be scanned on a dark and on a light background.
+func Text(link string) (string, error) {
+	c, err := qr.Encode(link, qr.L)
+	if err != nil {
+		return "", err
+	}
+	const margin = 2
+	var b strings.Builder
+	for y := -margin; y < c.Size+margin; y += 2 {
+		b.WriteString("\x1b[30;107m") // black on white
+		for x := -margin; x < c.Size+margin; x++ {
+			switch top, bottom := c.Black(x, y), c.Black(x, y+1); {
+			case top && bottom:
+				b.WriteString("█")
+			case top:
+				b.WriteString("▀")
+			case bottom:
+				b.WriteString("▄")
+			default:
+				b.WriteString(" ")
+			}
+		}
+		b.WriteString("\x1b[0m\n")
+	}
+	return b.String(), nil
+}

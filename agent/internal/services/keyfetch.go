@@ -84,7 +84,7 @@ func (m *Monitor) fetchKey(ctx context.Context, s Service, h *Host, user, pass s
 
 // keysFromProwlarr fills in Sonarr and Radarr keys that were not found:
 // Prowlarr knows the keys of the apps it syncs to.
-func (m *Monitor) keysFromProwlarr(ctx context.Context, d data, targets []Service, keys []string, results []KeyResult) {
+func (m *Monitor) keysFromProwlarr(ctx context.Context, d list, targets []Service, keys []string, results []KeyResult) {
 	var missing []int
 	fresh := map[string]string{}
 	for i, s := range targets {

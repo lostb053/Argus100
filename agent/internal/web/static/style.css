@@ -234,3 +234,8 @@ footer a, .setting p a { color: var(--sky); }
 @media (prefers-reduced-motion: no-preference) {
   .fill { transition: width 0.4s ease; }
 }
+
+/* Addresses by priority */
+.addresses { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.addresses input { flex: 1; min-width: 0; }
+.priority { flex: none; display: inline-block; min-width: 16px; color: var(--ink-tertiary); font-family: var(--mono); font-size: 12px; }

@@ -102,7 +102,7 @@ func pageTitle(page string) string {
 }
 
 // freeID returns an ID no service has yet: "sonarr", else "sonarr-pc", "sonarr-pc2"...
-func freeID(d data, kind, host string) string {
+func freeID(d list, kind, host string) string {
 	id := kind
 	for n := 1; slices.ContainsFunc(d.Services, func(s Service) bool { return s.ID == id }); n++ {
 		id = kind + "-" + host
