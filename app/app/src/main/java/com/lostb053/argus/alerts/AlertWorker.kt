@@ -25,6 +25,7 @@ import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.Agent
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.data.Store
+import com.lostb053.argus.net.ServiceStatus
 import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.Updates
 import com.lostb053.argus.net.WifiInfo
@@ -35,22 +36,24 @@ import kotlinx.coroutines.delay
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Checks every service in the background, records uptime, and (if alerts are on) notifies when one goes down or comes back. */
+/** Checks the services in the background, records uptime, and (if alerts are on) notifies when one goes down or comes back. See [backgroundMinutes]. */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = coroutineScope {
         val store = Store(applicationContext)
         announceUpdate(store)
         val cfg = store.load()
+        if (!store.alertsEnabled && !cfg.watchedByPhone()) return@coroutineScope Result.success()
         val ssid = WifiInfo.currentSsid(applicationContext)
-        suspend fun checkAll(ids: Collection<String>): Map<String, Boolean> =
+        suspend fun checkAll(ids: Collection<String>): Map<String, ServiceStatus> =
             cfg.services.filter { it.id in ids }.map { s ->
-                async { s.id to StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false).online }
+                async { s.id to StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false) }
             }.awaitAll().toMap()
 
         val first = checkAll(cfg.services.map { it.id })
-        val down = first.filterValues { !it }.keys
+        val down = first.filterValues { !it.online }.keys
         // Re-check anything that looks down once, so a single dropped packet doesn't alert.
-        val now = if (down.isEmpty()) first else { delay(15_000); first + checkAll(down) }
+        val status = if (down.isEmpty()) first else { delay(15_000); first + checkAll(down) }
+        val now = status.mapValues { it.value.online }
 
         // If every service is unreachable, the phone is probably offline or off VPN: don't alert. With only agents
         // set up there is nothing to compare with, so being on the VPN or the home Wi-Fi has to show it is not the phone.
@@ -66,7 +69,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         store.saveStates(now)
         if (wentDown.isNotEmpty()) notify(applicationContext, 1, "Down: ${wentDown.joinToString()}", "${now.count { it.value }}/${now.size} services online")
         if (cameBack.isNotEmpty()) notify(applicationContext, 2, "Back up: ${cameBack.joinToString()}", "${now.count { it.value }}/${now.size} services online")
-        healthAlerts(store, cfg, ssid, now)
+        healthAlerts(store, cfg, status)
         Result.success()
     }
 
@@ -88,15 +91,14 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         WifiInfo.onVpn(applicationContext) || cfg.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() && it.ssid.equals(ssid, true) } }
 
     /** Notifies when an Argus Agent reports a new problem (a host, disk, drive, container or service in trouble) or one clears. */
-    private suspend fun healthAlerts(store: Store, cfg: Config, ssid: String?, online: Map<String, Boolean>) {
-        val agents = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() && online[it.id] == true }
+    private suspend fun healthAlerts(store: Store, cfg: Config, status: Map<String, ServiceStatus>) {
+        val agents = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() && status[it.id]?.online == true }
         if (agents.isEmpty()) return
         val problems = linkedMapOf<String, String>()
         val catalogs = AgentServices.fromCache(store.agentCache)
         var readAll = true
         agents.forEach { s ->
-            val base = StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false).url
-            val found = base?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readProblems(it, s.apiKey) } }
+            val found = status[s.id]?.url?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readProblems(it, s.apiKey) } }
             // Services also set up on the phone have had their own check above.
             val own = catalogs[s.id]?.let { AgentServices.twins(cfg, it).values.map { id -> "service:$id" } }.orEmpty()
             if (found == null) readAll = false else found.filterKeys { it !in own }.forEach { (k, v) -> problems["${s.id}/$k"] = v }
@@ -118,11 +120,11 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         private const val WORK = "argus-alerts"
         private const val CHANNEL = "status"
 
-        /** Always runs (it also records uptime history); [enabled] only controls notifications, which the worker reads from Store. */
-        @Suppress("UNUSED_PARAMETER")
-        fun schedule(ctx: Context, enabled: Boolean = true) {
+        /** Runs every [minutes] from now on, or not at all when null. */
+        fun schedule(ctx: Context, minutes: Long?) {
             val wm = WorkManager.getInstance(ctx)
-            val req = PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES)
+            if (minutes == null) { wm.cancelUniqueWork(WORK); return }
+            val req = PeriodicWorkRequestBuilder<AlertWorker>(minutes, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
