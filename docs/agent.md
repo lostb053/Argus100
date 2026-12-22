@@ -1,6 +1,6 @@
 # The agent
 
-One program for Windows and 64-bit Linux. It reports the health of the machine it runs on and of other Linux hosts it reaches over SSH, and it watches your services.
+One program for Windows and 64-bit Linux. It reports the health of the machine it runs on and of other Linux hosts it reaches over SSH, and it watches your services. It needs [about 1% of one core and 110 MB of memory](resources.md).
 
 ## Running it
 
@@ -173,7 +173,7 @@ A host can also be read from an argus-agent running on it (`mode: agent`), or ov
 
 ## Containers and services
 
-Docker is left alone until you ask for it. Switch it on for a host under Settings, **Docker containers**, on the agent's page, or put `docker: true` under the host in `config.yaml`. Its containers are then listed with their image, Compose project, published ports, CPU and memory. The user the agent runs or logs in as must be allowed to use Docker. A container that is unhealthy or keeps restarting is a warning.
+Docker is left alone until you ask for it. Switch it on for a host under Settings, **Docker containers**, on the agent's page, or put `docker: true` under the host in `config.yaml`. Its containers are then listed with their image, Compose project, published ports, CPU and memory. On Windows, CPU and memory are read every five minutes, the rest every minute. The user the agent runs or logs in as must be allowed to use Docker. A container that is unhealthy or keeps restarting is a warning.
 
 Name the ones that should always be running in `watch`: containers, systemd units or Windows services. If one is not up, that is a problem and the icon turns red. Containers also need Docker switched on, or they count as not found.
 
