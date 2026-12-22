@@ -28,6 +28,8 @@ data class HostHealth(
     val issues: List<String> = emptyList(),
     /** Share of polls in the last 7 days that worked, in percent, by route ("ssh", "agent"). */
     val reliability: List<Pair<String, Double>> = emptyList(),
+    /** The last day's CPU and memory, from agents that keep it. */
+    val load: LoadHistory? = null,
 ) {
     /** True when there are numbers to show, fresh or stale. */
     val hasData: Boolean get() = cpuPercent != null || memPercent != null || disks.isNotEmpty()

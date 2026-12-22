@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lostb053.argus.alerts.AlertWorker
+import com.lostb053.argus.alerts.backgroundMinutes
 import com.lostb053.argus.data.Backup
 import com.lostb053.argus.data.History
 import com.lostb053.argus.net.Activity
@@ -14,8 +15,10 @@ import com.lostb053.argus.net.Merged
 import com.lostb053.argus.net.PairingCode
 import com.lostb053.argus.net.HostHealth
 import com.lostb053.argus.net.KeyFetcher
+import com.lostb053.argus.net.LoadHistory
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.Actions
@@ -81,23 +84,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _health = MutableStateFlow<Map<String, List<HostHealth>>>(emptyMap())
     val health: StateFlow<Map<String, List<HostHealth>>> = _health
 
+    /** The last day's CPU and memory by agent, and when it was read: the agent adds a point every ten minutes. */
+    private val loads = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Map<String, LoadHistory>>>()
+
     private val picks = java.util.concurrent.ConcurrentHashMap<String, com.lostb053.argus.data.Address>()
     private var pickKey = ""
 
     private var autoJob: Job? = null
     private var refreshJob: Job? = null
 
+    init { scheduleBackground() }
 
+    private fun scheduleBackground() =
+        AlertWorker.schedule(getApplication(), backgroundMinutes(_config.value, store.alertsEnabled, store.updateCheck))
+
+    /** Everything once, then once a minute what an agent doesn't already know. */
     fun startAutoRefresh() {
         if (autoJob?.isActive == true) return
         autoJob = viewModelScope.launch {
-            while (true) { refresh(); delay(60_000) }
+            refresh()
+            while (true) { delay(60_000); refresh(everything = false) }
         }
     }
 
     fun stopAutoRefresh() { autoJob?.cancel(); autoJob = null }
 
-    fun refresh() {
+    /** Checks the services. Unless [everything] is asked for, those an agent has just checked are taken from it. */
+    fun refresh(everything: Boolean = true) {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
             _refreshing.value = true
@@ -106,13 +119,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val vpn = WifiInfo.onVpn(ctx)
             _network.value = networkText(ssid, vpn)
             var cfg = _view.value
-            pickAddresses(cfg, ssid, vpn)
+            val moved = forgetAddressesOfOtherNetwork(ssid, vpn)
+            val agentHosts = cfg.services.filter { it.type == ServiceType.AGENT }.map { it.hostId }.toSet()
+            pickAddresses(cfg, cfg.hosts.filter { it.id in agentHosts }, ssid)
             // Agents first: they say which other services there are.
             suspend fun check(list: List<Service>, c: Config) =
                 list.map { s -> async { s.id to StatusChecker.check(s, c.host(s.hostId), ssid, address = picks[s.hostId]) } }.awaitAll()
             val agents = check(cfg.services.filter { it.type == ServiceType.AGENT }, cfg).toMap()
-            loadCatalogs(agents)
+            val answered = loadCatalogs(agents)
             cfg = _view.value
+            pickAddresses(cfg, cfg.hosts.filter { it.id !in agentHosts }, ssid)
             val full = cfg
             val ssh = full.ssh.map { t ->
                 async {
@@ -120,15 +136,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     t.id to (h != null && Resolver.pick(h, t.port, ssid).second)
                 }
             }
-            val direct = check(full.services.filter { it.id !in agents }, full).toMap()
+            val known = if (everything || moved) emptyMap() else AgentServices.checkedBy(answered, merged)
+            val (skipped, asked) = full.services.filter { it.id !in agents }.partition { it.id in known }
+            val direct = check(asked, full).toMap()
+            val last = _status.value
             // The agent may reach a service that the phone can't.
-            val st = agents + direct.mapValues { (id, s) -> if (s.online) s else seenByAgent(id, s) }
+            val st = agents + direct.mapValues { (id, s) -> if (s.online) s else seenByAgent(id, s) } +
+                skipped.associate { it.id to AgentServices.withoutAsking(known.getValue(it.id), last[it.id], urlOf(it, full, ssid)) }
             forgetDeadAddresses(full, st)
             _status.value = st
             _sshReachable.value = ssh.awaitAll().toMap()
             _refreshing.value = false
             _uptime.value = recordUptime(st)
-            _health.value = fetchHealth(full, st)
+            _health.value = fetchHealth(full, st, everything)
             _now.value = Activity.fetch(full, st)
         }
     }
@@ -136,11 +156,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun networkText(ssid: String?, vpn: Boolean): String =
         listOfNotNull(ssid?.let { "Wi-Fi: $it" }, if (vpn) "VPN on" else null).ifEmpty { listOf("Mobile / unknown network") }.joinToString(" · ")
 
-    /** Probes each host once per network instead of once per service; the pick is reused while the network is unchanged. */
-    private suspend fun pickAddresses(cfg: Config, ssid: String?, vpn: Boolean) = coroutineScope {
+    /** True when the phone is on another network than last time. */
+    private fun forgetAddressesOfOtherNetwork(ssid: String?, vpn: Boolean): Boolean {
         val netKey = "${ssid.orEmpty()}|$vpn"
-        if (netKey != pickKey) { picks.clear(); pickKey = netKey }
-        cfg.hosts.filter { !picks.containsKey(it.id) }.map { h ->
+        if (netKey == pickKey) return false
+        picks.clear()
+        pickKey = netKey
+        return true
+    }
+
+    private fun urlOf(s: Service, cfg: Config, ssid: String?): String? {
+        val address = picks[s.hostId] ?: cfg.host(s.hostId)?.let { Resolver.ordered(it, ssid).firstOrNull() }
+        return address?.let { StatusChecker.baseUrl(s, it.address) }
+    }
+
+    /** Probes each host once per network instead of once per service; the pick is reused while the network is unchanged. */
+    private suspend fun pickAddresses(cfg: Config, hosts: List<Host>, ssid: String?) = coroutineScope {
+        hosts.filter { !picks.containsKey(it.id) }.map { h ->
             async {
                 val port = cfg.services.firstOrNull { it.hostId == h.id }?.port ?: cfg.ssh.firstOrNull { it.hostId == h.id }?.port ?: 22
                 val (a, ok) = Resolver.pick(h, port, ssid)
@@ -166,8 +198,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         History.all(ctx, own) + merged.uptime
     }
 
-    /** Asks every agent that answered for its services. The others keep their last known list. */
-    private suspend fun loadCatalogs(st: Map<String, ServiceStatus>) {
+    /** Asks every agent that answered for its services, and returns those that sent them. The others keep their last known list. */
+    private suspend fun loadCatalogs(st: Map<String, ServiceStatus>): Set<String> {
         val agents = _config.value.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }
         val fresh = withContext(Dispatchers.IO) {
             agents.map { a ->
@@ -178,6 +210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         catalogs = catalogs.filterKeys { it in ids } + fresh
         store.agentCache = AgentServices.toCache(catalogs)
         remerge()
+        return fresh.keys
     }
 
     private fun remerge() {
@@ -222,17 +255,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Reads every online Argus Agent service that has a token. */
-    private suspend fun fetchHealth(cfg: Config, st: Map<String, ServiceStatus>): Map<String, List<HostHealth>> = withContext(Dispatchers.IO) {
+    private suspend fun fetchHealth(cfg: Config, st: Map<String, ServiceStatus>, everything: Boolean): Map<String, List<HostHealth>> = withContext(Dispatchers.IO) {
         cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.mapNotNull { s ->
             val base = st[s.id]?.takeIf { it.online }?.url ?: return@mapNotNull null
-            Agent.fetchWithReliability(base, s.apiKey)?.let { s.id to it }
+            val load = loadOf(base, s, everything)
+            Agent.fetchWithReliability(base, s.apiKey)?.let { hosts -> s.id to hosts.map { it.copy(load = load[it.name]) } }
         }.toMap()
+    }
+
+    private fun loadOf(base: String, agent: Service, again: Boolean): Map<String, LoadHistory> {
+        val now = System.currentTimeMillis()
+        val old = loads[agent.id]
+        if (old != null && !again && now - old.first < LOAD_MILLIS) return old.second
+        return (LoadHistory.fetch(base, agent.apiKey) ?: old?.second.orEmpty()).also { loads[agent.id] = now to it }
     }
 
     fun update(cfg: Config) {
         _config.value = cfg
         store.save(cfg)
         remerge()
+        scheduleBackground()
     }
 
     /** Puts [key] where [target] is on the dashboard, if the two belong together. */
@@ -250,11 +292,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _updateCheck = MutableStateFlow(store.updateCheck)
     val updateCheck: StateFlow<Boolean> = _updateCheck
 
-    fun setUpdateCheck(on: Boolean) { store.updateCheck = on; _updateCheck.value = on }
+    fun setUpdateCheck(on: Boolean) { store.updateCheck = on; _updateCheck.value = on; scheduleBackground() }
 
     fun setAlerts(on: Boolean) {
         store.alertsEnabled = on
         _alerts.value = on
+        scheduleBackground()
     }
 
     fun runAction(service: Service, action: QuickAction, onResult: (String) -> Unit) {
@@ -339,5 +382,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-
+    private companion object {
+        const val LOAD_MILLIS = 10 * 60_000L
+    }
 }

@@ -70,6 +70,7 @@ internal fun HostHealthCard(h: HostHealth) {
         HealthSubline(h)
         if (h.ok) h.issues.forEach { Note(it.removePrefix(h.name).trim(), Tok.Danger) }
         if (h.hasData) HealthMeters(h)
+        h.load?.takeIf { it.points.size > 1 }?.let { LoadChart(it, Modifier.padding(start = 15.dp, top = 4.dp, bottom = 10.dp)) }
         HealthExtras(h)
     }
 }

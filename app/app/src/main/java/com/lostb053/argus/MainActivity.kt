@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import com.lostb053.argus.alerts.AlertWorker
 import com.lostb053.argus.ui.DashboardScreen
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.ArgusTheme
@@ -60,7 +59,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AlertWorker.schedule(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) showStorageProblem()
         setContent {

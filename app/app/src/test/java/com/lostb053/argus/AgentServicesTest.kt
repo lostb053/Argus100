@@ -8,6 +8,7 @@ import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.Agent
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.PairingCode
+import com.lostb053.argus.net.ServiceStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -74,6 +75,18 @@ class AgentServicesTest {
         assertTrue(m.status.getValue("ag:sonarr").online)
         // Without an answer from the agent nothing changes.
         assertEquals(config(), AgentServices.merge(config(), emptyMap()).config)
+    }
+
+    @Test fun trustsAnAgentThatJustAnswered() {
+        val m = AgentServices.merge(config(), mapOf(AGENT to AgentServices.parse(body)))
+        // Radarr has no result yet, so the phone has to check it.
+        assertEquals(setOf("ag:sonarr", "ag:files"), AgentServices.checkedBy(setOf(AGENT), m).keys)
+        assertTrue(AgentServices.checkedBy(emptySet(), m).isEmpty())
+        val before = ServiceStatus(true, url = "http://old", details = listOf("version" to "4"))
+        val up = AgentServices.withoutAsking(m.status.getValue("ag:sonarr"), before, "http://new")
+        assertEquals(listOf(true, 9L, "http://new", before.details), listOf(up.online, up.latencyMs, up.url, up.details))
+        val down = AgentServices.withoutAsking(m.status.getValue("ag:files"), before, "http://new")
+        assertEquals(listOf(false, "connection refused", emptyList<Any>()), listOf(down.online, down.error, down.details))
     }
 
     @Test fun ownServicesWinAndCanBeHandedOver() {

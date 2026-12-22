@@ -53,6 +53,8 @@ data class Merged(
 
 /** Takes over services from argus-agent, so the phone only needs to know the agent. */
 object AgentServices {
+    /** Stands for the address in the status of a service the agent checked. */
+    const val VIA = "agent"
     private const val HOSTS = "hosts"
     private const val SERVICES = "services"
     private const val STATUS = "status"
@@ -89,7 +91,7 @@ object AgentServices {
         online = o.optBoolean(ONLINE),
         httpCode = o.optInt("httpCode").takeIf { it > 0 },
         latencyMs = if (o.optBoolean(ONLINE)) o.optLong("latencyMs") else null,
-        via = "agent",
+        via = VIA,
         error = o.optString("error").ifBlank { null },
     )
 
@@ -101,6 +103,17 @@ object AgentServices {
             buckets = if (b == null) emptyList() else (0 until b.length()).map { if (b.isNull(it)) null else b.getDouble(it).toFloat() },
         )
     }
+
+    /**
+     * What to show for a service when only the agent checked it this time: its result, with the details the phone
+     * read [before]. [url] is where this phone would open it.
+     */
+    fun withoutAsking(agents: ServiceStatus, before: ServiceStatus?, url: String?): ServiceStatus =
+        agents.copy(url = url, details = if (agents.online) before?.details.orEmpty() else emptyList())
+
+    /** The services of the agents in [ids], from [merged], that those agents have a result for. */
+    fun checkedBy(ids: Set<String>, merged: Merged): Map<String, ServiceStatus> =
+        merged.status.filterKeys { it.substringBefore(':') in ids }
 
     private fun normal(a: Address) = Resolver.stripHost(a.address).lowercase()
 

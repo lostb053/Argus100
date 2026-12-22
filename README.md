@@ -60,7 +60,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 
 - **Rearrange:** hold a card and move it. Hold it and let go to edit it.
 - **Addresses:** a host can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
-- **Alerts:** switch them on in Settings to hear when something goes down or comes back.
+- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background.
 - **Terminals:** log in with a password or a key file. Argus remembers each server's host key and refuses a changed one.
 
 ## Your data

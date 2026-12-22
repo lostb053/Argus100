@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.History
+import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.NowItem
 import com.lostb053.argus.data.SshTarget
@@ -318,7 +319,7 @@ private fun ServiceCard(name: String, type: String, st: ServiceStatus?, up: Hist
             !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { "offline" }
             st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
                 .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
-            else -> st.via ?: type
+            else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
         }
         Text(line, style = MaterialTheme.typography.labelSmall, color = if (st?.online == false) Offline else Tok.InkSubtle,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 15.dp, top = 3.dp))

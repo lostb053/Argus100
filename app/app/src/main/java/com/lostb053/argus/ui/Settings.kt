@@ -183,7 +183,7 @@ private fun LazyListScope.sshRows(vm: MainViewModel, cfg: Config, ui: SettingsUi
 
 private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, alerts: Boolean, onAlerts: (Boolean) -> Unit) {
     item {
-        Header("Alerts", "Checks every 15 minutes in the background and notifies you when a service goes down or comes back. Skipped when nothing at all is reachable (e.g. VPN off). The same check records the uptime history shown on each card.", null)
+        Header("Alerts", "Checks every 15 minutes and notifies you when something goes down or comes back. Skipped when nothing at all is reachable (e.g. VPN off). An Argus Agent is only asked what it found. While this is off, nothing runs in the background unless you added services to this phone yourself; those are checked for their uptime history.", null)
         Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Notify on down / back up", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
