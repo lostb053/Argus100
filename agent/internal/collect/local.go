@@ -83,8 +83,8 @@ func (*Local) Collect(ctx context.Context) (*Snapshot, error) {
 	avail := min(vm.Available, vm.Total)
 	m := &Memory{Total: vm.Total, Available: avail, Used: vm.Total - avail}
 	m.UsedPercent = percent(m.Used, m.Total)
-	if sw, err := mem.SwapMemoryWithContext(ctx); err == nil {
-		m.SwapTotal, m.SwapUsed = sw.Total, sw.Used
+	if total, used, err := swap(ctx); err == nil {
+		m.SwapTotal, m.SwapUsed = total, used
 	}
 	snap.Memory = m
 

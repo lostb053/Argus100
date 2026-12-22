@@ -74,6 +74,16 @@ $rest = ($window.TotalProcessorTime.TotalMilliseconds - $before) / 200
 "the window took $start s of processor time to start, then $rest% of a core, and $([math]::Round($window.PrivateMemorySize64 / 1MB)) MB"
 if ($rest -gt 10) { throw 'the window is busy although nothing happens' }
 
+# The limit for a program that is always on: 1.3% of one core, and 150 MB.
+$agent = Get-Process 'Argus Agent' | Where-Object Path -eq $exe
+$before = $agent.TotalProcessorTime.TotalMilliseconds
+Start-Sleep 60
+$agent.Refresh()
+$rest = ($agent.TotalProcessorTime.TotalMilliseconds - $before) / 600
+$memory = [math]::Round($agent.WorkingSet64 / 1MB)
+"the agent uses $rest% of a core, and $memory MB"
+if ($rest -gt 1.3 -or $memory -gt 150) { throw 'the agent uses too much' }
+
 # A second start shows the same window, and closing it leaves the agent running.
 Start-Process $exe -Wait
 if (@(Get-AgentWindow).Count -ne 1) { throw 'there is more than one window' }
