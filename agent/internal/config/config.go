@@ -68,8 +68,8 @@ type SSH struct {
 	Address string `yaml:"address"`
 	User    string `yaml:"user"`
 	// Key is a file. Empty means the key was saved in the agent's database.
-	Key        string `yaml:"key"`
-	KnownHosts string `yaml:"known_hosts"`
+	Key        string `yaml:"key,omitempty"`
+	KnownHosts string `yaml:"known_hosts,omitempty"`
 }
 
 // Load reads, defaults and validates the config at path.

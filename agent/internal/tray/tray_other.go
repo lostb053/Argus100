@@ -23,6 +23,8 @@ type Options struct {
 	Services  func() []health.Problem
 	Serve     func(ctx context.Context) error
 	Check     func() error
+	Open      func()
+	OpenNow   bool
 	Log       *slog.Logger
 }
 

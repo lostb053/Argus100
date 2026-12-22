@@ -27,6 +27,8 @@ type Poll struct {
 	Kind        string // why it failed; empty when it succeeded
 	Error       string
 	Reconnected bool // the connection had been lost and was set up again
+	// CPU and Memory are in percent, or nil.
+	CPU, Memory *float64
 	otherOK     bool // it failed while another route to the host worked
 }
 
@@ -52,8 +54,8 @@ func New(db *data.DB, hosts []string, interval time.Duration) *Store {
 // Add logs one poll, and once a day removes those older than 90 days.
 func (s *Store) Add(p Poll) error {
 	if _, err := s.db.Exec(
-		`INSERT INTO polls (host, source, at, took_ms, kind, error, reconnected) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		p.Host, p.Source, p.At.UnixMilli(), p.Took.Milliseconds(), p.Kind, p.Error, p.Reconnected); err != nil {
+		`INSERT INTO polls (host, source, at, took_ms, kind, error, reconnected, cpu, memory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.Host, p.Source, p.At.UnixMilli(), p.Took.Milliseconds(), p.Kind, p.Error, p.Reconnected, p.CPU, p.Memory); err != nil {
 		return err
 	}
 	now := s.now()

@@ -10,9 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -41,7 +38,10 @@ type Options struct {
 	// Check reports whether the config on disk can be loaded. Restart is
 	// refused when it fails, so a typo never takes a running agent down.
 	Check func() error
-	Log   *slog.Logger
+	// Open shows the window. OpenNow does so once the agent runs.
+	Open    func()
+	OpenNow bool
+	Log     *slog.Logger
 }
 
 // Supported reports whether this build can show a tray icon.
@@ -73,14 +73,17 @@ func Run(o Options) error {
 		}
 		systray.AddSeparator()
 		openWindow := systray.AddMenuItem("Open Argus Agent", "Status, services and settings")
-		openPage := systray.AddMenuItem("Open in browser", "The same page in your browser")
+		openPage := systray.AddMenuItem("Open in browser", "The page, as other computers see it")
 		openConfig := systray.AddMenuItem("Open config folder", o.ConfigDir)
 		openLog := systray.AddMenuItem("Open log", o.LogFile)
 		systray.AddSeparator()
-		systray.SetOnTapped(func() { openAppWindow(o.PageURL, o.Log) })
+		systray.SetOnTapped(o.Open)
 		restartItem := systray.AddMenuItem("Restart (reload config)", "Read config.yaml again and restart the agent")
 		quit := systray.AddMenuItem("Quit", "Stop the agent")
 
+		if o.OpenNow {
+			go o.Open()
+		}
 		go func() {
 			err := o.Serve(ctx)
 			serveErr <- err
@@ -132,7 +135,7 @@ func Run(o Options) error {
 			for {
 				select {
 				case <-openWindow.ClickedCh:
-					openAppWindow(o.PageURL, o.Log)
+					o.Open()
 				case <-openPage.ClickedCh:
 					shellOpen(o.PageURL, o.Log)
 				case <-openConfig.ClickedCh:
@@ -223,23 +226,6 @@ func trim(s string) string {
 		return string(r[:119]) + "…"
 	}
 	return s
-}
-
-// openAppWindow shows the page in a window of its own, without tabs or an
-// address bar. Edge is part of Windows; if it is gone, the browser will do.
-func openAppWindow(url string, log *slog.Logger) {
-	for _, root := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
-		exe := filepath.Join(root, "Microsoft", "Edge", "Application", "msedge.exe")
-		if _, err := os.Stat(exe); root == "" || err != nil { //nolint:gosec // Windows sets these folders
-			continue
-		}
-		cmd := exec.Command(exe, "--app="+url, "--window-size=1180,860") //nolint:gosec // Edge, with our own page
-		if err := cmd.Start(); err == nil {
-			_ = cmd.Process.Release()
-			return
-		}
-	}
-	shellOpen(url, log)
 }
 
 func shellOpen(target string, log *slog.Logger) {

@@ -51,7 +51,7 @@ func create(dir string) error {
 func (d *DB) takeOver() error {
 	for _, t := range []struct{ file, copy string }{
 		{oldUptime, `INSERT INTO main.checks SELECT service, at, up, took_ms FROM old.checks`},
-		{oldReliability, `INSERT INTO main.polls SELECT id, host, source, at, took_ms, kind, error, reconnected FROM old.polls`},
+		{oldReliability, `INSERT INTO main.polls (id, host, source, at, took_ms, kind, error, reconnected) SELECT id, host, source, at, took_ms, kind, error, reconnected FROM old.polls`},
 	} {
 		if err := d.copyFrom(filepath.Join(d.dir, t.file), t.copy); err != nil {
 			return fmt.Errorf("%s: %w", t.file, err)

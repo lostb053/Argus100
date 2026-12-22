@@ -1,0 +1,299 @@
+using System.Text.Json;
+using Argus.Desktop.Pages;
+using Argus.Desktop.Tests;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Xunit;
+
+[assembly: AvaloniaTestApplication(typeof(TestApp))]
+
+namespace Argus.Desktop.Tests;
+
+public static class TestApp
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+public sealed class AppTests
+{
+    // Where to save pictures of the pages, for the docs. Not set in normal runs.
+    static readonly string? Pictures = Environment.GetEnvironmentVariable("ARGUS_PICTURES");
+
+    static async Task<MainWindow> Open(FakeAgent agent)
+    {
+        var window = new MainWindow(new Session(agent.Client()));
+        window.Show();
+        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.1.0"));
+        return window;
+    }
+
+    static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 200 && !done(); i++) await Task.Delay(25);
+        Assert.True(done(), "it did not happen in 5 seconds");
+    }
+
+    static T Named<T>(MainWindow w, string name) where T : Control =>
+        w.GetVisualDescendants().OfType<T>().LastOrDefault(c => AutomationProperties.GetName(c) == name && c.IsEffectivelyVisible) ?? throw new InvalidOperationException($"no {typeof(T).Name} called {name}");
+
+    static void Click(MainWindow w, string name) => Named<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    static bool Says(MainWindow w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
+
+    static JsonElement Body(FakeAgent agent, string request) => agent.Changes.Last(c => c.Request == request).Body;
+
+    static async Task Picture(MainWindow w, string name)
+    {
+        if (Pictures is not null) await Task.Delay(1200); // the eye takes its colour
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(3);
+        using var frame = w.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Pictures is not null) frame.Save(Path.Combine(Pictures, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, "All is well")]
+    [InlineData(true, "Worth a look")]
+    public async Task The_headline_agrees_with_the_colours(bool filling, string headline)
+    {
+        using var agent = new FakeAgent { Filling = filling };
+        var w = await Open(agent);
+        await Until(() => Says(w, headline));
+        await Picture(w, filling ? "filling" : "fine");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Overview")]
+    [InlineData("Machines")]
+    [InlineData("Services")]
+    [InlineData("Reliability")]
+    [InlineData("Phone")]
+    [InlineData("Settings")]
+    public async Task Every_page_is_shown_without_scrolling(string name)
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        var page = w.Open(name);
+        if (name == "Machines") w.OpenMachine("server");
+        await Task.Delay(400);
+        var scroll = (ScrollViewer)page.Content!;
+        Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1, $"{scroll.Extent.Height} does not fit in {scroll.Viewport.Height}");
+        await Picture(w, name.ToLowerInvariant());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Problems_come_first()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var w = await Open(agent);
+        Assert.True(Says(w, "2 things need your attention"));
+        Assert.True(Says(w, "/media is 94% full"));
+        await Picture(w, "trouble");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_new_agent_says_what_to_do_first()
+    {
+        using var agent = new FakeAgent { Empty = true, Network = false };
+        var w = await Open(agent);
+        Assert.True(Says(w, "Make it yours"));
+        await Picture(w, "welcome");
+        w.Open("Phone");
+        await Until(() => Says(w, "Your phone can't reach the agent yet"));
+        Click(w, "Let phones connect");
+        await Until(() => Says(w, "192.168.1.20"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Adding_a_service_sends_it()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        ((Services)w.Open("Services")).Edit(null);
+        await Task.Delay(100);
+        Named<ComboBox>(w, "Kind").SelectedIndex = 1;
+        Assert.Equal("Jellyfin", Named<TextBox>(w, "Name").Text);
+        Assert.Equal("8096", Named<TextBox>(w, "Port").Text);
+        await Picture(w, "service-dialog");
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        var (request, body) = agent.Changes.Last();
+        Assert.StartsWith("PUT /v1/services/", request, StringComparison.Ordinal);
+        Assert.Equal("jellyfin", body.GetProperty("type").GetString());
+        Assert.Equal("h1", body.GetProperty("host").GetString());
+        Assert.False(body.TryGetProperty("apiKey", out _));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_saved_key_stays_unless_it_is_removed()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        var page = (Services)w.Open("Services");
+        page.Edit("s1");
+        await Task.Delay(100);
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        Assert.False(Body(agent, "PUT /v1/services/s1").TryGetProperty("apiKey", out _));
+        page.Edit("s1");
+        await Task.Delay(100);
+        w.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content as string == "Remove the saved key").IsChecked = true;
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        Assert.Equal("", Body(agent, "PUT /v1/services/s1").GetProperty("apiKey").GetString());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_refusal_is_explained_and_the_form_stays()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        ((Services)w.Open("Services")).Edit("s2");
+        await Task.Delay(100);
+        agent.Refuse = "the name is taken";
+        Click(w, "Save");
+        await Until(() => Says(w, "The name is taken."));
+        Assert.True(w.Sheets.IsVisible);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Addresses_are_sent_in_the_order_shown()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Named<Border>(w, "Server").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = Named<Border>(w, "Server") });
+        await Task.Delay(100);
+        await Picture(w, "host-dialog");
+        w.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == "Try later").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        var sent = Body(agent, "PUT /v1/hosts/h1").GetProperty("addresses").EnumerateArray().ToList();
+        Assert.Equal(["10.0.0.1", "192.168.1.10"], sent.Select(a => a.GetProperty("address").GetString()));
+        Assert.Equal([1, 2], sent.Select(a => a.GetProperty("priority").GetInt32()));
+        Assert.Equal("Home", sent[1].GetProperty("ssid").GetString()); // the phone's, kept
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Cards_can_be_dragged()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Avalonia.Point Middle(string name) => Named<Border>(w, name) is var b ? b.TranslatePoint(new(40, b.Bounds.Height / 2), w)!.Value : default;
+        var (from, to) = (Middle("Jellyfin"), Middle("Radarr"));
+        w.MouseDown(from, MouseButton.Left);
+        w.MouseMove(from + new Vector(20, 0));
+        w.MouseMove(to);
+        w.MouseUp(to, MouseButton.Left);
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/order"));
+        Assert.Equal(["s2", "s3", "s1", "s4"], Body(agent, "PUT /v1/order").GetProperty("services").EnumerateArray().Take(4).Select(s => s.GetString()));
+        Assert.False(w.Sheets.IsVisible); // dragging is not a click
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_new_machine_is_trusted_by_a_person()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        ((Machines)w.Open("Machines")).Add();
+        await Until(() => w.FocusManager!.GetFocusedElement() is TextBox t && AutomationProperties.GetName(t) == "Name");
+        Named<TextBox>(w, "Name").Text = "nas";
+        Named<TextBox>(w, "Address").Text = "192.168.1.30";
+        Named<TextBox>(w, "User").Text = "argus";
+        await Task.Delay(100);
+        await Picture(w, "machine-dialog");
+        Click(w, "Save");
+        await Until(() => Says(w, "SHA256:uNiV"));
+        Assert.DoesNotContain(agent.Changes, c => c.Request.StartsWith("PUT", StringComparison.Ordinal));
+        Click(w, "Yes, trust it");
+        await Until(() => !w.Sheets.IsVisible);
+        Assert.Equal("nas ssh-ed25519 AAAA", Body(agent, "PUT /v1/machines/nas").GetProperty("hostKey").GetString());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_pairing_code_is_shown_only_when_asked()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Phone");
+        await Until(() => Says(w, "192.168.1.20"));
+        Assert.DoesNotContain(agent.Changes, c => c.Request == "POST /v1/pairing");
+        Click(w, "Show the code");
+        await Until(() => w.GetVisualDescendants().OfType<Image>().Any(i => i.IsEffectivelyVisible && i.Source is not null));
+        w.Open("Overview");
+        w.Open("Phone");
+        Assert.DoesNotContain(w.GetVisualDescendants().OfType<Image>(), i => i.IsEffectivelyVisible);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task It_says_when_the_agent_is_gone()
+    {
+        var agent = new FakeAgent();
+        var w = await Open(agent);
+        agent.Dispose();
+        await w.Session.Refresh();
+        await Until(() => Says(w, "The agent is not answering"));
+        w.Close();
+    }
+}
+
+public sealed class LicenceTests
+{
+    [Fact]
+    public void Every_library_is_listed()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "licences.txt"));
+        // The names of the libraries in the build, without what only runs elsewhere or in tests.
+        using var deps = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ArgusAgent.deps.json")));
+        foreach (var name in deps.RootElement.GetProperty("libraries").EnumerateObject().Where(l => l.Value.GetProperty("type").GetString() == "package").Select(l => l.Name.Split('/')[0]))
+        {
+            if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue; // Linux only; .NET itself
+            Assert.Contains($"\n{name.Split('.')[0]} (", text, StringComparison.Ordinal);
+        }
+    }
+}
+
+public sealed class TextTests
+{
+    [Fact]
+    public void Shares_are_rounded_down()
+    {
+        Assert.Equal("100%", Text.Share(1));
+        Assert.Equal("99.9%", Text.Share(0.99999));
+        Assert.Equal("–", Text.Share(null));
+    }
+
+    [Theory]
+    [InlineData(512, "512 B")]
+    [InlineData(1536L << 20, "1.5 GB")]
+    [InlineData(250L << 30, "250 GB")]
+    public void Sizes(long bytes, string text) => Assert.Equal(text, Text.Bytes(bytes));
+
+    [Theory]
+    [InlineData(59, "59s")]
+    [InlineData(3700, "1h 1m")]
+    [InlineData(180000, "2d 2h")]
+    public void Durations(long seconds, string text) => Assert.Equal(text, Text.Duration(seconds));
+
+    [Fact]
+    public void Sentences() => Assert.Equal("The port is taken.", Text.Sentence("the port is taken"));
+}

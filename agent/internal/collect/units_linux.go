@@ -13,3 +13,6 @@ func (l *Local) ReadUnits(ctx context.Context) ([]Unit, error) {
 	}
 	return parseLinuxUnits(string(out), l.watch)
 }
+
+// localState is what the collector remembers between its rounds: here, nothing.
+type localState struct{}

@@ -64,7 +64,9 @@ CREATE TABLE IF NOT EXISTS polls (
 	took_ms     INTEGER NOT NULL,
 	kind        TEXT    NOT NULL, -- why it failed; empty when it succeeded
 	error       TEXT    NOT NULL,
-	reconnected INTEGER NOT NULL
+	reconnected INTEGER NOT NULL,
+	cpu         REAL, -- percent; missing when it failed
+	memory      REAL
 );
 CREATE INDEX IF NOT EXISTS polls_host_at ON polls (host, source, at);
 CREATE INDEX IF NOT EXISTS polls_at ON polls (at);`

@@ -19,13 +19,14 @@ import (
 type Local struct {
 	watch  []string
 	docker *atomic.Bool
+	localState
 }
 
 // NewLocal returns a collector for this machine. watch names the containers and
 // services that should always be running. Containers are only listed while
 // docker is true.
 func NewLocal(watch []string, docker *atomic.Bool) *Local {
-	return &Local{watch: watch, docker: docker}
+	return &Local{watch: watch, docker: docker, localState: localState{}}
 }
 
 // Source implements Collector.
@@ -83,8 +84,8 @@ func (*Local) Collect(ctx context.Context) (*Snapshot, error) {
 	avail := min(vm.Available, vm.Total)
 	m := &Memory{Total: vm.Total, Available: avail, Used: vm.Total - avail}
 	m.UsedPercent = percent(m.Used, m.Total)
-	if sw, err := mem.SwapMemoryWithContext(ctx); err == nil {
-		m.SwapTotal, m.SwapUsed = sw.Total, sw.Used
+	if total, used, err := swap(ctx); err == nil {
+		m.SwapTotal, m.SwapUsed = total, used
 	}
 	snap.Memory = m
 

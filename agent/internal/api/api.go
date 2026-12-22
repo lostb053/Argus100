@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ type SnapshotSource interface {
 // ReliabilitySource supplies the reliability report.
 type ReliabilitySource interface {
 	Report(ctx context.Context) (*reliability.Report, error)
+	History(ctx context.Context, period time.Duration) (*reliability.History, error)
 }
 
 // Status is the body of GET /v1/status.
@@ -59,6 +61,7 @@ type AgentInfo struct {
 //	GET /v1/ping    no auth, for plain online checks
 //	GET /v1/status  bearer token
 //	GET /v1/reliability  bearer token; 503 when there is no log (rel is nil)
+//	GET /v1/history?hours=24  bearer token; CPU and memory over time, likewise
 //	GET /           the status page (asks for the token itself)
 //
 // and those of svc; see Services.
@@ -76,17 +79,28 @@ func Handler(src SnapshotSource, rel ReliabilitySource, svc Services, token, ver
 		}
 		writeJSON(w, http.StatusOK, st)
 	})))
-	mux.Handle("GET /v1/reliability", requireToken(token, reliabilityHandler(rel)))
+	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(rel, func(r *http.Request) (any, error) { return rel.Report(r.Context()) })))
+	mux.Handle("GET /v1/history", requireToken(token, logHandler(rel, func(r *http.Request) (any, error) {
+		hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+		if err != nil {
+			hours = 24
+		}
+		return rel.History(r.Context(), time.Duration(min(max(hours, 1), maxHistoryHours))*time.Hour)
+	})))
 	return mux
 }
 
-func reliabilityHandler(rel ReliabilitySource) http.Handler {
+// maxHistoryHours is a week.
+const maxHistoryHours = 7 * 24
+
+// logHandler answers with what read gets from the reliability log.
+func logHandler(rel ReliabilitySource, read func(*http.Request) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rel == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the reliability log could not be opened; see the agent's log"})
 			return
 		}
-		rep, err := rel.Report(r.Context())
+		rep, err := read(r)
 		if err != nil {
 			slog.Error("reliability report", "err", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the reliability log could not be read"})
