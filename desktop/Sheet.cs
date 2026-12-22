@@ -97,8 +97,12 @@ public sealed class Sheet : Panel
         layer.Children.Add(sheet);
         layer.IsVisible = true;
         sheet.Opacity = 1;
-        var first = sheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault() as Control ?? sheet.save;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => (first ?? sheet.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus());
+        // Once it is laid out: before that, its fields are not there yet.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var first = sheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsEffectivelyVisible && t.IsEffectivelyEnabled) as Control;
+            (first ?? sheet.save ?? sheet.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
         return sheet;
     }
 

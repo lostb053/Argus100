@@ -58,6 +58,17 @@ public sealed class AppTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false, "All is well")]
+    [InlineData(true, "Worth a look")]
+    public async Task The_headline_agrees_with_the_colours(bool filling, string headline)
+    {
+        using var agent = new FakeAgent { Filling = filling };
+        var w = await Open(agent);
+        await Until(() => Says(w, headline));
+        await Picture(w, filling ? "filling" : "fine");
+    }
+
+    [AvaloniaTheory]
     [InlineData("Overview")]
     [InlineData("Machines")]
     [InlineData("Services")]
@@ -202,7 +213,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         ((Machines)w.Open("Machines")).Add();
-        await Until(() => w.Sheets.IsVisible);
+        await Until(() => w.FocusManager!.GetFocusedElement() is TextBox t && AutomationProperties.GetName(t) == "Name");
         Named<TextBox>(w, "Name").Text = "nas";
         Named<TextBox>(w, "Address").Text = "192.168.1.30";
         Named<TextBox>(w, "User").Text = "argus";

@@ -62,7 +62,8 @@ public sealed class Overview : Page
             welcome.IsVisible = servicesPart.IsVisible = false;
             return;
         }
-        headline.Text = s.Problems.Count == 0 ? "All is well" : Text.Count(s.Problems.Count, "thing needs", "things need") + " your attention";
+        // Amber starts at 80%, problems and alerts only at 90%.
+        headline.Text = s.Problems.Count == 0 ? Session.Level is "warn" or "crit" ? "Worth a look" : "All is well" : Text.Count(s.Problems.Count, "thing needs", "things need") + " your attention";
         var up = c.Services.Count(x => x.Status is { Down: false });
         about.Text = string.Join("  ·  ", new[]
         {

@@ -19,6 +19,8 @@ public sealed class FakeAgent : IDisposable
     /// <summary>The next change is refused with this.</summary>
     public string? Refuse { get; set; }
     public bool Trouble { get; init; }
+    /// <summary>A disk is above 80%, which is no problem yet.</summary>
+    public bool Filling { get; init; }
     public bool Empty { get; init; }
     public bool Network { get; set; } = true;
 
@@ -117,10 +119,10 @@ public sealed class FakeAgent : IDisposable
         if (!Empty)
             hosts.Add(new
             {
-                name = "server", source = "ssh", ok = true, level = Trouble ? "crit" : "ok", collectedAt = now, durationMs = 210, routes = new[] { new { source = "ssh", ok = true, durationMs = 210 } },
+                name = "server", source = "ssh", ok = true, level = Trouble ? "crit" : Filling ? "warn" : "ok", collectedAt = now, durationMs = 210, routes = new[] { new { source = "ssh", ok = true, durationMs = 210 } },
                 host = new { hostname = "server", os = "linux", platform = "Debian GNU/Linux 13 (trixie)", kernel = "6.12", uptimeSec = 3500000, load = new[] { 0.31, 0.42, 0.38 } },
                 cpu = new { cores = 8, percent = 7.0 }, memory = new { total = 16L << 30, used = 6L << 30, usedPercent = 38.0, swapTotal = 1L << 30, swapUsed = 90L << 20 },
-                disks = new[] { Disk("/", "ext4", 250, 34), Disk("/media", "ext4", 4000, Trouble ? 94 : 71) },
+                disks = new[] { Disk("/", "ext4", 250, 34), Disk("/media", "ext4", 4000, Trouble ? 94 : Filling ? 83 : 71) },
                 drives = new object[]
                 {
                     new { device = "sda", model = "WDC WD40EFPX", type = "HDD", size = 4000L << 30, passed = true, tempC = 36, powerOnHours = 14300 },
