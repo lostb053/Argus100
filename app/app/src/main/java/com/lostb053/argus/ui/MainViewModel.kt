@@ -1,0 +1,343 @@
+package com.lostb053.argus.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.lostb053.argus.alerts.AlertWorker
+import com.lostb053.argus.data.Backup
+import com.lostb053.argus.data.History
+import com.lostb053.argus.net.Activity
+import com.lostb053.argus.net.Agent
+import com.lostb053.argus.net.AgentCatalog
+import com.lostb053.argus.net.AgentServices
+import com.lostb053.argus.net.Merged
+import com.lostb053.argus.net.PairingCode
+import com.lostb053.argus.net.HostHealth
+import com.lostb053.argus.net.KeyFetcher
+import com.lostb053.argus.net.NowData
+import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.Service
+import com.lostb053.argus.data.ServiceType
+import com.lostb053.argus.net.Actions
+import com.lostb053.argus.net.QuickAction
+import com.lostb053.argus.data.SshTarget
+import com.lostb053.argus.data.Store
+import com.lostb053.argus.net.Resolver
+import com.lostb053.argus.net.ServiceStatus
+import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.net.WifiInfo
+import com.lostb053.argus.ssh.SshSession
+import com.lostb053.argus.ssh.Sessions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import com.lostb053.argus.data.orderAfterMove
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = Store(app)
+
+    private val _config = MutableStateFlow(store.load())
+    val config: StateFlow<Config> = _config
+
+    // skipcq: KT-W1070 - null unless something went wrong, so it really is nullable.
+    /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. */
+    val storageProblem: String? = store.problem
+
+    /** What each Argus Agent watches, by the agent's service id. Starts with the last known list. */
+    private var catalogs: Map<String, AgentCatalog> = AgentServices.fromCache(store.agentCache)
+    private var merged: Merged = AgentServices.merge(_config.value, catalogs)
+
+    /** [config] plus the services of every agent: what the dashboard shows. Settings edit [config] only. */
+    private val _view = MutableStateFlow(merged.config)
+    val view: StateFlow<Config> = _view
+
+    private val _status = MutableStateFlow<Map<String, ServiceStatus>>(emptyMap())
+    val status: StateFlow<Map<String, ServiceStatus>> = _status
+
+    private val _sshReachable = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val sshReachable: StateFlow<Map<String, Boolean>> = _sshReachable
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
+
+    private val _network = MutableStateFlow("")
+    val network: StateFlow<String> = _network
+
+    private val _now = MutableStateFlow(NowData())
+    val now: StateFlow<NowData> = _now
+
+    private val _uptime = MutableStateFlow<Map<String, History.Summary>>(emptyMap())
+    val uptime: StateFlow<Map<String, History.Summary>> = _uptime
+
+    /** Hosts reported by each Argus Agent service, by service id. */
+    private val _health = MutableStateFlow<Map<String, List<HostHealth>>>(emptyMap())
+    val health: StateFlow<Map<String, List<HostHealth>>> = _health
+
+    private val picks = java.util.concurrent.ConcurrentHashMap<String, com.lostb053.argus.data.Address>()
+    private var pickKey = ""
+
+    private var autoJob: Job? = null
+    private var refreshJob: Job? = null
+
+
+    fun startAutoRefresh() {
+        if (autoJob?.isActive == true) return
+        autoJob = viewModelScope.launch {
+            while (true) { refresh(); delay(60_000) }
+        }
+    }
+
+    fun stopAutoRefresh() { autoJob?.cancel(); autoJob = null }
+
+    fun refresh() {
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            _refreshing.value = true
+            val ctx = getApplication<Application>()
+            val ssid = WifiInfo.currentSsid(ctx)
+            val vpn = WifiInfo.onVpn(ctx)
+            _network.value = networkText(ssid, vpn)
+            var cfg = _view.value
+            pickAddresses(cfg, ssid, vpn)
+            // Agents first: they say which other services there are.
+            suspend fun check(list: List<Service>, c: Config) =
+                list.map { s -> async { s.id to StatusChecker.check(s, c.host(s.hostId), ssid, address = picks[s.hostId]) } }.awaitAll()
+            val agents = check(cfg.services.filter { it.type == ServiceType.AGENT }, cfg).toMap()
+            loadCatalogs(agents)
+            cfg = _view.value
+            val full = cfg
+            val ssh = full.ssh.map { t ->
+                async {
+                    val h = full.host(t.hostId)
+                    t.id to (h != null && Resolver.pick(h, t.port, ssid).second)
+                }
+            }
+            val direct = check(full.services.filter { it.id !in agents }, full).toMap()
+            // The agent may reach a service that the phone can't.
+            val st = agents + direct.mapValues { (id, s) -> if (s.online) s else seenByAgent(id, s) }
+            forgetDeadAddresses(full, st)
+            _status.value = st
+            _sshReachable.value = ssh.awaitAll().toMap()
+            _refreshing.value = false
+            _uptime.value = recordUptime(st)
+            _health.value = fetchHealth(full, st)
+            _now.value = Activity.fetch(full, st)
+        }
+    }
+
+    private fun networkText(ssid: String?, vpn: Boolean): String =
+        listOfNotNull(ssid?.let { "Wi-Fi: $it" }, if (vpn) "VPN on" else null).ifEmpty { listOf("Mobile / unknown network") }.joinToString(" · ")
+
+    /** Probes each host once per network instead of once per service; the pick is reused while the network is unchanged. */
+    private suspend fun pickAddresses(cfg: Config, ssid: String?, vpn: Boolean) = coroutineScope {
+        val netKey = "${ssid.orEmpty()}|$vpn"
+        if (netKey != pickKey) { picks.clear(); pickKey = netKey }
+        cfg.hosts.filter { !picks.containsKey(it.id) }.map { h ->
+            async {
+                val port = cfg.services.firstOrNull { it.hostId == h.id }?.port ?: cfg.ssh.firstOrNull { it.hostId == h.id }?.port ?: 22
+                val (a, ok) = Resolver.pick(h, port, ssid)
+                if (a != null && ok) picks[h.id] = a
+            }
+        }.awaitAll()
+    }
+
+    /** If nothing on a host answered, its cached address may be stale: probe again next time. */
+    private fun forgetDeadAddresses(cfg: Config, st: Map<String, ServiceStatus>) {
+        cfg.services.groupBy { it.hostId }.forEach { (host, list) -> if (list.none { st[it.id]?.online == true }) picks.remove(host) }
+    }
+
+    /** The agent's result for a service this phone can't reach, or [direct] if the agent can't either. */
+    private fun seenByAgent(id: String, direct: ServiceStatus): ServiceStatus =
+        merged.status[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
+
+    /** Adds this round to the phone's own history. Everything down usually means the phone is offline or off VPN, so that isn't counted. */
+    private suspend fun recordUptime(st: Map<String, ServiceStatus>): Map<String, History.Summary> = withContext(Dispatchers.IO) {
+        val ctx = getApplication<Application>()
+        val own = _config.value.services.map { it.id }.toSet()
+        if (st.values.any { it.online }) History.record(ctx, st.filterKeys { it in own }.mapValues { it.value.online })
+        History.all(ctx, own) + merged.uptime
+    }
+
+    /** Asks every agent that answered for its services. The others keep their last known list. */
+    private suspend fun loadCatalogs(st: Map<String, ServiceStatus>) {
+        val agents = _config.value.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }
+        val fresh = withContext(Dispatchers.IO) {
+            agents.map { a ->
+                async { st[a.id]?.takeIf { it.online }?.url?.let { AgentServices.fetch(it, a, catalogs[a.id]) }?.let { a.id to it } }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        val ids = agents.map { it.id }.toSet()
+        catalogs = catalogs.filterKeys { it in ids } + fresh
+        store.agentCache = AgentServices.toCache(catalogs)
+        remerge()
+    }
+
+    private fun remerge() {
+        merged = AgentServices.merge(_config.value, catalogs)
+        _view.value = merged.config
+    }
+
+    /** How many services [agentId] brings, for its line in Settings. */
+    fun servicesFrom(agentId: String): Int = catalogs[agentId]?.services?.size ?: 0
+
+    /** Adds the agent in [code] and reads its services. */
+    fun pair(code: PairingCode, onDone: (PairResult) -> Unit) {
+        viewModelScope.launch {
+            val (cfg, agent) = code.addTo(_config.value)
+            update(cfg)
+            // A refresh may be on its way with the old config: let it finish, then ask with the new one.
+            refreshJob?.join()
+            refresh()
+            refreshJob?.join()
+            val catalog = catalogs[agent.id]
+            val st = _status.value[agent.id]
+            if (catalog != null) {
+                update(AgentServices.addTerminals(_config.value, catalog))
+                refresh()
+            }
+            onDone(when {
+                st?.online != true -> PairResult("Saved, but ${code.name} doesn't answer right now. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall.")
+                catalog == null -> PairResult("Connected to ${code.name}. It has no service list.")
+                else -> PairResult(
+                    "Connected to ${code.name}: ${catalog.services.size} services, ${catalog.terminals.size} terminals" +
+                        (if (catalog.keysShared) ", ${catalog.apiKeyCount} API keys." else ". Key sharing is off in the agent."),
+                    AgentServices.replaceable(_config.value, catalog),
+                )
+            })
+        }
+    }
+
+    fun removeServices(list: List<Service>) {
+        val ids = list.map { it.id }.toSet()
+        update(_config.value.let { c -> c.copy(services = c.services.filter { it.id !in ids }) })
+        refresh()
+    }
+
+    /** Reads every online Argus Agent service that has a token. */
+    private suspend fun fetchHealth(cfg: Config, st: Map<String, ServiceStatus>): Map<String, List<HostHealth>> = withContext(Dispatchers.IO) {
+        cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.mapNotNull { s ->
+            val base = st[s.id]?.takeIf { it.online }?.url ?: return@mapNotNull null
+            Agent.fetchWithReliability(base, s.apiKey)?.let { s.id to it }
+        }.toMap()
+    }
+
+    fun update(cfg: Config) {
+        _config.value = cfg
+        store.save(cfg)
+        remerge()
+    }
+
+    /** Puts [key] where [target] is on the dashboard, if the two belong together. */
+    fun move(key: String, target: String) {
+        merged.config.orderAfterMove(key, target)?.let { update(_config.value.copy(order = it)) }
+    }
+
+    /** The name of the agent that brings the service or host [id], or null when it is set up on this phone. */
+    fun agentOf(id: String): String? =
+        _config.value.services.firstOrNull { it.type == ServiceType.AGENT && id.startsWith("${it.id}:") }?.name
+
+    private val _alerts = MutableStateFlow(store.alertsEnabled)
+    val alerts: StateFlow<Boolean> = _alerts
+
+    private val _updateCheck = MutableStateFlow(store.updateCheck)
+    val updateCheck: StateFlow<Boolean> = _updateCheck
+
+    fun setUpdateCheck(on: Boolean) { store.updateCheck = on; _updateCheck.value = on }
+
+    fun setAlerts(on: Boolean) {
+        store.alertsEnabled = on
+        _alerts.value = on
+    }
+
+    fun runAction(service: Service, action: QuickAction, onResult: (String) -> Unit) {
+        val base = _status.value[service.id]?.url
+        if (base == null) { onResult("Service not reachable right now"); return }
+        viewModelScope.launch {
+            onResult(Actions.run(action, base, service.apiKey))
+            delay(1500); refresh()
+        }
+    }
+
+    /** Pull API keys from every supported service that's online. [onlyMissing] skips services that already have one. */
+    fun fetchKeys(user: String, pass: String, onlyMissing: Boolean, onDone: (List<KeyFetcher.Result>) -> Unit) {
+        viewModelScope.launch {
+            val cfg = _config.value
+            val st = _status.value
+            val targets = cfg.services.filter { it.type in KeyFetcher.supported && (!onlyMissing || !KeyFetcher.usable(it.apiKey)) }
+            val results = targets.map { s ->
+                async {
+                    val base = st[s.id]?.takeIf { it.online }?.url
+                    if (base == null) KeyFetcher.Result(s, null, "offline right now") else KeyFetcher.fetch(s, base, user.trim(), pass)
+                }
+            }.awaitAll()
+            val found = results.filter { it.key != null }.associate { it.service.id to it.key!! }.toMutableMap()
+            // Fallback: Prowlarr knows the keys of the Sonarr/Radarr instances it syncs to.
+            val missing = results.filter { it.key == null && it.service.type in setOf(ServiceType.SONARR, ServiceType.RADARR) }
+            var final = results
+            if (missing.isNotEmpty()) {
+                val prowlarr = cfg.services.firstOrNull { it.type == ServiceType.PROWLARR && KeyFetcher.usable(found[it.id] ?: it.apiKey) && st[it.id]?.online == true }
+                val viaProwlarr = prowlarr?.let { p ->
+                    withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(st[p.id]!!.url!!, found[p.id] ?: p.apiKey) }.getOrDefault(emptyMap()) }
+                }.orEmpty()
+                final = results.map { r ->
+                    val k = if (r in missing) viaProwlarr[KeyFetcher.matchKey(r.service)] else null
+                    if (k != null) { found[r.service.id] = k; r.copy(key = k, message = "key saved (from Prowlarr)") } else r
+                }
+            }
+            if (found.isNotEmpty()) {
+                val c = _config.value
+                update(c.copy(services = c.services.map { s -> found[s.id]?.let { s.copy(apiKey = it) } ?: s }))
+                refresh()
+            }
+            onDone(final)
+        }
+    }
+
+    fun exportBackup(password: String): String = Backup.export(_config.value, password)
+
+    fun importBackup(text: String, password: String): String? = try {
+        update(Backup.import(text, password))
+        refresh(); null
+    } catch (e: Exception) { e.message ?: "Couldn't read the backup" }
+
+    fun eraseSetup() { update(Config.empty()); refresh() }
+
+    /** Open an SSH shell. [password] overrides the saved one; when [remember] is true it is saved. */
+    fun openTerminal(target: SshTarget, password: String, remember: Boolean) {
+        if (remember != target.savePassword || (remember && password != target.password)) {
+            val cfg = _config.value
+            update(cfg.copy(ssh = cfg.ssh.map {
+                if (it.id == target.id) it.copy(savePassword = remember, password = if (remember) password else "") else it
+            }))
+        }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val cfg = _config.value
+            val host = cfg.host(target.hostId)
+            val address = host?.let { Resolver.pick(it, target.port, WifiInfo.currentSsid(app)).first }
+            val pinned = cfg.ssh.firstOrNull { it.id == target.id }?.hostKey.orEmpty()
+            val s = SshSession(
+                Resolver.stripHost(address?.address ?: ""), target.port, target.username, password, target.privateKey,
+                pinnedKey = pinned,
+                onPinKey = { key ->
+                    viewModelScope.launch {
+                        val c = _config.value
+                        update(c.copy(ssh = c.ssh.map { if (it.id == target.id && it.hostKey.isBlank()) it.copy(hostKey = key) else it }))
+                    }
+                },
+            )
+            Sessions.add(app, target.id, target.name, "${target.username} via ${address?.label ?: "?"}", s)
+            s.connect()
+        }
+    }
+
+
+}

@@ -1,0 +1,112 @@
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The test program doubles as the update, which is started with -version.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "-version" {
+		fmt.Println("2.0.0")
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		current, latest string
+		want            bool
+	}{
+		{"1.2.3", "v1.2.4", true}, {"1.9.0", "v1.10.0", true}, {"1.2.3", "v1.2.3", false},
+		{"2.0.0", "v1.9.9", false}, {"dev", "v1.0.0", true}, {"a1b2c3d", "v1.0.0", true}, {"1.0.0", "nightly", false},
+	} {
+		if got := newer(c.current, c.latest); got != c.want {
+			t.Errorf("newer(%q, %q) = %v", c.current, c.latest, got)
+		}
+	}
+}
+
+// release serves version 2.0.0 with program under the name "agent".
+func release(t *testing.T, program []byte, sum string) *Updater {
+	t.Helper()
+	mux := http.NewServeMux()
+	answer := func(path, body string) {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	}
+	answer("/latest", `{"tag_name":"v2.0.0","html_url":"https://github.com/x"}`)
+	answer("/dl/v2.0.0/agent", string(program))
+	answer("/dl/v2.0.0/SHA256SUMS.txt", sum+"  agent\n")
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	exe := filepath.Join(t.TempDir(), "argus-agent.exe")
+	if err := os.WriteFile(exe, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &Updater{Version: "1.0.0", Asset: "agent", exe: exe, latest: srv.URL + "/latest", downloads: srv.URL + "/dl", client: srv.Client()}
+}
+
+func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+func content(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // a test file
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestApply(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := []byte(content(t, self))
+	u := release(t, program, sum(program))
+	if v, err := u.Apply(context.Background()); err != nil || v != "2.0.0" {
+		t.Fatalf("%q, %v", v, err)
+	}
+	if content(t, u.exe) != string(program) || content(t, u.exe+".old") != "old" {
+		t.Error("the programs were not swapped")
+	}
+	u.CleanUp()
+	if _, err := os.Stat(u.exe + ".old"); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the old program is still there")
+	}
+	u.Version = "2.0.0"
+	if _, err := u.Apply(context.Background()); !errors.Is(err, ErrCurrent) {
+		t.Errorf("updating again: %v", err)
+	}
+}
+
+func TestApplyKeepsTheOldProgram(t *testing.T) {
+	broken := []byte("not a program")
+	for name, c := range map[string]struct{ sum, want string }{
+		"wrong checksum": {sum([]byte("other")), "checksum is wrong"},
+		"no checksum":    {"zz", "no checksum"},
+		"does not start": {sum(broken), "does not start"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := release(t, broken, c.sum)
+			if _, err := u.Apply(context.Background()); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+			if content(t, u.exe) != "old" {
+				t.Error("the program was replaced")
+			}
+			if left, _ := os.ReadDir(filepath.Dir(u.exe)); len(left) != 1 {
+				t.Errorf("files left behind: %v", left)
+			}
+		})
+	}
+}

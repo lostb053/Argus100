@@ -1,0 +1,117 @@
+// Package api serves the agent's HTTP endpoints.
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/health"
+	"github.com/lostb053/Argus100/agent/internal/reliability"
+	"github.com/lostb053/Argus100/agent/internal/web"
+)
+
+// SnapshotSource supplies the latest host snapshots.
+type SnapshotSource interface {
+	Snapshots() []collect.Snapshot
+}
+
+// ReliabilitySource supplies the reliability report.
+type ReliabilitySource interface {
+	Report(ctx context.Context) (*reliability.Report, error)
+}
+
+// Status is the body of GET /v1/status.
+type Status struct {
+	Agent AgentInfo `json:"agent"`
+	Hosts []Host    `json:"hosts"`
+	// Problems is everything worth attention, so clients need no rules of their own.
+	Problems []health.Problem `json:"problems"`
+}
+
+// Host is a snapshot with its verdict.
+type Host struct {
+	collect.Snapshot
+	Level health.Level `json:"level"`
+}
+
+func newStatus(agent AgentInfo, snaps []collect.Snapshot) Status {
+	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: health.Problems(snaps)}
+	for i, s := range snaps {
+		st.Hosts[i] = Host{Snapshot: s, Level: health.HostLevel(s)}
+	}
+	return st
+}
+
+// AgentInfo describes the agent itself.
+type AgentInfo struct {
+	Version   string    `json:"version"`
+	StartedAt time.Time `json:"startedAt"`
+}
+
+// Handler returns the API routes:
+//
+//	GET /v1/ping    no auth, for plain online checks
+//	GET /v1/status  bearer token
+//	GET /v1/reliability  bearer token; 503 when there is no log (rel is nil)
+//	GET /           the status page (asks for the token itself)
+//
+// and those of svc; see Services.
+func Handler(src SnapshotSource, rel ReliabilitySource, svc Services, token, version string, started time.Time) http.Handler {
+	mux := http.NewServeMux()
+	svc.register(mux, token)
+	web.Register(mux)
+	mux.HandleFunc("GET /v1/ping", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version})
+	})
+	mux.Handle("GET /v1/status", requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		st := newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots())
+		if svc.Monitor != nil {
+			st.Problems = append(st.Problems, svc.Monitor.Problems()...)
+		}
+		writeJSON(w, http.StatusOK, st)
+	})))
+	mux.Handle("GET /v1/reliability", requireToken(token, reliabilityHandler(rel)))
+	return mux
+}
+
+func reliabilityHandler(rel ReliabilitySource) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rel == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the reliability log could not be opened; see the agent's log"})
+			return
+		}
+		rep, err := rel.Report(r.Context())
+		if err != nil {
+			slog.Error("reliability report", "err", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the reliability log could not be read"})
+			return
+		}
+		writeJSON(w, http.StatusOK, rep)
+	})
+}
+
+func requireToken(token string, next http.Handler) http.Handler {
+	want := []byte(token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || subtle.ConstantTimeCompare([]byte(got), want) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="argus-agent"`)
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing or wrong token"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

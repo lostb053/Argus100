@@ -1,0 +1,558 @@
+package com.lostb053.argus.ui
+
+import androidx.compose.material.icons.filled.Menu
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.lostb053.argus.data.Address
+import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.Host
+import com.lostb053.argus.data.Service
+import com.lostb053.argus.data.ServiceType
+import com.lostb053.argus.data.SshTarget
+import com.lostb053.argus.data.newId
+import com.lostb053.argus.data.orderKey
+import com.lostb053.argus.data.orderNeighbour
+
+private const val CANCEL = "Cancel"
+
+/** What the settings screen has open. The dashboard uses its edit windows too. */
+internal class SettingsUi {
+    var editHost by mutableStateOf<Host?>(null)
+    var editService by mutableStateOf<Service?>(null)
+    var editSsh by mutableStateOf<SshTarget?>(null)
+    var exportAsk by mutableStateOf(false)
+    var pendingExport by mutableStateOf<String?>(null)
+    var restoreText by mutableStateOf<String?>(null)
+    var confirmReset by mutableStateOf(false)
+    var fetchKeys by mutableStateOf(false)
+    var editSnippets by mutableStateOf(false)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: () -> Unit, onNeedNotifications: () -> Unit) {
+    val cfg by vm.config.collectAsState()
+    val view by vm.view.collectAsState()
+    val alerts by vm.alerts.collectAsState()
+    val ctx = LocalContext.current
+    val ui = remember { SettingsUi() }
+    val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }
+                .onSuccess { ui.restoreText = it }
+                .onFailure { Toast.makeText(ctx, "Couldn't read: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = { IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, "Menu") } },
+            )
+        },
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp)) {
+            hostAndServiceRows(vm, view, ui)
+            sshRows(vm, view, ui)
+            alertAndSnippetRows(cfg, ui, alerts) { on ->
+                if (on) onNeedNotifications()
+                vm.setAlerts(on)
+            }
+            backupRow(ui, onRestore = { restoreLauncher.launch(arrayOf("*/*")) }, onNeedWifiName)
+            item {
+                Header("About", "Updates come from Argus's page on GitHub. Nothing is looked up unless you ask for it.", null)
+                AboutPanel(vm, onNeedNotifications)
+            }
+        }
+    }
+
+    EditDialogs(vm, cfg, ui, onNeedWifiName)
+    BackupDialogs(vm, ui)
+    if (ui.fetchKeys) FetchKeysDialog(vm) { ui.fetchKeys = false }
+    if (ui.editSnippets) SnippetsDialog(vm, cfg) { ui.editSnippets = false }
+    if (ui.confirmReset) ResetDialog(vm) { ui.confirmReset = false }
+}
+
+private fun hostLine(h: Host): String = h.addresses.sortedBy { it.priority }.joinToString("  ›  ") {
+    "${it.label.ifBlank { "#${it.priority}" }}: ${it.address}" + if (it.ssid.isNotBlank()) " (${it.ssid})" else ""
+}
+
+private fun serviceLine(vm: MainViewModel, cfg: Config, s: Service): String {
+    val key = when {
+        com.lostb053.argus.net.KeyFetcher.usable(s.apiKey) -> " · key set"
+        s.apiKey.isNotBlank() -> " · key invalid"
+        else -> ""
+    }
+    val brings = vm.servicesFrom(s.id).let { if (it > 0) " · brings $it services" else "" }
+    return "${cfg.host(s.hostId)?.name ?: "?"} · ${s.scheme}:${s.port}${s.path} · ${s.type.label}$key$brings"
+}
+
+private fun sshLine(cfg: Config, t: SshTarget): String =
+    "${t.username}@${cfg.host(t.hostId)?.name ?: "?"}:${t.port}" + if (t.savePassword && t.password.isNotEmpty()) " · password saved" else ""
+
+/** Also lists what the agents bring, so it can be arranged, but that is changed on the agent. */
+private fun LazyListScope.hostAndServiceRows(vm: MainViewModel, cfg: Config, ui: SettingsUi) {
+    item { Header("Hosts", "Each host has addresses tried in priority order. Tie an address to your home Wi-Fi name to prefer it there.") { ui.editHost = Host(newId(), "", listOf(Address("Home Wi-Fi", "", 1), Address("VPN", "", 2))) } }
+    items(cfg.hosts, key = { "h" + it.id }) { h ->
+        val agent = vm.agentOf(h.id)
+        Row2(h.name, hostLine(h) + fromAgent(agent), mover(vm, cfg, h.orderKey), agent) { ui.editHost = h }
+    }
+    item { PairAgentPanel(vm) }
+    item { Header("Services", "Port, path and optional API key per service. The arrows, or dragging a card on the dashboard, change the order.") { ui.editService = Service(newId(), "", ServiceType.GENERIC, cfg.hosts.firstOrNull()?.id.orEmpty(), "http", 80) } }
+    val byHost = cfg.services.sortedBy { s -> cfg.hosts.indexOfFirst { it.id == s.hostId } }
+    items(byHost, key = { "s" + it.id }) { s ->
+        val agent = vm.agentOf(s.id)
+        Row2(s.name, serviceLine(vm, cfg, s) + fromAgent(agent), mover(vm, cfg, s.orderKey), agent) { ui.editService = s }
+    }
+    item {
+        Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp, onClick = { ui.fetchKeys = true }) {
+            Text("Fetch API keys automatically", style = MaterialTheme.typography.labelLarge, color = Tok.Primary)
+            Text("Log in once and Argus reads the keys from Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin, and checks your AdGuard and Navidrome logins.",
+                style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+        }
+    }
+}
+
+private fun LazyListScope.sshRows(vm: MainViewModel, cfg: Config, ui: SettingsUi) {
+    item { Header("SSH terminals", "Passwords are only stored if you tick Save.") { ui.editSsh = SshTarget(newId(), "", cfg.hosts.firstOrNull()?.id.orEmpty(), 22, "") } }
+    items(cfg.ssh, key = { "t" + it.id }) { t ->
+        Row2(t.name, sshLine(cfg, t), mover(vm, cfg, t.orderKey)) { ui.editSsh = t }
+    }
+}
+
+private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, alerts: Boolean, onAlerts: (Boolean) -> Unit) {
+    item {
+        Header("Alerts", "Checks every 15 minutes in the background and notifies you when a service goes down or comes back. Skipped when nothing at all is reachable (e.g. VPN off). The same check records the uptime history shown on each card.", null)
+        Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Notify on down / back up", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Switch(alerts, onAlerts)
+            }
+        }
+    }
+    item {
+        Header("Terminal snippets", "Shown under Snippets in the terminal. One command per line.") { ui.editSnippets = true }
+        Row2("${cfg.snippets.size} snippets", cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
+    }
+}
+
+private fun LazyListScope.backupRow(ui: SettingsUi, onRestore: () -> Unit, onNeedWifiName: () -> Unit) {
+    item {
+        Spacer(Modifier.width(1.dp).padding(8.dp))
+        HorizontalDivider()
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("BACKUP", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
+            Text("Password-encrypted file with everything: hosts, services, API keys, SSH logins and snippets.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { ui.exportAsk = true }) { Text("Export backup") }
+                OutlinedButton(onClick = onRestore) { Text("Restore backup") }
+            }
+            OutlinedButton(onClick = onNeedWifiName) { Text("Allow reading Wi-Fi name") }
+            TextButton(onClick = { ui.confirmReset = true }) { Text("Erase everything") }
+        }
+    }
+}
+
+@Composable
+internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedWifiName: () -> Unit) {
+    ui.editHost?.let { h ->
+        HostDialog(h, onDismiss = { ui.editHost = null },
+            onDelete = { vm.update(cfg.copy(hosts = cfg.hosts.filter { it.id != h.id })); ui.editHost = null },
+            onSave = { nh ->
+                vm.update(cfg.copy(hosts = cfg.hosts.upsert(nh) { it.id }))
+                ui.editHost = null
+                if (nh.addresses.any { it.ssid.isNotBlank() }) onNeedWifiName()
+            })
+    }
+    ui.editService?.let { s ->
+        ServiceDialog(s, cfg, onDismiss = { ui.editService = null },
+            onDelete = { vm.update(cfg.copy(services = cfg.services.filter { it.id != s.id })); ui.editService = null },
+            onSave = { vm.update(cfg.copy(services = cfg.services.upsert(it) { x -> x.id })); ui.editService = null })
+    }
+    ui.editSsh?.let { t ->
+        SshDialog(t, cfg, onDismiss = { ui.editSsh = null },
+            onDelete = { vm.update(cfg.copy(ssh = cfg.ssh.filter { it.id != t.id })); ui.editSsh = null },
+            onSave = { vm.update(cfg.copy(ssh = cfg.ssh.upsert(it) { x -> x.id })); ui.editSsh = null })
+    }
+}
+
+@Composable
+private fun BackupDialogs(vm: MainViewModel, ui: SettingsUi) {
+    val ctx = LocalContext.current
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val text = ui.pendingExport; ui.pendingExport = null
+        if (uri != null && text != null) {
+            runCatching {
+                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                // Read it back to make sure the file isn't truncated.
+                val back = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                Toast.makeText(ctx, if (back == text) "Backup saved and verified" else "Backup saved, but verification failed: try another location", Toast.LENGTH_LONG).show()
+            }.onFailure { Toast.makeText(ctx, "Couldn't save: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    if (ui.exportAsk) PasswordPrompt("Encrypt backup", "Choose a password. You'll need it to restore; it can't be recovered.", confirm = true,
+        onDismiss = { ui.exportAsk = false }) { pw ->
+        runCatching {
+            ui.pendingExport = vm.exportBackup(pw)
+            ui.exportAsk = false
+            exportLauncher.launch("argus-backup-${java.time.LocalDate.now()}.argus")
+        }.exceptionOrNull()?.message
+    }
+    ui.restoreText?.let { text ->
+        PasswordPrompt("Restore backup", "This replaces your current setup.", confirm = false, onDismiss = { ui.restoreText = null }) { pw ->
+            val err = vm.importBackup(text, pw)
+            if (err == null) { ui.restoreText = null; Toast.makeText(ctx, "Backup restored", Toast.LENGTH_SHORT).show() }
+            err
+        }
+    }
+}
+
+@Composable
+private fun SnippetsDialog(vm: MainViewModel, cfg: Config, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(cfg.snippets.joinToString("\n")) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Terminal snippets") },
+        text = {
+            OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp),
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        },
+        confirmButton = { TextButton(onClick = {
+            vm.update(cfg.copy(snippets = text.lines().map { it.trim() }.filter { it.isNotEmpty() })); onDismiss()
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    )
+}
+
+@Composable
+private fun ResetDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Erase everything?") },
+        text = { Text("Hosts, services, keys and saved passwords will be removed from this phone. Export a backup first if you may want them back.") },
+        confirmButton = { TextButton(onClick = { vm.eraseSetup(); onDismiss() }) { Text("Erase") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    )
+}
+
+private fun <T> List<T>.upsert(item: T, id: (T) -> String): List<T> =
+    if (any { id(it) == id(item) }) map { if (id(it) == id(item)) item else it } else this + item
+
+private fun copy(ctx: Context, text: String) {
+    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("argus", text))
+}
+
+@Composable
+private fun Header(title: String, hint: String, onAdd: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title.uppercase(), style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (onAdd != null) IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, "Add", tint = Tok.InkSubtle) }
+    }
+}
+
+private fun fromAgent(agent: String?): String = agent?.let { " · from $it" }.orEmpty()
+
+/** Moves one row up or down among those it is arranged with. Null at the ends. */
+private data class Mover(val up: (() -> Unit)?, val down: (() -> Unit)?)
+
+private fun mover(vm: MainViewModel, cfg: Config, key: String): Mover {
+    fun step(by: Int): (() -> Unit)? = cfg.orderNeighbour(key, by)?.let { { vm.move(key, it) } }
+    return Mover(up = step(-1), down = step(1))
+}
+
+/** One entry of a list. One that comes from an [agent] can be moved, but says where to change it instead of opening. */
+@Composable
+private fun Row2(title: String, sub: String, mover: Mover? = null, agent: String? = null, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val name = title.ifBlank { "(unnamed)" }
+    Panel(Modifier.fillMaxWidth().padding(vertical = 3.dp), onClick = { if (agent == null) onClick() else agentToast(ctx, name, agent) }, padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.labelLarge)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, maxLines = 2)
+            }
+            if (mover?.up != null || mover?.down != null) {
+                MoveButton(Icons.Filled.KeyboardArrowUp, "Move $name up", mover.up)
+                MoveButton(Icons.Filled.KeyboardArrowDown, "Move $name down", mover.down)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveButton(icon: ImageVector, label: String, onClick: (() -> Unit)?) {
+    IconButton(onClick = { onClick?.invoke() }, enabled = onClick != null, modifier = Modifier.size(40.dp)) {
+        Icon(icon, label, tint = if (onClick != null) Tok.InkSubtle else Tok.Surface3)
+    }
+}
+
+internal fun agentToast(ctx: Context, name: String, agent: String) {
+    Toast.makeText(ctx, "$name comes from $agent. Change it on the agent's page.", Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun EditDialog(title: String, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: () -> Unit, content: @Composable () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f))
+                if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Delete") }
+            }
+        },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() } },
+        confirmButton = { TextButton(onClick = onSave) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    )
+}
+
+@Composable
+private fun Field(label: String, value: String, secret: Boolean = false, number: Boolean = false, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, onChange, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = when { number -> KeyboardType.Number; secret -> KeyboardType.Password; else -> KeyboardType.Uri }),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) -> String, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+        OutlinedTextField(
+            value = selected?.let(text) ?: "", onValueChange = {}, readOnly = true, label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { o -> DropdownMenuItem(text = { Text(text(o)) }, onClick = { onPick(o); open = false }) }
+        }
+    }
+}
+
+@Composable
+private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Host) -> Unit) {
+    var name by remember { mutableStateOf(h.name) }
+    val addrs = remember { mutableStateListOf(*h.addresses.toTypedArray()) }
+    EditDialog("Host", onDismiss, onDelete, onSave = { onSave(h.copy(name = name.trim(), addresses = addrs.filter { it.address.isNotBlank() })) }) {
+        Field("Name", name) { name = it }
+        addrs.forEachIndexed { i, a ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Address ${i + 1}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = { addrs.removeAt(i) }) { Icon(Icons.Filled.Delete, "Remove") }
+                    }
+                    Field("Label (e.g. Home Wi-Fi, VPN)", a.label) { addrs[i] = a.copy(label = it) }
+                    Field("IP or hostname", a.address) { addrs[i] = a.copy(address = it.trim()) }
+                    Field("Priority (1 = first)", a.priority.toString(), number = true) { addrs[i] = a.copy(priority = it.filter(Char::isDigit).toIntOrNull() ?: 1) }
+                    Field("Only on Wi-Fi named (optional)", a.ssid) { addrs[i] = a.copy(ssid = it) }
+                }
+            }
+        }
+        TextButton(onClick = { addrs.add(Address("", "", (addrs.maxOfOrNull { it.priority } ?: 0) + 1)) }) { Text("+ Add address") }
+    }
+}
+
+@Composable
+private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Service) -> Unit) {
+    var name by remember { mutableStateOf(s.name) }
+    var type by remember { mutableStateOf(s.type) }
+    var hostId by remember { mutableStateOf(s.hostId) }
+    var scheme by remember { mutableStateOf(s.scheme) }
+    var port by remember { mutableStateOf(s.port.toString()) }
+    var path by remember { mutableStateOf(s.path) }
+    var key by remember { mutableStateOf(s.apiKey) }
+    EditDialog("Service", onDismiss, onDelete, onSave = {
+        onSave(s.copy(name = name.trim(), type = type, hostId = hostId, scheme = scheme, port = port.toIntOrNull() ?: 80, path = path.trim(), apiKey = key.trim()))
+    }) {
+        Field("Name", name) { name = it }
+        Picker("Type", ServiceType.entries, type, { it.label }) { type = it }
+        Picker("Host", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
+        Picker("Scheme", listOf("http", "https"), scheme, { it }) { scheme = it }
+        Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
+        Field("Base path (optional, e.g. /sonarr)", path) { path = it }
+        if (type == ServiceType.AGENT) Field("Token (from the agent's config)", key, secret = true) { key = it }
+        else if (type.keyHint.isNotEmpty()) Field(type.keyHint + " (optional, for extra info)", key, secret = true) { key = it }
+    }
+}
+
+@Composable
+private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (SshTarget) -> Unit) {
+    var name by remember { mutableStateOf(t.name) }
+    var hostId by remember { mutableStateOf(t.hostId) }
+    var port by remember { mutableStateOf(t.port.toString()) }
+    var user by remember { mutableStateOf(t.username) }
+    var pw by remember { mutableStateOf(t.password) }
+    var save by remember { mutableStateOf(t.savePassword) }
+    var key by remember { mutableStateOf(t.privateKey) }
+    var hostKey by remember { mutableStateOf(t.hostKey) }
+    EditDialog("SSH terminal", onDismiss, onDelete, onSave = {
+        // Pointing the terminal at another host or port invalidates the pinned key.
+        val moved = hostId != t.hostId || (port.toIntOrNull() ?: 22) != t.port
+        onSave(t.copy(name = name.trim(), hostId = hostId, port = port.toIntOrNull() ?: 22, username = user.trim(),
+            password = if (save) pw else "", savePassword = save, privateKey = key.trim(), hostKey = if (moved) "" else hostKey))
+    }) {
+        Field("Name", name) { name = it }
+        Picker("Host", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
+        Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
+        Field("Username", user) { user = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Save password", Modifier.weight(1f))
+            Switch(save, { save = it })
+        }
+        if (save) Field("Password / key passphrase", pw, secret = true) { pw = it }
+        OutlinedTextField(
+            key, { key = it }, label = { Text("Private key (optional, PEM/OpenSSH)") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 160.dp),
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        )
+        // Without a passphrase there is nothing to ask for, so the terminal opens straight away.
+        KeyFileButton { key = it.text; if (!it.encrypted) { pw = ""; save = true } }
+        Text("Host key", style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle)
+        if (hostKey.isBlank()) {
+            Text("Not pinned yet. It will be saved on the next successful connection, and a different key will be refused.",
+                style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary)
+        } else {
+            Text(com.lostb053.argus.ssh.fingerprint(hostKey), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = Tok.InkMuted)
+            TextButton(onClick = { hostKey = "" }) { Text("Forget host key") }
+        }
+    }
+}
+
+@Composable
+private fun PasswordPrompt(title: String, hint: String, confirm: Boolean, onDismiss: () -> Unit, onOk: (String) -> String?) {
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(hint, style = MaterialTheme.typography.bodySmall)
+                Field("Password", pw, secret = true) { pw = it; error = null }
+                if (confirm) Field("Repeat password", pw2, secret = true) { pw2 = it; error = null }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            error = if (confirm && pw != pw2) "Passwords don't match" else onOk(pw)
+        }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    )
+}
+
+@Composable
+private fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var onlyMissing by remember { mutableStateOf(true) }
+    var running by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<com.lostb053.argus.net.KeyFetcher.Result>?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!running) onDismiss() },
+        title = { Text("Fetch API keys") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val r = results
+                if (r == null) {
+                    Text("Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key.",
+                        style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+                    Field("Username", user) { user = it }
+                    Field("Password", pass, secret = true) { pass = it }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Only services without a key", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(onlyMissing, { onlyMissing = it })
+                    }
+                    if (running) Text("Working…", color = Tok.Sky)
+                } else if (r.isEmpty()) {
+                    Text("Every supported service already has a key.")
+                } else {
+                    r.forEach { res ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (res.key != null) "✓" else "✕", color = if (res.key != null) Online else Offline, modifier = Modifier.width(22.dp))
+                            Text(res.service.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(res.message, style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (results == null) TextButton(enabled = !running, onClick = {
+                running = true
+                vm.fetchKeys(user, pass, onlyMissing) { results = it; running = false }
+            }) { Text("Fetch") }
+            else TextButton(onClick = onDismiss) { Text("Done") }
+        },
+        dismissButton = { if (results == null) TextButton(enabled = !running, onClick = onDismiss) { Text(CANCEL) } },
+    )
+}

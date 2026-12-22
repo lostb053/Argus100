@@ -1,0 +1,147 @@
+package com.lostb053.argus.alerts
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.lostb053.argus.MainActivity
+import com.lostb053.argus.R
+import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.History
+import com.lostb053.argus.data.ServiceType
+import com.lostb053.argus.net.Agent
+import com.lostb053.argus.net.AgentServices
+import com.lostb053.argus.data.Store
+import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.net.Updates
+import com.lostb053.argus.net.WifiInfo
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Checks every service in the background, records uptime, and (if alerts are on) notifies when one goes down or comes back. */
+class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result = coroutineScope {
+        val store = Store(applicationContext)
+        announceUpdate(store)
+        val cfg = store.load()
+        val ssid = WifiInfo.currentSsid(applicationContext)
+        suspend fun checkAll(ids: Collection<String>): Map<String, Boolean> =
+            cfg.services.filter { it.id in ids }.map { s ->
+                async { s.id to StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false).online }
+            }.awaitAll().toMap()
+
+        val first = checkAll(cfg.services.map { it.id })
+        val down = first.filterValues { !it }.keys
+        // Re-check anything that looks down once, so a single dropped packet doesn't alert.
+        val now = if (down.isEmpty()) first else { delay(15_000); first + checkAll(down) }
+
+        // If every service is unreachable, the phone is probably offline or off VPN: don't alert. With only agents
+        // set up there is nothing to compare with, so being on the VPN or the home Wi-Fi has to show it is not the phone.
+        if (now.isNotEmpty() && now.values.none { it } && !(cfg.services.all { it.type == ServiceType.AGENT } && atHome(cfg, ssid)))
+            return@coroutineScope Result.success()
+        History.record(applicationContext, now)
+        if (!store.alertsEnabled) { store.saveStates(now); return@coroutineScope Result.success() }
+
+        val before = store.lastStates()
+        val names = cfg.services.associate { it.id to it.name }
+        val wentDown = now.filter { (id, up) -> !up && before[id] != false }.keys.mapNotNull { names[it] }
+        val cameBack = now.filter { (id, up) -> up && before[id] == false }.keys.mapNotNull { names[it] }
+        store.saveStates(now)
+        if (wentDown.isNotEmpty()) notify(applicationContext, 1, "Down: ${wentDown.joinToString()}", "${now.count { it.value }}/${now.size} services online")
+        if (cameBack.isNotEmpty()) notify(applicationContext, 2, "Back up: ${cameBack.joinToString()}", "${now.count { it.value }}/${now.size} services online")
+        healthAlerts(store, cfg, ssid, now)
+        Result.success()
+    }
+
+    /** Once a day, if switched on. */
+    private suspend fun announceUpdate(store: Store) {
+        val now = System.currentTimeMillis()
+        if (!store.updateCheck || now - store.updateCheckedAt < TimeUnit.DAYS.toMillis(1)) return
+        val latest = try { Updates.latest() } catch (e: IOException) {
+            android.util.Log.i("Argus", "looking for an update", e) // the next round tries again
+            return
+        }
+        store.updateCheckedAt = now
+        if (latest == store.updateAnnounced || !Updates.isNewer(Updates.installedVersion(applicationContext), latest)) return
+        store.updateAnnounced = latest
+        notify(applicationContext, 5, "Argus $latest is out", "Install it under Settings, About")
+    }
+
+    private fun atHome(cfg: Config, ssid: String?): Boolean =
+        WifiInfo.onVpn(applicationContext) || cfg.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() && it.ssid.equals(ssid, true) } }
+
+    /** Notifies when an Argus Agent reports a new problem (a host, disk, drive, container or service in trouble) or one clears. */
+    private suspend fun healthAlerts(store: Store, cfg: Config, ssid: String?, online: Map<String, Boolean>) {
+        val agents = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() && online[it.id] == true }
+        if (agents.isEmpty()) return
+        val problems = linkedMapOf<String, String>()
+        val catalogs = AgentServices.fromCache(store.agentCache)
+        var readAll = true
+        agents.forEach { s ->
+            val base = StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false).url
+            val found = base?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readProblems(it, s.apiKey) } }
+            // Services also set up on the phone have had their own check above.
+            val own = catalogs[s.id]?.let { AgentServices.twins(cfg, it).values.map { id -> "service:$id" } }.orEmpty()
+            if (found == null) readAll = false else found.filterKeys { it !in own }.forEach { (k, v) -> problems["${s.id}/$k"] = v }
+        }
+        // An agent we couldn't read tells us nothing: keep the old state rather than announce everything as cleared.
+        if (!readAll) return
+        val before = store.lastHealth()
+        val fresh = problems.filterKeys { it !in before }.values
+        val cleared = before.count { it !in problems }
+        store.saveHealth(problems.keys)
+        if (fresh.isNotEmpty()) notify(applicationContext, 3, "Problem: ${fresh.joinToString()}", "${problems.size} open issue(s)")
+        else if (cleared > 0 && problems.isEmpty()) notify(applicationContext, 4, "Everything back to normal", "No open issues")
+    }
+
+    private fun readProblems(base: String, token: String): Map<String, String>? =
+        Agent.attempt("reading problems") { Agent.fetchProblems(base, token) }
+
+    companion object {
+        private const val WORK = "argus-alerts"
+        private const val CHANNEL = "status"
+
+        /** Always runs (it also records uptime history); [enabled] only controls notifications, which the worker reads from Store. */
+        @Suppress("UNUSED_PARAMETER")
+        fun schedule(ctx: Context, enabled: Boolean = true) {
+            val wm = WorkManager.getInstance(ctx)
+            val req = PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+
+        fun notify(ctx: Context, id: Int, title: String, text: String) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                android.os.Build.VERSION.SDK_INT >= 33) return
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Service status", NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(ctx).notify(id, n)
+        }
+    }
+}

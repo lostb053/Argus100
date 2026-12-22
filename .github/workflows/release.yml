@@ -1,0 +1,51 @@
+name: Release
+
+# Pushing a tag such as v1.2.0 tests and builds everything, then publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        run: |
+          echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$' || { echo "::error::Tags look like v1.2.0"; exit 1; }
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp agent/config.example.yaml agent/install/install-linux.sh agent/install/install-windows.ps1 dist/
+          (cd dist && sha256sum -- * > /tmp/sums && mv /tmp/sums SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # The release exists already if it was drafted on GitHub's website.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Argus ${GITHUB_REF_NAME#v}" --generate-notes
+          fi

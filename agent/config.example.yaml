@@ -1,0 +1,34 @@
+# argus-agent config. Copy to config.yaml and edit.
+
+# Addresses to listen on. Keep to your home network and VPN: the agent is not
+# meant to be reachable from the internet.
+listen:
+  - "192.168.1.20:7780"   # home LAN
+  - "10.8.0.2:7780"       # WireGuard
+
+# Bearer token Argus sends. At least 16 characters. Better: leave this out and
+# set the ARGUS_AGENT_TOKEN environment variable instead.
+token: "change-me-to-a-long-random-string"
+
+interval: 30s   # how often each host is collected
+timeout: 20s    # longest a single collection may take
+
+# Folder for the reliability log. Default: the folder this file is in.
+# data_dir: C:/ProgramData/argus-agent
+
+hosts:
+  # The machine the agent runs on.
+  - name: pc
+    mode: local
+    # watch: [vaultwarden, Spooler]   # containers and services that must be running
+    # docker: true                    # list its containers; also a switch on the page
+
+  # A Linux host read over SSH. Its host key must already be in known_hosts
+  # (connect once with plain ssh). Use a dedicated key without a passphrase.
+  - name: server
+    mode: ssh
+    ssh:
+      address: 192.168.1.10       # port 22 if none is given
+      user: you
+      key: C:/Users/you/.ssh/argus_agent
+      # known_hosts: C:/Users/you/.ssh/known_hosts   # this is the default

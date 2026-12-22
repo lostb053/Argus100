@@ -1,0 +1,8 @@
+/dist/
+*.exe
+/argus-agent
+config.yaml
+reliability.db*
+uptime.db*
+services.json
+*.log

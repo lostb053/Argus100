@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
+  <!-- Argus's launcher icon: a peacock-feather eye -->
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16212a"/><stop offset="1" stop-color="#0a0f14"/></linearGradient>
+    <radialGradient id="g" gradientUnits="userSpaceOnUse" cx="54" cy="56" r="30"><stop offset="0" stop-color="#4fc3f7" stop-opacity=".3"/><stop offset="1" stop-color="#4fc3f7" stop-opacity="0"/></radialGradient>
+    <linearGradient id="f" gradientUnits="userSpaceOnUse" x1="54" y1="76" x2="54" y2="26"><stop offset="0" stop-color="#2ec4a0"/><stop offset="1" stop-color="#4fc3f7"/></linearGradient>
+  </defs>
+  <rect fill="url(#b)" x="18" y="18" width="72" height="72" rx="16"/>
+  <circle fill="url(#g)" cx="54" cy="56" r="30"/>
+  <path fill="url(#f)" d="M54,26C72,40 76,56 70,68C65,78 43,78 38,68C32,56 36,40 54,26Z"/>
+  <path fill="#0f2e2a" d="M54,40C64,49 66,58 62,66C59,72 49,72 46,66C42,58 44,49 54,40Z"/>
+  <ellipse fill="#4fc3f7" cx="54" cy="60" rx="7" ry="8.5"/>
+  <ellipse fill="#0a0f14" cx="54" cy="61" rx="3.6" ry="4.4"/>
+  <circle fill="#f2f6f8" cx="56" cy="57" r="1.4"/>
+</svg>

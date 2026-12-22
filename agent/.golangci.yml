@@ -1,0 +1,13 @@
+version: "2"
+linters:
+  enable:
+    - gosec
+    - misspell
+    - revive
+    - bodyclose
+    - errorlint
+  exclusions:
+    rules:
+      # Tests use fixed fake tokens and temp paths on purpose.
+      - path: _test\.go
+        linters: [gosec]

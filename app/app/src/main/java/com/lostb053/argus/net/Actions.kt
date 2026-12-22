@@ -1,0 +1,83 @@
+package com.lostb053.argus.net
+
+import com.lostb053.argus.data.Service
+import com.lostb053.argus.data.ServiceType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import org.json.JSONObject
+
+/** A one-tap action shown on a service's detail sheet. */
+data class QuickAction(val label: String, val needsKey: Boolean = true, val run: (base: String, key: String) -> String)
+
+object Actions {
+    fun forService(s: Service): List<QuickAction> = when (s.type) {
+        ServiceType.SABNZBD -> listOf(
+            QuickAction("Pause downloads") { b, k -> sab(b, k, "pause") },
+            QuickAction("Resume downloads") { b, k -> sab(b, k, "resume") },
+        )
+        ServiceType.ADGUARD -> listOf(
+            QuickAction("Protection on") { b, k -> adguard(b, k, true) },
+            QuickAction("Protection off") { b, k -> adguard(b, k, false) },
+        )
+        ServiceType.SONARR -> listOf(
+            QuickAction("Search missing episodes") { b, k -> arrCommand(b, k, "v3", "MissingEpisodeSearch") },
+            QuickAction("RSS sync") { b, k -> arrCommand(b, k, "v3", "RssSync") },
+            QuickAction("Refresh all series") { b, k -> arrCommand(b, k, "v3", "RefreshSeries") },
+        )
+        ServiceType.RADARR -> listOf(
+            QuickAction("Search missing movies") { b, k -> arrCommand(b, k, "v3", "MissingMoviesSearch") },
+            QuickAction("RSS sync") { b, k -> arrCommand(b, k, "v3", "RssSync") },
+            QuickAction("Refresh all movies") { b, k -> arrCommand(b, k, "v3", "RefreshMovie") },
+        )
+        ServiceType.PROWLARR -> listOf(
+            QuickAction("Test all indexers") { b, k ->
+                val (code, _) = StatusChecker.post("$b/api/v1/indexer/testall", "{}", mapOf("X-Api-Key" to k))
+                if (code in 200..299) "Indexer test finished" else "Failed (HTTP $code)"
+            },
+            QuickAction("Sync apps") { b, k -> arrCommand(b, k, "v1", "ApplicationIndexerSync") },
+        )
+        ServiceType.STATISTARR -> listOf(
+            QuickAction("Sync now", needsKey = false) { b, _ ->
+                val (code, body) = StatusChecker.post("$b/api/sync", "{}", mapOf("X-Statistarr" to "sync"))
+                when {
+                    code !in 200..299 -> "Failed (HTTP $code)"
+                    body != null && JSONObject(body).optBoolean("started") -> "Sync started"
+                    else -> "A sync is already running"
+                }
+            },
+        )
+        ServiceType.ARIA2 -> listOf(
+            QuickAction("Pause all", needsKey = false) { b, k -> aria(b, k, "aria2.pauseAll") },
+            QuickAction("Resume all", needsKey = false) { b, k -> aria(b, k, "aria2.unpauseAll") },
+        )
+        else -> emptyList()
+    }
+
+    suspend fun run(action: QuickAction, base: String, key: String): String = withContext(Dispatchers.IO) {
+        if (action.needsKey && key.isBlank()) return@withContext "Add the API key in Settings first"
+        try { action.run(base, key.trim()) } catch (e: Exception) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
+    }
+
+    private fun sab(base: String, key: String, mode: String): String {
+        val r = StatusChecker.get("$base/api?mode=$mode&output=json&apikey=$key") ?: return "Failed"
+        return if (JSONObject(r).optBoolean("status")) "Done" else "SAB refused: $r"
+    }
+
+    private fun adguard(base: String, userPass: String, on: Boolean): String {
+        val h = if (userPass.contains(":")) mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":"))) else emptyMap()
+        val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on}", h)
+        return if (code in 200..299) "Protection ${if (on) "on" else "off"}" else "Failed (HTTP $code)"
+    }
+
+    private fun arrCommand(base: String, key: String, api: String, name: String): String {
+        val (code, _) = StatusChecker.post("$base/api/$api/command", "{\"name\":\"$name\"}", mapOf("X-Api-Key" to key))
+        return if (code in 200..299) "Queued: $name" else "Failed (HTTP $code)"
+    }
+
+    private fun aria(base: String, secret: String, method: String): String {
+        val params = if (secret.isNotEmpty()) "[\"token:$secret\"]" else "[]"
+        val (code, _) = StatusChecker.post(base, "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"$method\",\"params\":$params}")
+        return if (code == 200) "Done" else "Failed (HTTP $code)"
+    }
+}

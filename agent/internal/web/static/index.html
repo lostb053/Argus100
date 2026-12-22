@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Argus Agent</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+<script src="/services.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <h1 class="title"><img class="logo" src="/icon.svg" alt="" width="28" height="28">Argus Agent</h1>
+    <button id="forget" class="ghost" type="button" hidden>Forget token</button>
+  </div>
+  <div class="badges" id="badges" aria-live="polite"></div>
+  <ul class="problems" id="problems"></ul>
+  <nav id="tabs" class="tabs" aria-label="Sections" hidden>
+    <a href="#overview">Overview</a>
+    <a href="#services">Services</a>
+    <a href="#reliability">Reliability</a>
+    <a href="#settings">Settings</a>
+  </nav>
+</header>
+
+<main>
+  <section id="login" class="panel login" hidden>
+    <h2>Enter the agent's token</h2>
+    <p class="muted">It is the <code>token</code> in the agent's <code>config.yaml</code>, or the <code>ARGUS_AGENT_TOKEN</code> variable. It is kept in this browser only.</p>
+    <form id="login-form">
+      <label for="token" class="sr-only">Token</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="Token" required minlength="16">
+      <button type="submit" class="primary">Show status</button>
+    </form>
+    <p id="login-error" class="error" role="alert"></p>
+  </section>
+
+  <section id="hosts-section" data-view="overview" hidden>
+    <div class="section-title"><span class="marker"></span><h2>Hosts</h2><span id="host-count" class="count"></span></div>
+    <div id="hosts" class="grid"></div>
+  </section>
+
+  <section id="reliability-section" data-view="reliability" hidden>
+    <div class="section-title"><span class="marker"></span><h2>Reliability</h2></div>
+    <div id="reliability" class="grid"></div>
+    <p id="reliability-note" class="muted" hidden></p>
+  </section>
+
+  <section id="services-section" data-view="services" hidden>
+    <div class="section-title"><span class="marker"></span><h2>Services</h2><span id="service-count" class="count"></span></div>
+    <div class="toolbar manage">
+      <button id="add-service" class="primary" type="button">Add service</button>
+      <button id="discover" class="ghost" type="button">Find services</button>
+      <button id="fetch-keys" class="ghost" type="button">Fetch API keys</button>
+    </div>
+    <div id="services"></div>
+  </section>
+
+  <section id="settings-section" data-view="settings" hidden>
+    <p id="read-only" class="panel note" hidden>You are viewing this from another device. To change services, keys or pairing, open this page on the agent's own computer.</p>
+    <div class="manage">
+      <div class="section-title"><span class="marker"></span><h2>Argus app</h2></div>
+      <div class="grid wide">
+        <article class="panel setting">
+          <h3>Pair a phone</h3>
+          <p>Shows a QR code to scan in Argus under Settings. Argus then takes over the services below from this one agent.</p>
+          <button id="pair" class="primary" type="button">Show pairing code</button>
+        </article>
+        <article class="panel setting">
+          <h3 id="share-title">Share keys</h3>
+          <p>Paired phones can read the API keys stored here, and the SSH keys this agent logs in with. They travel encrypted with a secret that only the pairing code holds.</p>
+          <label class="switch"><input id="share" type="checkbox" role="switch" aria-labelledby="share-title"><span id="share-state">Off</span></label>
+        </article>
+        <article id="drive-reader-card" class="panel setting" hidden>
+          <h3 id="drive-reader-title">External drives</h3>
+          <p>Windows lets only administrators read the health of most USB drives. Switch this on and a small separate reader does just that every half hour. The agent itself keeps running without those rights. Windows will ask you to confirm.</p>
+          <label class="switch"><input id="drive-reader" type="checkbox" role="switch" aria-labelledby="drive-reader-title"><span id="drive-reader-state">Off</span></label>
+        </article>
+        <article id="docker-card" class="panel setting" hidden>
+          <h3>Docker containers</h3>
+          <p>List a host's containers here and in Argus, with their state, ports, CPU and memory. Off until you ask for it.</p>
+          <div id="docker-hosts"></div>
+        </article>
+        <article class="panel setting">
+          <h3>Import from Argus</h3>
+          <p>In Argus, choose Settings, Export backup, and open that file here. Hosts, services and keys are copied. SSH logins are not.</p>
+          <button id="import" class="ghost" type="button">Import a backup</button>
+        </article>
+        <article class="panel setting">
+          <h3>Updates</h3>
+          <p id="update-text">Looks on GitHub for a newer version. Nothing is checked or installed unless you ask.</p>
+          <button id="update" class="ghost" type="button">Check for updates</button>
+        </article>
+      </div>
+    </div>
+    <div class="section-title"><span class="marker"></span><h2>Service hosts</h2><span id="service-host-count" class="count"></span></div>
+    <div class="toolbar manage"><button id="add-host" class="ghost" type="button">Add host</button></div>
+    <div id="service-hosts" class="grid"></div>
+  </section>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+
+<footer class="muted">Refreshes every 10 s. Bars turn amber at 80% and red at 90%. <a href="/licences.txt">Licences</a></footer>
+</body>
+</html>
