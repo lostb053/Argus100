@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"sync"
@@ -22,6 +23,8 @@ type SSHConfig struct {
 	User           string        //
 	KeyFile        string        // unencrypted private key
 	KnownHostsFile string        // the host's key must already be listed here
+	Key            []byte        // used when KeyFile is not there
+	HostKey        []byte        // lines of known_hosts, used when KnownHostsFile doesn't know the host
 	DialTimeout    time.Duration //
 	Watch          []string      // containers and services that should always be running
 	Docker         *atomic.Bool  // list containers while true
@@ -50,25 +53,17 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 	if cfg.DialTimeout <= 0 {
 		cfg.DialTimeout = 5 * time.Second
 	}
-	keyBytes, err := os.ReadFile(cfg.KeyFile)
+	keyBytes, err := ReadSSHKey(cfg.KeyFile, cfg.Key)
 	if err != nil {
 		return nil, fmt.Errorf("read key: %w", err)
 	}
-	signer, err := ssh.ParsePrivateKey(keyBytes)
+	signer, err := ParseSSHKey(keyBytes)
 	if err != nil {
-		var pe *ssh.PassphraseMissingError
-		if errors.As(err, &pe) {
-			return nil, errors.New("key file is passphrase protected; use a dedicated key without a passphrase for the agent")
-		}
-		return nil, fmt.Errorf("parse key: %w", err)
+		return nil, err
 	}
-	hostKeys, err := knownhosts.New(cfg.KnownHostsFile)
+	hostKeys, algos, err := trustedHostKeys(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("known_hosts: %w", err)
-	}
-	algos := knownAlgorithms(hostKeys, cfg.Address)
-	if len(algos) == 0 {
-		return nil, fmt.Errorf("%s is not in %s; connect once with ssh to record its host key", cfg.Address, cfg.KnownHostsFile)
+		return nil, err
 	}
 	return &SSH{
 		cfg: cfg,
@@ -82,10 +77,88 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 	}, nil
 }
 
-// knownAlgorithms returns the host key algorithms known_hosts holds for addr,
-// so the server is asked for a key type we can actually verify. It probes the
-// callback with a throwaway key: a mismatch error lists the keys on file.
-func knownAlgorithms(cb ssh.HostKeyCallback, addr string) []string {
+// ReadSSHKey reads the private key in file, or returns saved if there is no
+// such file, as after moving to another computer.
+func ReadSSHKey(file string, saved []byte) ([]byte, error) {
+	if file == "" && len(saved) == 0 {
+		return nil, errors.New("no key is set")
+	}
+	if file == "" {
+		return saved, nil
+	}
+	b, err := os.ReadFile(file) //nolint:gosec // the path from the config
+	if errors.Is(err, fs.ErrNotExist) && len(saved) > 0 {
+		return saved, nil
+	}
+	return b, err
+}
+
+// ParseSSHKey reads a private key without a passphrase.
+func ParseSSHKey(b []byte) (ssh.Signer, error) {
+	signer, err := ssh.ParsePrivateKey(b)
+	var pe *ssh.PassphraseMissingError
+	if errors.As(err, &pe) {
+		return nil, errors.New("key file is passphrase protected; use a dedicated key without a passphrase for the agent")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parse key: %w", err)
+	}
+	return signer, nil
+}
+
+// trustedHostKeys looks for the host in known_hosts, then among the saved keys.
+func trustedHostKeys(cfg SSHConfig) (ssh.HostKeyCallback, []string, error) {
+	hostKeys, fileErr := knownhosts.New(cfg.KnownHostsFile)
+	if fileErr == nil {
+		if algos := knownAlgorithms(hostKeys, cfg.Address); len(algos) > 0 {
+			return hostKeys, algos, nil
+		}
+	}
+	if len(cfg.HostKey) > 0 {
+		saved, err := parseKnownHosts(cfg.HostKey)
+		if err != nil {
+			return nil, nil, fmt.Errorf("saved host key: %w", err)
+		}
+		if algos := knownAlgorithms(saved, cfg.Address); len(algos) > 0 {
+			return saved, algos, nil
+		}
+	}
+	if fileErr != nil {
+		return nil, nil, fmt.Errorf("known_hosts: %w", fileErr)
+	}
+	return nil, nil, fmt.Errorf("%s is not in %s; connect once with ssh to record its host key", cfg.Address, cfg.KnownHostsFile)
+}
+
+// parseKnownHosts goes through a file, since knownhosts reads nothing else.
+func parseKnownHosts(lines []byte) (ssh.HostKeyCallback, error) {
+	f, err := os.CreateTemp("", "argus-known-hosts-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write(lines)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return nil, err
+	}
+	return knownhosts.New(f.Name())
+}
+
+// KnownHostLines returns what file says about address, one line per key.
+func KnownHostLines(file, address string) []byte {
+	cb, err := knownhosts.New(file)
+	if err != nil {
+		return nil
+	}
+	var out []byte
+	for _, k := range knownKeys(cb, address) {
+		out = append(out, knownhosts.Line([]string{knownhosts.Normalize(address)}, k)+"\n"...)
+	}
+	return out
+}
+
+// knownKeys returns the keys known_hosts holds for addr. It probes the callback
+// with a throwaway key: a mismatch error lists the keys on file.
+func knownKeys(cb ssh.HostKeyCallback, addr string) []ssh.PublicKey {
 	probe, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
 	if err != nil {
 		return nil
@@ -98,6 +171,16 @@ func knownAlgorithms(cb ssh.HostKeyCallback, addr string) []string {
 	if !errors.As(cb(addr, tcp, probe), &keyErr) {
 		return nil
 	}
+	keys := make([]ssh.PublicKey, len(keyErr.Want))
+	for i, k := range keyErr.Want {
+		keys[i] = k.Key
+	}
+	return keys
+}
+
+// knownAlgorithms returns the host key algorithms known_hosts holds for addr,
+// so the server is asked for a key type we can actually verify.
+func knownAlgorithms(cb ssh.HostKeyCallback, addr string) []string {
 	var algos []string
 	add := func(a ...string) {
 		for _, x := range a {
@@ -106,8 +189,8 @@ func knownAlgorithms(cb ssh.HostKeyCallback, addr string) []string {
 			}
 		}
 	}
-	for _, k := range keyErr.Want {
-		switch t := k.Key.Type(); t {
+	for _, k := range knownKeys(cb, addr) {
+		switch t := k.Type(); t {
 		case ssh.KeyAlgoRSA:
 			add(ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA)
 		default:

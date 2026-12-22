@@ -1,32 +1,42 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
+func openStore(t *testing.T) (*data.DB, *services.Store) {
+	t.Helper()
+	db, err := data.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	st, err := services.OpenStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, st
+}
+
 func managed(t *testing.T) http.Handler {
 	t.Helper()
-	dir := t.TempDir()
-	st, err := services.OpenStore(filepath.Join(dir, "services.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := services.NewMonitor(st, filepath.Join(dir, "uptime.db"), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = m.Close() })
+	db, st := openStore(t)
+	m := services.NewMonitor(st, db, slog.New(slog.DiscardHandler))
 	return Handler(staticSource{}, nil, Services{Store: st, Monitor: m, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, token, "1", time.Unix(0, 0))
 }
 
@@ -122,5 +132,49 @@ func TestListOffersTerminals(t *testing.T) {
 	}
 	if s := got.SSH[0]; s.Host != got.TerminalHosts[0].ID || s.Port != 22 || s.Username != "me" {
 		t.Errorf("terminal %+v", s)
+	}
+}
+
+func TestBackupAndRestore(t *testing.T) {
+	_, st := openStore(t)
+	restarts, got := 0, ""
+	h := Handler(staticSource{}, nil, Services{Store: st, Backups: Backups{
+		Write: func(w io.Writer, password string) error {
+			if password == "" {
+				return errors.New("no password")
+			}
+			_, err := io.WriteString(w, "zipped")
+			return err
+		},
+		Restore: func(r io.ReaderAt, size int64, password string) error {
+			b, err := io.ReadAll(io.NewSectionReader(r, 0, size))
+			got = string(b) + "/" + password
+			return err
+		},
+		Restart: func() { restarts++ },
+	}}, token, "1", time.Unix(0, 0))
+	if c := call(h, "POST", "/v1/backup", `{"password":"p"}`, other, token).Code; c != http.StatusForbidden {
+		t.Errorf("from another machine = %d", c)
+	}
+	if r := call(h, "POST", "/v1/backup", `{}`, here, token); r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "no password") {
+		t.Errorf("without a password = %d %s", r.Code, r.Body)
+	}
+	if r := call(h, "POST", "/v1/backup", `{"password":"p"}`, here, token); r.Code != http.StatusOK || r.Body.String() != "zipped" || r.Header().Get("Content-Type") != "application/zip" {
+		t.Errorf("backup = %d %s", r.Code, r.Body)
+	}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	_ = form.WriteField("password", "pä ss")
+	f, _ := form.CreateFormFile("file", "b.zip")
+	_, _ = f.Write([]byte("zipped"))
+	_ = form.Close()
+	req := httptest.NewRequest("POST", "/v1/restore", &body)
+	req.RemoteAddr = here
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || got != "zipped/pä ss" || restarts != 1 {
+		t.Errorf("restore = %d %s, got %q, %d restarts", rec.Code, rec.Body, got, restarts)
 	}
 }

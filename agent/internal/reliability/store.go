@@ -4,11 +4,10 @@ package reliability
 
 import (
 	"context"
-	"database/sql"
 	"sync"
 	"time"
 
-	"github.com/lostb053/Argus100/agent/internal/sqlite"
+	"github.com/lostb053/Argus100/agent/internal/data"
 )
 
 const (
@@ -18,20 +17,6 @@ const (
 	// cacheFor limits how often a report is worked out again.
 	cacheFor = 20 * time.Second
 )
-
-const schema = `
-CREATE TABLE IF NOT EXISTS polls (
-	id          INTEGER PRIMARY KEY,
-	host        TEXT    NOT NULL,
-	source      TEXT    NOT NULL,
-	at          INTEGER NOT NULL, -- Unix milliseconds
-	took_ms     INTEGER NOT NULL,
-	kind        TEXT    NOT NULL, -- why it failed; empty when it succeeded
-	error       TEXT    NOT NULL,
-	reconnected INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS polls_host_at ON polls (host, source, at);
-CREATE INDEX IF NOT EXISTS polls_at ON polls (at);`
 
 // Poll is one logged poll.
 type Poll struct {
@@ -47,7 +32,7 @@ type Poll struct {
 
 // Store is the reliability log.
 type Store struct {
-	db     *sql.DB
+	db     *data.DB
 	hosts  []string
 	maxGap time.Duration
 	now    func() time.Time
@@ -58,18 +43,11 @@ type Store struct {
 	cachedAt time.Time
 }
 
-// Open opens or creates the log at path. hosts are the names to report on, in
-// order; interval is how often they are polled.
-func Open(path string, hosts []string, interval time.Duration) (*Store, error) {
-	db, err := sqlite.Open(path, schema)
-	if err != nil {
-		return nil, err
-	}
-	return &Store{db: db, hosts: hosts, maxGap: max(3*interval, 5*time.Minute), now: time.Now}, nil
+// New returns the log kept in db. hosts are the names to report on, in order;
+// interval is how often they are polled.
+func New(db *data.DB, hosts []string, interval time.Duration) *Store {
+	return &Store{db: db, hosts: hosts, maxGap: max(3*interval, 5*time.Minute), now: time.Now}
 }
-
-// Close closes the log.
-func (s *Store) Close() error { return s.db.Close() }
 
 // Add logs one poll, and once a day removes those older than 90 days.
 func (s *Store) Add(p Poll) error {

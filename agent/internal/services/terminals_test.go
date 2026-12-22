@@ -2,7 +2,6 @@ package services
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -35,11 +34,11 @@ func TestTerminals(t *testing.T) {
 }
 
 func TestLoginKeys(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "key")
-	if err := os.WriteFile(file, []byte("PRIVATE"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := loginKeys([]Login{{Name: "none"}, {Name: "ok", KeyFile: file}, {Name: "gone", KeyFile: file + "x"}})
+	got := loginKeys([]Login{
+		{Name: "none"},
+		{Name: "ok", Key: func() ([]byte, error) { return []byte("PRIVATE"), nil }},
+		{Name: "gone", Key: func() ([]byte, error) { return nil, os.ErrNotExist }},
+	})
 	if want := map[string]string{"ssh:ssh-2": "PRIVATE"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}

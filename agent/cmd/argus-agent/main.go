@@ -25,8 +25,10 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/api"
+	"github.com/lostb053/Argus100/agent/internal/backup"
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/config"
+	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/licences"
@@ -51,7 +53,7 @@ var (
 var errRestart = errors.New("restarting after an update")
 
 func main() {
-	cfgPath := flag.String("config", "", "path to the config file (default: config.yaml next to the program)")
+	cfgPath := flag.String("config", "", "path to the config file (default: config.yaml next to the program, then /etc/argus-agent/config.yaml)")
 	once := flag.Bool("once", false, "collect every host once, print the JSON and exit")
 	trayMode := flag.Bool("tray", defaultTray == "true", "show an icon in the Windows notification area")
 	install := flag.Bool("install-service", false, "register as a Windows service with this -config, and start it (administrator)")
@@ -62,6 +64,10 @@ func main() {
 	updateNow := flag.Bool("update", false, "install the latest release; restart the agent afterwards")
 	showLicences := flag.Bool("licences", false, "print the licences of the libraries used and exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Usage = func() {
+		_, _ = fmt.Fprint(flag.CommandLine.Output(), usage, "\nOptions of the agent itself:\n")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	if *showVersion {
@@ -73,6 +79,13 @@ func main() {
 		return
 	}
 	path := resolveConfig(*cfgPath)
+	if flag.NArg() > 0 {
+		if err := runCommand(path, flag.Args()); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "argus-agent:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	var err error
 	switch {
@@ -103,6 +116,9 @@ func main() {
 	}
 }
 
+// installedConfig is where install-linux.sh puts the config.
+const installedConfig = "/etc/argus-agent/config.yaml"
+
 // resolveConfig defaults to config.yaml beside the executable, so a
 // double-clicked tray build finds its config whatever the working folder is.
 func resolveConfig(flagValue string) string {
@@ -110,10 +126,12 @@ func resolveConfig(flagValue string) string {
 		return flagValue
 	}
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "config.yaml")
-		if _, err := os.Stat(p); err == nil {
+		if p := filepath.Join(filepath.Dir(exe), "config.yaml"); exists(p) {
 			return p
 		}
+	}
+	if !exists("config.yaml") && exists(installedConfig) {
+		return installedConfig
 	}
 	return "config.yaml"
 }
@@ -121,6 +139,9 @@ func resolveConfig(flagValue string) string {
 // agent is a loaded config with its poller and HTTP server, not yet running.
 type agent struct {
 	cfg     *config.Config
+	cfgPath string
+	// db is nil when it could not be opened.
+	db      *data.DB
 	targets []poller.Target
 	poller  *poller.Poller
 	dataDir string
@@ -132,34 +153,93 @@ type agent struct {
 	restart chan struct{}
 }
 
-func newAgent(cfgPath string, log *slog.Logger) (*agent, error) {
+// purpose is what an agent is loaded for.
+type purpose int
+
+const (
+	serving  purpose = iota
+	once             // to read every host once, beside a running agent
+	checking         // to see whether the config works; any host that doesn't is an error
+)
+
+func newAgent(cfgPath string, log *slog.Logger, use purpose) (*agent, error) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return nil, err
 	}
-	docker := dockerSwitches{}
-	targets, err := buildTargets(cfg, docker)
-	if err != nil {
+	a := &agent{cfg: cfg, cfgPath: cfgPath, dataDir: dataDir(cfg, cfgPath), log: log, docker: dockerSwitches{}, restart: make(chan struct{}, 1)}
+	if err := a.open(use); err != nil {
 		return nil, err
 	}
-	dataDir := cfg.DataDir
-	if dataDir == "" {
-		dataDir = filepath.Dir(cfgPath)
+	if a.targets, err = a.buildTargets(use == checking); err != nil {
+		a.close()
+		return nil, err
 	}
-	return &agent{
-		cfg: cfg, docker: docker, targets: targets, dataDir: dataDir, log: log,
-		poller:  poller.New(targets, cfg.Interval, cfg.Timeout, log),
-		restart: make(chan struct{}, 1),
-	}, nil
+	a.poller = poller.New(a.targets, cfg.Interval, cfg.Timeout, log)
+	return a, nil
+}
+
+func dataDir(cfg *config.Config, cfgPath string) string {
+	if cfg.DataDir != "" {
+		return cfg.DataDir
+	}
+	return filepath.Dir(cfgPath)
+}
+
+// open opens the database. Host health matters more than its history, so if
+// that fails the agent runs without it.
+func (a *agent) open(use purpose) error {
+	if use != serving {
+		var err error
+		a.db, err = data.OpenExisting(a.dataDir)
+		if err != nil {
+			a.log.Warn("no saved data", "err", err)
+		}
+		return nil
+	}
+	done, configKept, err := backup.Apply(a.dataDir, a.cfgPath)
+	if err != nil {
+		return fmt.Errorf("restoring the backup: %w", err)
+	}
+	if done {
+		a.log.Info("backup restored", "configKept", configKept)
+		if a.cfg, err = config.Load(a.cfgPath); err != nil {
+			return err
+		}
+	}
+	if a.db, err = data.Open(a.dataDir); err != nil {
+		a.log.Error("no services and no history", "folder", a.dataDir, "err", err)
+	}
+	return nil
+}
+
+func (a *agent) close() {
+	for _, t := range a.targets {
+		t.Close()
+	}
+	if a.db != nil {
+		_ = a.db.Close()
+	}
+}
+
+// saved returns a secret from the database, or nil.
+func (a *agent) saved(name string) []byte {
+	if a.db == nil {
+		return nil
+	}
+	b, err := a.db.Secret(a.db, name)
+	if err != nil && !errors.Is(err, data.ErrNoSecret) {
+		a.log.Warn("a saved key can't be used", "err", err)
+	}
+	return b
 }
 
 // serve polls and serves HTTP until ctx is cancelled or a listener fails. It
 // returns errRestart after an update.
 func (a *agent) serve(ctx context.Context) error {
-	rel, closeLog := a.openReliability()
-	defer closeLog()
-	svc, closeServices := a.openServices()
-	defer closeServices()
+	defer a.close()
+	rel, svc := a.openReliability(), a.openServices()
+	defer a.services.Store(nil)
 	srv := &http.Server{
 		Handler:           api.Handler(a.poller, rel, svc, a.cfg.Token, version, time.Now()),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -172,9 +252,6 @@ func (a *agent) serve(ctx context.Context) error {
 		if err != nil {
 			for _, open := range listeners {
 				_ = open.Close()
-			}
-			for _, t := range a.targets {
-				t.Close()
 			}
 			return fmt.Errorf("listen %s: %w", addr, err)
 		}
@@ -221,19 +298,16 @@ func (a *agent) serve(ctx context.Context) error {
 	return err
 }
 
-// openReliability starts logging every poll. Host health matters more than its
-// history, so if the log can't be opened the agent runs without it.
-func (a *agent) openReliability() (api.ReliabilitySource, func()) {
-	path := filepath.Join(a.dataDir, "reliability.db")
+// openReliability starts logging every poll.
+func (a *agent) openReliability() api.ReliabilitySource {
+	if a.db == nil {
+		return nil
+	}
 	names := make([]string, len(a.targets))
 	for i, t := range a.targets {
 		names[i] = t.Name
 	}
-	store, err := reliability.Open(path, names, a.cfg.Interval)
-	if err != nil {
-		a.log.Error("no reliability log", "path", path, "err", err)
-		return nil, func() {}
-	}
+	store := reliability.New(a.db, names, a.cfg.Interval)
 	a.poller.OnResult(func(r poller.Result) {
 		e := reliability.Poll{
 			Host: r.Host, Source: r.Source, At: r.At, Took: r.Took,
@@ -246,38 +320,75 @@ func (a *agent) openReliability() (api.ReliabilitySource, func()) {
 			a.log.Error("reliability log write", "err", err)
 		}
 	})
-	return store, func() { _ = store.Close() }
+	return store
 }
 
-// openServices opens the list of services and their history. Like the
-// reliability log, the agent runs without them if that fails.
-func (a *agent) openServices() (api.Services, func()) {
+// openServices opens the list of services and starts their checks.
+func (a *agent) openServices() api.Services {
 	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates()}
 	for _, h := range a.cfg.Hosts {
 		if h.SSH != nil {
-			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User, KeyFile: h.SSH.Key})
+			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User, Key: func() ([]byte, error) {
+				return collect.ReadSSHKey(h.SSH.Key, a.saved(data.SecretMachineKey+h.Name))
+			}})
 		}
 	}
-	path := filepath.Join(a.dataDir, "services.json")
-	store, err := services.OpenStore(path)
-	if err != nil {
-		a.log.Error("no services", "path", path, "err", err)
-		return svc, func() {}
+	if a.db == nil {
+		return svc
 	}
-	a.loadDocker(store)
+	store, err := services.OpenStore(a.db)
+	if err != nil {
+		a.log.Error("no services", "err", err)
+		return svc
+	}
+	a.loadDocker(store.Docker())
 	svc.Docker = api.Docker{
 		Hosts: a.dockerHosts,
 		Set:   func(ctx context.Context, host string, on bool) error { return a.setDocker(ctx, store, host, on) },
 	}
-	path = filepath.Join(a.dataDir, "uptime.db")
-	mon, err := services.NewMonitor(store, path, a.log)
+	svc.Backups = api.Backups{Write: a.writeBackup, Restore: a.stageRestore, Restart: a.requestRestart}
+	svc.Store, svc.Monitor = store, services.NewMonitor(store, a.db, a.log)
+	a.services.Store(svc.Monitor)
+	return svc
+}
+
+// writeBackup adds the SSH keys and host keys that are in files, so the backup
+// also works on another computer.
+func (a *agent) writeBackup(w io.Writer, password string) error {
+	cfg, err := os.ReadFile(a.cfgPath)
 	if err != nil {
-		a.log.Error("no services", "path", path, "err", err)
-		return svc, func() {}
+		return err
 	}
-	svc.Store, svc.Monitor = store, mon
-	a.services.Store(mon)
-	return svc, func() { a.services.Store(nil); _ = mon.Close() }
+	files := map[string][]byte{}
+	for _, h := range a.cfg.Hosts {
+		if h.SSH == nil {
+			continue
+		}
+		if key, err := collect.ReadSSHKey(h.SSH.Key, nil); err == nil {
+			files[data.SecretMachineKey+h.Name] = key
+		}
+		if lines := collect.KnownHostLines(h.SSH.KnownHosts, h.SSH.Address); lines != nil {
+			files[data.SecretHostKey+h.Name] = lines
+		}
+	}
+	return backup.Write(w, a.db, a.dataDir, cfg, files, version, password)
+}
+
+func (a *agent) stageRestore(r io.ReaderAt, size int64, password string) error {
+	return backup.Stage(r, size, a.dataDir, password, func(saved []byte) ([]byte, error) {
+		current, err := os.ReadFile(a.cfgPath)
+		if err != nil {
+			return nil, err
+		}
+		return config.ForThisComputer(saved, current)
+	})
+}
+
+func (a *agent) requestRestart() {
+	select {
+	case a.restart <- struct{}{}:
+	default: // already restarting
+	}
 }
 
 // setDriveReader asks for administrator rights, then reads the drives again so
@@ -312,12 +423,7 @@ func (a *agent) updates() api.Updates {
 		return api.Updates{}
 	}
 	u.CleanUp()
-	return api.Updates{Check: u.Check, Install: u.Apply, Restart: func() {
-		select {
-		case a.restart <- struct{}{}:
-		default: // already restarting
-		}
-	}}
+	return api.Updates{Check: u.Check, Install: u.Apply, Restart: a.requestRestart}
 }
 
 func updateProgram() error {
@@ -339,7 +445,7 @@ func updateProgram() error {
 
 func runConsole(cfgPath string) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	a, err := newAgent(cfgPath, log)
+	a, err := newAgent(cfgPath, log, serving)
 	if err != nil {
 		return err
 	}
@@ -352,19 +458,23 @@ func runConsole(cfgPath string) error {
 }
 
 func runOnce(cfgPath string) error {
-	a, err := newAgent(cfgPath, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	a, err := newAgent(cfgPath, slog.New(slog.NewTextHandler(os.Stderr, nil)), once)
 	if err != nil {
 		return err
 	}
-	if store, err := services.OpenStore(filepath.Join(a.dataDir, "services.json")); err == nil {
-		a.loadDocker(store)
+	defer a.close()
+	if a.db != nil {
+		var on []string
+		if err := data.Setting(a.db, data.SettingDocker, &on); err != nil {
+			return err
+		}
+		a.loadDocker(on)
 	}
 	ctx := context.Background()
 	for _, t := range a.targets {
 		a.poller.PollOnce(ctx, t)
 		a.poller.PollDrives(ctx, t)
 		a.poller.PollUnits(ctx, t)
-		t.Close()
 	}
 	return printJSON(a.poller)
 }
@@ -393,7 +503,7 @@ func runService(cfgPath string) error {
 	log, _, closeLog := fileLog(filepath.Dir(cfgPath))
 	defer closeLog()
 	err := winservice.Run(func(ctx context.Context) error {
-		a, err := newAgent(cfgPath, log)
+		a, err := newAgent(cfgPath, log, serving)
 		if err != nil {
 			return err
 		}
@@ -431,7 +541,7 @@ func runTray(cfgPath string) error {
 	log, logPath, closeLog := fileLog(dir)
 	defer closeLog()
 
-	a, err := newAgent(abs, log)
+	a, err := newAgent(abs, log, serving)
 	if err != nil {
 		log.Error("cannot start", "err", err)
 		return err
@@ -467,13 +577,11 @@ func runTray(cfgPath string) error {
 // checkConfig loads the config the way a start would, without connecting to
 // any host or opening a port.
 func checkConfig(path string, log *slog.Logger) error {
-	a, err := newAgent(path, log)
+	a, err := newAgent(path, log, checking)
 	if err != nil {
 		return err
 	}
-	for _, t := range a.targets {
-		t.Close()
-	}
+	a.close()
 	return nil
 }
 
@@ -504,18 +612,19 @@ func pageURL(cfg *config.Config) string {
 	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/"}
 	// Encode the fragment by hand: url.URL would escape it a second time, and
 	// the page decodes it with decodeURIComponent, which does not read "+" as a space.
-	return u.String() + "#token=" + strings.ReplaceAll(url.QueryEscape(cfg.Token), "+", "%20")
+	return u.String() + "#" + strings.ReplaceAll(url.Values{"token": {cfg.Token}}.Encode(), "+", "%20")
 }
 
-// buildTargets also adds a switch to docker for each host it can list.
-func buildTargets(cfg *config.Config, docker dockerSwitches) ([]poller.Target, error) {
+// buildTargets also adds a switch to a.docker for each host it can list. A host
+// that can't be set up is shown as not reporting, unless strict.
+func (a *agent) buildTargets(strict bool) ([]poller.Target, error) {
 	var targets []poller.Target
-	for _, h := range cfg.Hosts {
+	for _, h := range a.cfg.Hosts {
 		var routes []collect.Collector
 		sw := &atomic.Bool{}
 		sw.Store(h.Docker)
 		if h.Mode == config.ModeLocal || h.UsesSSH() {
-			docker[h.Name] = sw
+			a.docker[h.Name] = sw
 		}
 		if h.Mode == config.ModeLocal {
 			routes = append(routes, collect.NewLocal(h.Watch, sw))
@@ -526,13 +635,20 @@ func buildTargets(cfg *config.Config, docker dockerSwitches) ([]poller.Target, e
 				User:           h.SSH.User,
 				KeyFile:        h.SSH.Key,
 				KnownHostsFile: h.SSH.KnownHosts,
+				Key:            a.saved(data.SecretMachineKey + h.Name),
+				HostKey:        a.saved(data.SecretHostKey + h.Name),
 				Watch:          h.Watch,
 				Docker:         sw,
 			})
-			if err != nil {
+			switch {
+			case err == nil:
+				routes = append(routes, s)
+			case strict:
 				return nil, fmt.Errorf("host %s: %w", h.Name, err)
+			default:
+				a.log.Error("host can't be read", "host", h.Name, "err", err)
+				routes = append(routes, collect.Broken{Route: collect.SourceSSH, Err: err})
 			}
-			routes = append(routes, s)
 		}
 		if h.UsesAgent() {
 			routes = append(routes, collect.NewAgent(h.Agent.URL, h.Agent.Token))

@@ -176,8 +176,24 @@ jobs:
           test "$(sudo stat -c '%a' /var/lib/argus-agent)" = 700
           sudo -u argus-agent sudo -n -l | grep smartctl
           if sudo -u argus-agent sudo -n true; then echo "the agent may run more than smartctl"; exit 1; fi
+          # Everything can be done from the terminal.
+          a="sudo argus-agent"
+          $a host add Box 127.0.0.1=here 192.0.2.1=vpn
+          $a address move box 192.0.2.1 1 && $a address move box 127.0.0.1 1
+          $a service add Web -host box -port 8099
+          echo not-a-real-key | $a service edit web -type sonarr -key
+          $a services | grep "Web .*yes"
+          $a hosts && $a status
+          echo "a long password" | $a backup /tmp/b.zip
+          $a service remove web
+          echo "a long password" | $a restore /tmp/b.zip
+          $a services | grep "Web .*yes"
+          sudo ls -la /var/lib/argus-agent
+          test "$(sudo stat -c '%a' /var/lib/argus-agent/argus.db)" = 600
+          test "$(sudo stat -c '%a' /var/lib/argus-agent/argus.key)" = 600
           sudo sh install/install-linux.sh   # an update keeps the config
           check
+          $a services | grep Web
           sudo sh install/install-linux.sh --remove --purge
           ! systemctl is-active argus-agent
           test ! -e /etc/argus-agent

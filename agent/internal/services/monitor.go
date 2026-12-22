@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"database/sql"
 	"io"
 	"log/slog"
 	"net"
@@ -11,8 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/health"
-	"github.com/lostb053/Argus100/agent/internal/sqlite"
 )
 
 const (
@@ -26,15 +25,6 @@ const (
 	keepHistory = 30 * 24 * time.Hour
 	buckets     = 24
 )
-
-const historySchema = `
-CREATE TABLE IF NOT EXISTS checks (
-	service TEXT    NOT NULL,
-	at      INTEGER NOT NULL, -- Unix seconds
-	up      INTEGER NOT NULL,
-	took_ms INTEGER NOT NULL,
-	PRIMARY KEY (service, at)
-) WITHOUT ROWID;`
 
 // Status is how a service is doing.
 type Status struct {
@@ -63,7 +53,7 @@ type Uptime struct {
 // Monitor checks every service once a minute and keeps the history.
 type Monitor struct {
 	store  *Store
-	db     *sql.DB
+	db     *data.DB
 	log    *slog.Logger
 	client *http.Client
 	now    func() time.Time
@@ -75,16 +65,12 @@ type Monitor struct {
 	refresh chan struct{}
 }
 
-// NewMonitor opens the history at dbPath.
-func NewMonitor(store *Store, dbPath string, log *slog.Logger) (*Monitor, error) {
-	db, err := sqlite.Open(dbPath, historySchema)
-	if err != nil {
-		return nil, err
-	}
+// NewMonitor returns a monitor that keeps its history in db.
+func NewMonitor(store *Store, db *data.DB, log *slog.Logger) *Monitor {
 	client := newClient(nil)
 	// An answer is an answer: following a redirect could test another server.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, client: client, refresh: make(chan struct{}, 1)}, nil
+	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, client: client, refresh: make(chan struct{}, 1)}
 }
 
 func newClient(jar http.CookieJar) *http.Client {
@@ -100,9 +86,6 @@ func newClient(jar http.CookieJar) *http.Client {
 		},
 	}
 }
-
-// Close closes the history.
-func (m *Monitor) Close() error { return m.db.Close() }
 
 // Run checks every service each minute until ctx is cancelled.
 func (m *Monitor) Run(ctx context.Context) {
@@ -147,7 +130,7 @@ func (m *Monitor) CheckAll(ctx context.Context) {
 	m.record(d.Services, results)
 }
 
-func (d data) host(id string) *Host {
+func (d list) host(id string) *Host {
 	if i := slices.IndexFunc(d.Hosts, func(h Host) bool { return h.ID == id }); i >= 0 {
 		return &d.Hosts[i]
 	}
@@ -203,18 +186,33 @@ func (m *Monitor) record(list []Service, results []Status) {
 			m.log.Info("service changed", "service", s.Name, "down", st.Down, "err", st.Error)
 		}
 		next[s.ID] = st
-		if _, err := m.db.Exec(`INSERT OR REPLACE INTO checks (service, at, up, took_ms) VALUES (?, ?, ?, ?)`,
-			s.ID, st.CheckedAt.Unix(), st.Online, st.LatencyMs); err != nil {
-			m.log.Error("uptime write", "err", err)
-		}
 	}
 	m.status = next
+	if err := m.save(next); err != nil {
+		m.log.Error("uptime write", "err", err)
+	}
 	if now := m.now(); now.Sub(m.pruned) > 24*time.Hour {
 		m.pruned = now
 		if _, err := m.db.Exec(`DELETE FROM checks WHERE at < ?`, now.Add(-keepHistory).Unix()); err != nil {
 			m.log.Error("uptime prune", "err", err)
 		}
 	}
+}
+
+// save adds one round of checks, in one transaction to spare the disk.
+func (m *Monitor) save(round map[string]Status) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after Commit
+	for id, st := range round {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO checks (service, at, up, took_ms) VALUES (?, ?, ?, ?)`,
+			id, st.CheckedAt.Unix(), st.Online, st.LatencyMs); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // uptimes works out every service's uptime in one pass over the history.

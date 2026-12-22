@@ -1,0 +1,36 @@
+package data
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
+
+// Names of settings.
+const (
+	SettingShareKeys = "share-keys" // bool: paired phones may read the keys
+	SettingDocker    = "docker"     // []string: hosts whose containers are listed
+)
+
+// Setting reads a setting into v, which stays as it is when there is none.
+func Setting(q Queryer, name string, v any) error {
+	var raw []byte
+	err := q.QueryRow(`SELECT value FROM settings WHERE name = ?`, name).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}
+
+// SetSetting saves a setting.
+func SetSetting(q Queryer, name string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(`INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)`, name, raw)
+	return err
+}

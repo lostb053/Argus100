@@ -107,7 +107,7 @@ function renderSettings() {
     el("div", { class: "host-head" }, el("span", { class: "host-name" }, h.name), el("span", { class: "spacer" }),
       catalog.canManage ? moveButtons("hosts", catalog.hosts, h) : null,
       catalog.canManage ? button("Edit", "ghost small", () => hostDialog(h), `Edit ${h.name}`) : null),
-    h.addresses.map((a) => el("p", { class: "sub flush" }, el("span", { class: "mono" }, a.address), a.label ? ` ${a.label}` : "")))) :
+    h.addresses.map((a, i) => el("p", { class: "sub flush" }, el("span", { class: "priority" }, i + 1), el("span", { class: "mono" }, a.address), a.label ? ` ${a.label}` : "")))) :
     [el("p", { class: "muted" }, "The machines your services run on.")]));
 }
 
@@ -329,23 +329,97 @@ function hostDialog(h) {
   const isNew = !h;
   h = h || { id: newId(), name: "", addresses: [{ label: "", address: "" }] };
   const name = textInput(h.name);
-  const rows = el("div", { class: "fields" });
+  const rows = el("ol", { class: "addresses" });
+  // The order is the priority, so number the rows again after every change.
+  const renumber = () => [...rows.children].forEach((row, i, all) => {
+    row.querySelector(".priority").textContent = i + 1;
+    const [up, down] = row.querySelectorAll(".move");
+    up.disabled = i === 0;
+    down.disabled = i === all.length - 1;
+  });
+  const move = (row, step) => {
+    if (step < 0) row.previousElementSibling.before(row); else row.nextElementSibling.after(row);
+    renumber();
+  };
   const addRow = (a) => {
     const address = textInput(a.address, { placeholder: "192.168.1.10", "aria-label": "IP address or name" });
     const label = textInput(a.label, { placeholder: "Label, e.g. LAN", "aria-label": "Label" });
-    const row = el("div", { class: "row" }, address, label, button("✕", "ghost small", () => row.remove(), "Remove address"));
+    const row = el("li", { class: "row" }, el("span", { class: "priority" }), address, label,
+      button("↑", "ghost small move", () => move(row, -1), "Try this address earlier"),
+      button("↓", "ghost small move", () => move(row, 1), "Try this address later"),
+      button("✕", "ghost small", () => { row.remove(); renumber(); }, "Remove address"));
     row.read = () => ({ ...a, address: address.value, label: label.value });
     rows.append(row);
+    renumber();
   };
   h.addresses.forEach(addRow);
   openDialog({
     title: isNew ? "Add host" : h.name,
     content: [field("Name", name),
-      el("div", { class: "field" }, el("span", { class: "label" }, "Addresses, the preferred one first"), rows),
+      el("div", { class: "field" }, el("span", { class: "label" }, "Addresses by priority"), rows,
+        el("p", { class: "hint" }, "The agent and Argus try them in this order and use the first that answers.")),
       button("Add address", "ghost small", () => addRow({ label: "", address: "" }))],
     onSave: () => api("PUT", `/v1/hosts/${h.id}`, { name: name.value, addresses: [...rows.children].map((r, i) => ({ ...r.read(), priority: i + 1 })) }),
     onDelete: isNew ? null : { name: h.name, action: () => api("DELETE", `/v1/hosts/${h.id}`) },
   });
+}
+
+function backupDialog() {
+  const pass = textInput("", { type: "password", autocomplete: "new-password" });
+  const again = textInput("", { type: "password", autocomplete: "new-password" });
+  openDialog({
+    title: "Back up the agent",
+    content: [el("p", { class: "muted" }, "Services, history, settings, keys and config.yaml in one zip file. The keys and the config are encrypted with this password. Without it they are lost."),
+      field("Password, at least 8 characters", pass), field("Once more", again)],
+    save: "Save backup",
+    onSave: async () => {
+      if (pass.value !== again.value) throw new Error("The passwords differ");
+      const answer = await fetch("/v1/backup", {
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ password: pass.value }), cache: "no-store",
+      });
+      if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || `HTTP ${answer.status}`);
+      const link = el("a", { href: URL.createObjectURL(await answer.blob()), download: `argus-agent-${new Date().toISOString().slice(0, 10)}.zip` });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    },
+  });
+}
+
+function restoreDialog() {
+  const file = el("input", { type: "file", accept: ".zip" });
+  const pass = textInput("", { type: "password", autocomplete: "off" });
+  openDialog({
+    title: "Restore a backup",
+    content: [el("p", { class: "muted" }, "This replaces the services, history, settings, keys and config of this agent, and restarts it. What is here now is kept in the folder before-restore."),
+      field("Backup file", file), field("Its password", pass)],
+    save: "Restore and restart",
+    onSave: async () => {
+      if (!file.files.length) throw new Error("Choose the backup file");
+      const { agent } = await api("GET", "/v1/status");
+      const form = new FormData();
+      form.append("password", pass.value);
+      form.append("file", file.files[0]);
+      const answer = await fetch("/v1/restore", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+      if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || `HTTP ${answer.status}`);
+      openDialog({ title: "Restoring", content: el("p", {}, "The backup is fine. The agent is restarting with it…") });
+      await waitForRestart(agent.startedAt);
+      return false;
+    },
+  });
+}
+
+// waitForRestart reloads the page once the agent runs again. A 401 means so
+// too: the restored config can have another token.
+async function waitForRestart(before) {
+  for (let i = 0; i < 60; i++) {
+    await new Promise((done) => { setTimeout(done, 1000); });
+    const answer = await fetch("/v1/status", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
+    if (answer?.status === 401 || (answer?.ok && (await answer.json()).agent.startedAt !== before)) {
+      location.reload();
+      return;
+    }
+  }
+  throw new Error("The agent has not come back yet. See its log.");
 }
 
 async function discoverDialog() {
@@ -458,6 +532,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#discover").addEventListener("click", () => void discoverDialog());
   $("#fetch-keys").addEventListener("click", fetchKeysDialog);
   $("#import").addEventListener("click", importDialog);
+  $("#backup").addEventListener("click", backupDialog);
+  $("#restore").addEventListener("click", restoreDialog);
   $("#pair").addEventListener("click", () => void pairDialog());
   $("#drive-reader").addEventListener("change", setDriveReader);
   $("#update").addEventListener("click", () => void checkUpdate());

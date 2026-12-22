@@ -1,47 +1,27 @@
 package services
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/pbkdf2"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"slices"
+
+	"github.com/lostb053/Argus100/agent/internal/sealed"
 )
 
 // ParseBackup reads a backup made by the Argus app (Settings > Export backup)
 // and returns its hosts and services. SSH logins in it are ignored.
 func ParseBackup(raw []byte, password string) ([]Host, []Service, error) {
 	var b struct {
-		Format     string `json:"format"`
-		Encrypted  bool   `json:"encrypted"`
-		Iterations int    `json:"iterations"`
-		Salt       []byte `json:"salt"`
-		IV         []byte `json:"iv"`
-		Data       []byte `json:"data"`
+		Format    string `json:"format"`
+		Encrypted bool   `json:"encrypted"`
+		sealed.Box
 	}
 	if err := json.Unmarshal(raw, &b); err != nil || !b.Encrypted || b.Format != "argus-backup" {
 		return nil, nil, errors.New("not an Argus backup")
 	}
-	if b.Iterations < 1 || b.Iterations > 5_000_000 || len(b.IV) != 12 {
-		return nil, nil, errors.New("the backup is damaged")
-	}
-	key, err := pbkdf2.Key(sha256.New, password, b.Salt, b.Iterations, 32)
+	plain, err := b.Open(password)
 	if err != nil {
 		return nil, nil, err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, err
-	}
-	plain, err := gcm.Open(nil, b.IV, b.Data, nil)
-	if err != nil {
-		return nil, nil, errors.New("wrong password, or the file is damaged")
 	}
 	var c struct {
 		Hosts    []Host    `json:"hosts"`

@@ -17,8 +17,7 @@ import (
 type dockerSwitches map[string]*atomic.Bool
 
 // loadDocker sets the switches from what was saved.
-func (a *agent) loadDocker(store *services.Store) {
-	on := store.Docker()
+func (a *agent) loadDocker(on []string) {
 	for name, sw := range a.docker {
 		sw.Store(a.dockerFixed(name) || slices.Contains(on, name))
 	}

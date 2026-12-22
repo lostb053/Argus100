@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +14,8 @@ type Login struct {
 	Name    string
 	Address string // host:port
 	User    string
-	KeyFile string
+	// Key reads its private key. It may be nil, for none.
+	Key func() ([]byte, error)
 }
 
 // sshKeyPrefix marks SSH keys among the shared keys. Service IDs can't hold a colon.
@@ -28,10 +28,10 @@ func loginID(i int) string { return fmt.Sprintf("ssh-%d", i+1) }
 func loginKeys(logins []Login) map[string]string {
 	out := map[string]string{}
 	for i, l := range logins {
-		if l.KeyFile == "" {
+		if l.Key == nil {
 			continue
 		}
-		b, err := os.ReadFile(l.KeyFile)
+		b, err := l.Key()
 		if err != nil {
 			slog.Warn("sharing an SSH key", "host", l.Name, "err", err)
 			continue

@@ -55,4 +55,16 @@ func TestCheckConfig(t *testing.T) {
 	if err := checkConfig(path, log); err == nil {
 		t.Error("missing SSH key accepted")
 	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "argus.db")); err == nil {
+		t.Error("a check made a database")
+	}
+	// A running agent goes on with the other hosts, and says what is wrong.
+	a, err := newAgent(path, log, serving)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	if _, err := a.targets[1].Collector.Collect(t.Context()); len(a.targets) != 2 || err == nil {
+		t.Errorf("targets %+v, err %v", a.targets, err)
+	}
 }
