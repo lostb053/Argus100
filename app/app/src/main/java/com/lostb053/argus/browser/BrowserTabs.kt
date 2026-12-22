@@ -1,0 +1,203 @@
+package com.lostb053.argus.browser
+
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Environment
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
+import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+class WebTab(val id: String = UUID.randomUUID().toString(), initialUrl: String = "", initialTitle: String = "") {
+    val url = mutableStateOf(initialUrl)
+    val title = mutableStateOf(initialTitle)
+    val progress = mutableFloatStateOf(1f)
+    val canGoBack = mutableStateOf(false)
+    /** Render as a desktop page (wide viewport, desktop user agent), e.g. to get full sidebars in web UIs. */
+    val desktop = mutableStateOf(false)
+    var webView: WebView? = null
+    val isEmpty get() = url.value.isBlank()
+}
+
+data class AuthRequest(val host: String, val handler: HttpAuthHandler)
+data class SslRequest(val url: String, val error: String, val handler: SslErrorHandler)
+
+/** Browser tabs; WebViews live for the whole process so pages keep their state between screens. */
+private const val DESKTOP_JS = """(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280');})();"""
+
+object BrowserTabs {
+    /** Switch a tab between mobile and desktop rendering, then reload it. */
+    fun setDesktop(tab: WebTab, on: Boolean) {
+        tab.desktop.value = on
+        tab.webView?.let { wv ->
+            val ua = WebSettings.getDefaultUserAgent(wv.context)
+            wv.settings.userAgentString = if (on) ua.replace(Regex("""\([^)]*Android[^)]*\)"""), "(X11; Linux x86_64)").replace(" Mobile", "") else ua
+            wv.reload()
+        }
+    }
+
+    val tabs = mutableStateListOf<WebTab>()
+    val active = mutableStateOf<String?>(null)
+    val auth = mutableStateOf<AuthRequest?>(null)
+    val ssl = mutableStateOf<SslRequest?>(null)
+    var fileChooser: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean)? = null
+    private var restored = false
+
+    fun current(): WebTab? = tabs.firstOrNull { it.id == active.value } ?: tabs.firstOrNull()
+
+    fun restore(ctx: Context) {
+        if (restored) return
+        restored = true
+        val raw = prefs(ctx).getString("tabs", null) ?: return
+        try {
+            val o = JSONObject(raw)
+            val a = o.getJSONArray("tabs")
+            for (i in 0 until a.length()) {
+                val t = a.getJSONObject(i)
+                tabs += WebTab(t.optString("id").ifBlank { UUID.randomUUID().toString() }, t.optString("url"), t.optString("title"))
+            }
+            active.value = o.optString("active").takeIf { id -> tabs.any { it.id == id } } ?: tabs.firstOrNull()?.id
+        } catch (_: Exception) {}
+    }
+
+    fun persist(ctx: Context) {
+        val a = JSONArray()
+        tabs.forEach { a.put(JSONObject().put("id", it.id).put("url", it.url.value).put("title", it.title.value)) }
+        prefs(ctx).edit().putString("tabs", JSONObject().put("tabs", a).put("active", active.value ?: "").toString()).apply()
+    }
+
+    fun newTab(ctx: Context, url: String = ""): WebTab {
+        val t = WebTab(initialUrl = url)
+        tabs += t
+        active.value = t.id
+        persist(ctx)
+        return t
+    }
+
+    /** Open [url] in an existing tab already showing that site, or a new tab. */
+    fun openUrl(ctx: Context, url: String): WebTab {
+        val host = Uri.parse(url).let { "${it.host}:${it.port}" }
+        val existing = tabs.firstOrNull { !it.isEmpty && Uri.parse(it.url.value).let { u -> "${u.host}:${u.port}" } == host }
+        if (existing != null) { active.value = existing.id; persist(ctx); return existing }
+        val empty = current()?.takeIf { it.isEmpty }
+        if (empty != null) { load(ctx, empty, url); return empty }
+        return newTab(ctx, url)
+    }
+
+    fun load(ctx: Context, tab: WebTab, url: String) {
+        tab.url.value = url
+        tab.webView?.loadUrl(url)
+        active.value = tab.id
+        persist(ctx)
+    }
+
+    fun close(ctx: Context, id: String) {
+        val idx = tabs.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val t = tabs.removeAt(idx)
+        t.webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        if (active.value == id) active.value = tabs.getOrNull((idx - 1).coerceAtLeast(0))?.id
+        persist(ctx)
+    }
+
+    /** Get (or create) the WebView for [tab], re-parented to [activity]. */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun webViewFor(activity: Context, tab: WebTab): WebView {
+        tab.webView?.let { wv ->
+            (wv.context as MutableContextWrapper).baseContext = activity
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            return wv
+        }
+        val app = activity.applicationContext
+        val wv = WebView(MutableContextWrapper(activity))
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportMultipleWindows(false)
+        }
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url
+                if (u.scheme == "http" || u.scheme == "https") return false
+                try { view.context.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                return true
+            }
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { tab.url.value = url; tab.progress.floatValue = 0.1f }
+            override fun onPageFinished(view: WebView, url: String) {
+                if (tab.desktop.value) view.evaluateJavascript(DESKTOP_JS, null)
+                tab.url.value = url
+                tab.title.value = view.title ?: url
+                tab.canGoBack.value = view.canGoBack()
+                tab.progress.floatValue = 1f
+                CookieManager.getInstance().flush()
+                persist(app)
+            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) { tab.canGoBack.value = view.canGoBack() }
+            override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
+                auth.value = AuthRequest(host, handler)
+            }
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                ssl.value = SslRequest(error.url, when (error.primaryError) {
+                    SslError.SSL_UNTRUSTED -> "certificate isn't trusted (self-signed?)"
+                    SslError.SSL_EXPIRED -> "certificate expired"
+                    SslError.SSL_IDMISMATCH -> "certificate is for a different name"
+                    else -> "certificate problem"
+                }, handler)
+            }
+        }
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) { tab.progress.floatValue = newProgress / 100f }
+            override fun onReceivedTitle(view: WebView, title: String?) { if (!title.isNullOrBlank()) tab.title.value = title }
+            override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
+                fileChooser?.invoke(cb, params) ?: false
+        }
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            try {
+                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val req = DownloadManager.Request(Uri.parse(url))
+                    .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
+                    .addRequestHeader("User-Agent", userAgent)
+                    .setMimeType(mimeType)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                (app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                Toast.makeText(app, "Downloading $name", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(app, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        tab.webView = wv
+        if (tab.url.value.isNotBlank()) wv.loadUrl(tab.url.value)
+        return wv
+    }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("browser", Context.MODE_PRIVATE)
+}

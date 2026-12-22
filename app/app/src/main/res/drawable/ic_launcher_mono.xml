@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- feather ring (outer minus inner) -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,26C72,40 76,56 70,68C65,78 43,78 38,68C32,56 36,40 54,26Z M54,40C64,49 66,58 62,66C59,72 49,72 46,66C42,58 44,49 54,40Z" />
+    <!-- iris with pupil cut out -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,51.5a7,8.5 0,1 1,0 17a7,8.5 0,1 1,0 -17z M54,56.6a3.6,4.4 0,1 1,0 8.8a3.6,4.4 0,1 1,0 -8.8z" />
+</vector>

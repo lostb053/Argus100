@@ -1,0 +1,241 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build as, such as 1.2.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  ARGUS_VERSION: ${{ inputs.version }}
+
+jobs:
+  app:
+    name: app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Get the signing key
+        if: inputs.version
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          # Android only updates an app signed with the same key, so never release without it.
+          [ -n "$KEYSTORE" ] || { echo "::error::The signing secrets are missing"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Test and build
+        env:
+          SIGNING_STORE_PASSWORD: ${{ inputs.version && secrets.SIGNING_STORE_PASSWORD || '' }}
+          SIGNING_KEY_ALIAS: ${{ inputs.version && secrets.SIGNING_KEY_ALIAS || '' }}
+          SIGNING_KEY_PASSWORD: ${{ inputs.version && secrets.SIGNING_KEY_PASSWORD || '' }}
+        run: |
+          sh ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          mkdir dist && cp app/build/outputs/apk/release/app-release.apk dist/Argus.apk
+      - name: Check the version and signature
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt2" dump badging dist/Argus.apk | head -1 | tee badging
+          "$tools/apksigner" verify --print-certs dist/Argus.apk | grep -i "SHA-256" | tee certs
+          if [ -n "$ARGUS_VERSION" ]; then
+            grep -q "versionName='$ARGUS_VERSION'" badging
+          fi
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Argus.apk
+          path: app/dist/
+
+  agent-test:
+    name: agent (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16
+          working-directory: agent
+      - name: The licence list is current
+        if: runner.os == 'Linux'
+        run: |
+          go generate ./internal/licences
+          git diff --exit-code --stat
+
+  agent-vulnerabilities:
+    name: agent vulnerabilities
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  agent-build:
+    name: agent build
+    needs: agent-test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: linux, name: argus-agent-linux-amd64, flags: "" }
+          - { goos: windows, name: argus-agent-windows-amd64.exe, flags: "" }
+          # A program without a console window that starts in the tray.
+          - { goos: windows, name: argus-agent-tray-windows-amd64.exe, flags: "-H=windowsgui -X main.defaultTray=true" }
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+          NAME: ${{ matrix.name }}
+          FLAGS: ${{ matrix.flags }}
+        run: go build -trimpath -ldflags "-s -w -X main.version=${ARGUS_VERSION:-${GITHUB_SHA::7}} -X main.asset=$NAME $FLAGS" -o "dist/$NAME" ./cmd/argus-agent
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.name }}
+          path: agent/dist/
+
+  # Installs the real thing: systemd on Ubuntu, the service manager on Windows.
+  agent-linux:
+    name: agent installs (Linux)
+    needs: agent-build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: argus-agent-linux-amd64
+          path: agent/install
+      - run: sudo apt-get install -y -q smartmontools
+      - name: Install, check, update, remove
+        run: |
+          set -eux
+          sudo sh install/install-linux.sh --docker
+          check() {
+            token=$(sudo sed -n 's/^token: "\(.*\)"/\1/p' /etc/argus-agent/config.yaml)
+            for i in $(seq 15); do
+              curl -sf -H "Authorization: Bearer $token" http://127.0.0.1:7780/v1/status > status.json && jq -e '.hosts[0].ok' status.json && return
+              sleep 1
+            done
+            sudo journalctl -u argus-agent --no-pager; return 1
+          }
+          check
+          jq . status.json
+          docker run -d --name web -p 8099:80 nginx:alpine
+          sudo systemctl restart argus-agent   # rather than wait for the next listing
+          sleep 6
+          check
+          jq '.hosts[0].units, .hosts[0].unitsError' status.json
+          jq -e '.hosts[0].units[] | select(.name == "web") | .up and .ports == ["8099→80/tcp"] and .memory > 0 and .cpuPercent != null' status.json
+          curl -sf -H "Authorization: Bearer $token" http://127.0.0.1:7780/v1/services
+          test "$(sudo stat -c '%a %G' /etc/argus-agent/config.yaml)" = "640 argus-agent"
+          test "$(sudo stat -c '%a' /var/lib/argus-agent)" = 700
+          sudo -u argus-agent sudo -n -l | grep smartctl
+          if sudo -u argus-agent sudo -n true; then echo "the agent may run more than smartctl"; exit 1; fi
+          sudo sh install/install-linux.sh   # an update keeps the config
+          check
+          sudo sh install/install-linux.sh --remove --purge
+          ! systemctl is-active argus-agent
+          test ! -e /etc/argus-agent
+
+  agent-windows:
+    name: agent installs (Windows)
+    needs: agent-build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: argus-agent-windows-amd64.exe
+          path: agent/install
+      - name: Install, check, update, remove
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Test-Agent {
+            $token = (Select-String -Path "$env:ProgramData\argus-agent\config.yaml" -Pattern '^token: "(.*)"').Matches[0].Groups[1].Value
+            foreach ($i in 1..20) {
+              try {
+                $s = Invoke-RestMethod http://127.0.0.1:7780/v1/status -Headers @{ Authorization = "Bearer $token" }
+                if ($s.hosts[0].ok) { $s | ConvertTo-Json -Depth 6; return }
+              } catch { }
+              Start-Sleep 1
+            }
+            Get-Content "$env:ProgramData\argus-agent\argus-agent.log"
+            throw 'the service does not answer'
+          }
+          ./install/install-windows.ps1
+          Test-Agent
+          (Get-Service argus-agent).StartType
+          icacls "$env:ProgramData\argus-agent"
+          ./install/install-windows.ps1
+          Test-Agent
+          ./install/install-windows.ps1 -Remove
+          if (Get-Service argus-agent -ErrorAction SilentlyContinue) { throw 'still installed' }
+      - name: Set up the drive reader, check, remove
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = './install/argus-agent-windows-amd64.exe'
+          $dir = "$env:ProgramFiles\argus-agent-drives"
+          & $exe -install-drive-reader
+          if ($LASTEXITCODE) { throw 'setting it up failed' }
+          Get-Content "$dir\drives.json"
+          $task = Get-ScheduledTask 'argus-agent drives'
+          "$($task.Principal.UserId) $($task.Actions[0].Execute) $($task.Actions[0].Arguments), last result $(($task | Get-ScheduledTaskInfo).LastTaskResult)"
+          icacls $dir
+          # What runs as SYSTEM must not be writable for normal users.
+          $write = [Security.AccessControl.FileSystemRights]'WriteData, AppendData, Delete, ChangePermissions, TakeOwnership'
+          foreach ($f in $dir, "$dir\argus-agent-drives.exe") {
+            foreach ($r in (Get-Acl $f).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+              if ($r.IdentityReference.Value -in 'S-1-1-0', 'S-1-5-11', 'S-1-5-32-545' -and $r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band $write)) { throw "$f is writable for $($r.IdentityReference)" }
+            }
+          }
+          & $exe -remove-drive-reader
+          if ($LASTEXITCODE -or (Test-Path $dir)) { throw 'removing it failed' }
+          if (Get-ScheduledTask 'argus-agent drives' -ErrorAction SilentlyContinue) { throw 'the task is still there' }

@@ -1,0 +1,239 @@
+package com.lostb053.argus.net
+
+import com.lostb053.argus.data.Address
+import com.lostb053.argus.data.Host
+import com.lostb053.argus.data.Service
+import com.lostb053.argus.data.ServiceType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Reads a service's extra details into [out]. */
+private typealias Fetcher = (base: String, key: String, out: MutableList<Pair<String, String>>) -> Unit
+
+@androidx.compose.runtime.Immutable
+data class ServiceStatus(
+    val online: Boolean,
+    val httpCode: Int? = null,
+    val latencyMs: Long? = null,
+    val url: String? = null,
+    val via: String? = null,
+    val details: List<Pair<String, String>> = emptyList(),
+    val error: String? = null,
+)
+
+object StatusChecker {
+    private const val VERSION = "version"
+    private const val HEALTH = "health"
+    private const val QUEUE = "queue"
+    private const val STATUS = "status"
+    private const val API_KEY_HEADER = "X-Api-Key"
+    private const val SERIES = "series"
+    private const val ERROR = "error"
+    private const val SPEED = "speed"
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    fun baseUrl(service: Service, address: String): String {
+        val host = Resolver.stripHost(address).let { if (it.contains(":")) "[$it]" else it }
+        val path = service.path.trim().trimEnd('/').let { if (it.isNotEmpty() && !it.startsWith("/")) "/$it" else it }
+        return "${service.scheme}://$host:${service.port}$path"
+    }
+
+    /** [address] skips the per-service probe when the caller already picked the host's address. */
+    suspend fun check(service: Service, host: Host?, ssid: String?, withDetails: Boolean = true, address: Address? = null): ServiceStatus = withContext(Dispatchers.IO) {
+        if (host == null) return@withContext ServiceStatus(false, error = "No host set")
+        val addr = address ?: Resolver.pick(host, service.port, ssid).first
+        if (addr == null) return@withContext ServiceStatus(false, error = "Host has no addresses")
+        val base = baseUrl(service, addr.address)
+        val start = System.nanoTime()
+        try {
+            client.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
+                val ms = (System.nanoTime() - start) / 1_000_000
+                val details = if (!withDetails) emptyList() else try { details(service, base) } catch (e: Exception) { listOf("info" to (e.message ?: "unavailable")) }
+                ServiceStatus(true, r.code, ms, base, addr.label.ifBlank { addr.address }, details)
+            }
+        } catch (e: Exception) {
+            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
+        }
+    }
+
+    internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): Pair<Int, String?> {
+        val b = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
+        headers.forEach { (k, v) -> b.header(k, v) }
+        client.newCall(b.build()).execute().use { r -> return r.code to r.body?.string() }
+    }
+
+    internal fun get(url: String, headers: Map<String, String> = emptyMap()): String? {
+        val b = Request.Builder().url(url)
+        headers.forEach { (k, v) -> b.header(k, v) }
+        client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body?.string() else null }
+    }
+
+    private fun details(s: Service, base: String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        detailFetchers[s.type]?.invoke(base, s.apiKey.trim(), out)
+        return out.filter { it.second.isNotBlank() }
+    }
+
+    /** How to read extra details for each service type. Types missing here get the online check only. */
+    private val detailFetchers: Map<ServiceType, Fetcher> = mapOf<ServiceType, Fetcher>(
+        ServiceType.SONARR to { b, k, o -> arr(b, k, o, SERIES) },
+        ServiceType.RADARR to { b, k, o -> arr(b, k, o, "movie") },
+        ServiceType.PROWLARR to this::prowlarr,
+        ServiceType.SABNZBD to this::sabnzbd,
+        ServiceType.JELLYFIN to { b, _, o -> jellyfin(b, o) },
+        ServiceType.VAULTWARDEN to { b, _, o -> vaultwarden(b, o) },
+        ServiceType.ADGUARD to this::adguard,
+        ServiceType.NAVIDROME to this::navidrome,
+        ServiceType.STATISTARR to { b, _, o -> statistarr(b, o) },
+        ServiceType.ARIA2 to this::aria2,
+        ServiceType.AUTHELIA to { b, _, o -> healthStatus("$b/api/health", o) },
+        ServiceType.FILEBROWSER to { b, _, o -> healthStatus("$b/health", o) },
+        ServiceType.TRILIUM to { b, _, o -> healthStatus("$b/api/health-check", o) },
+        ServiceType.AGENT to this::agent,
+    )
+
+    /** Sonarr ([list] = "series") and Radarr ([list] = "movie"). */
+    private fun arr(base: String, key: String, out: MutableList<Pair<String, String>>, list: String) {
+        if (key.isEmpty()) return
+        val h = mapOf(API_KEY_HEADER to key)
+        get("$base/api/v3/system/status", h)?.let { out += VERSION to JSONObject(it).optString(VERSION) }
+        get("$base/api/v3/queue?pageSize=1", h)?.let { out += QUEUE to JSONObject(it).optInt("totalRecords").toString() }
+        get("$base/api/v3/health", h)?.let { out += HEALTH to healthText(JSONArray(it)) }
+        get("$base/api/v3/$list", h)?.let { out += (if (list == SERIES) SERIES else "movies") to JSONArray(it).length().toString() }
+    }
+
+    private fun prowlarr(base: String, key: String, out: MutableList<Pair<String, String>>) {
+        if (key.isEmpty()) return
+        val h = mapOf(API_KEY_HEADER to key)
+        get("$base/api/v1/system/status", h)?.let { out += VERSION to JSONObject(it).optString(VERSION) }
+        get("$base/api/v1/indexer", h)?.let { arr ->
+            val a = JSONArray(arr)
+            val enabled = (0 until a.length()).count { a.getJSONObject(it).optBoolean("enable") }
+            out += "indexers" to "$enabled/${a.length()} on"
+        }
+        get("$base/api/v1/health", h)?.let { out += HEALTH to healthText(JSONArray(it)) }
+    }
+
+    private fun sabnzbd(base: String, key: String, out: MutableList<Pair<String, String>>) {
+        get("$base/api?mode=version&output=json")?.let { out += VERSION to JSONObject(it).optString(VERSION) }
+        if (key.isEmpty()) return
+        val q = get("$base/api?mode=queue&output=json&apikey=$key")?.let { JSONObject(it).optJSONObject(QUEUE) } ?: return
+        out += STATUS to q.optString(STATUS)
+        out += QUEUE to q.optString("noofslots")
+        out += SPEED to (q.optString(SPEED).trim().ifBlank { "0" } + "B/s")
+        out += "left" to q.optString("sizeleft")
+    }
+
+    private fun jellyfin(base: String, out: MutableList<Pair<String, String>>) {
+        get("$base/System/Info/Public")?.let {
+            val o = JSONObject(it)
+            out += VERSION to o.optString("Version")
+            out += "server" to o.optString("ServerName")
+        }
+    }
+
+    private fun vaultwarden(base: String, out: MutableList<Pair<String, String>>) {
+        get("$base/api/version")?.let { out += VERSION to it.trim().trim('"') }
+        get("$base/alive")?.let { out += "alive" to "yes" }
+    }
+
+    private fun adguard(base: String, key: String, out: MutableList<Pair<String, String>>) {
+        val h = authHeader(key)
+        get("$base/control/status", h)?.let {
+            val o = JSONObject(it)
+            out += VERSION to o.optString(VERSION)
+            out += "protection" to (if (o.optBoolean("protection_enabled")) "on" else "OFF")
+        }
+        get("$base/control/stats", h)?.let {
+            val o = JSONObject(it)
+            val q = o.optLong("num_dns_queries"); val b = o.optLong("num_blocked_filtering")
+            out += "queries" to q.toString()
+            if (q > 0) out += "blocked" to "${b * 100 / q}%"
+        }
+    }
+
+    private fun navidrome(base: String, key: String, out: MutableList<Pair<String, String>>) {
+        if (!key.contains(":")) return
+        val user = key.substringBefore(":"); val pass = key.substringAfter(":")
+        get("$base/rest/ping.view?" + Subsonic.authQuery(user, pass))?.let {
+            val r = JSONObject(it).optJSONObject("subsonic-response")
+            out += VERSION to (r?.optString("serverVersion")?.ifBlank { null } ?: r?.optString(VERSION) ?: "?")
+            out += "auth" to (r?.optString(STATUS) ?: "?")
+        }
+    }
+
+    private fun statistarr(base: String, out: MutableList<Pair<String, String>>) {
+        get("$base/api/status")?.let {
+            val o = JSONObject(it)
+            out += VERSION to o.optString(VERSION)
+            val apps = o.optJSONArray("apps")
+            if (apps != null) {
+                val errs = (0 until apps.length()).count { i -> !apps.getJSONObject(i).isNull(ERROR) && apps.getJSONObject(i).optString(ERROR).isNotBlank() }
+                out += "apps" to (if (errs == 0) "${apps.length()} ok" else "$errs error(s)")
+            }
+            if (o.optBoolean("running")) out += "sync" to "running"
+            else o.optString("last_run").takeIf { s -> s.isNotBlank() && s != "null" }?.let { lr -> out += "last sync" to lr.take(16).replace('T', ' ') }
+        }
+        get("$base/api/stats?range=7d&redact=true")?.let {
+            val t = JSONObject(it).optJSONObject("totals")
+            if (t != null) {
+                out += "grabs 7d" to t.optInt("total").toString()
+                out += "failed" to "%.1f%%".format(t.optDouble("failure_rate", 0.0).let { r -> if (r <= 1.0) r * 100 else r })
+            }
+        }
+    }
+
+    private fun aria2(base: String, key: String, out: MutableList<Pair<String, String>>) {
+        val params = if (key.isNotEmpty()) "[\"token:$key\"]" else "[]"
+        val (code, body) = post(base, "{\"jsonrpc\":\"2.0\",\"id\":\"p\",\"method\":\"aria2.getGlobalStat\",\"params\":$params}")
+        if (code == 200 && body != null) {
+            val r = JSONObject(body).optJSONObject("result")
+            if (r != null) {
+                out += "active" to r.optString("numActive")
+                out += "waiting" to r.optString("numWaiting")
+                out += SPEED to humanBytes(r.optString("downloadSpeed").toLongOrNull() ?: 0) + "/s"
+            }
+        } else if (code == 400 || code == 401) out += "auth" to "set RPC secret"
+    }
+
+    /** Authelia, File Browser and Trilium: a JSON health endpoint with a STATUS field. */
+    private fun healthStatus(url: String, out: MutableList<Pair<String, String>>) {
+        get(url)?.let { out += HEALTH to JSONObject(it).optString(STATUS) }
+    }
+
+    private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
+        if (key.isEmpty()) { out += "token" to "not set"; return }
+        val hosts = Agent.fetch(base, key)
+        if (hosts == null) out += STATUS to "wrong token?" else out += Agent.summary(hosts)
+    }
+
+    private fun authHeader(userPass: String): Map<String, String> =
+        if (userPass.contains(":")) mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":")))
+        else emptyMap()
+
+    fun humanBytes(b: Long): String {
+        if (b < 1024) return "$b B"
+        val u = listOf("KB", "MB", "GB", "TB"); var v = b / 1024.0; var i = 0
+        while (v >= 1024 && i < u.size - 1) { v /= 1024; i++ }
+        return "%.1f %s".format(v, u[i])
+    }
+
+    private fun healthText(a: JSONArray): String {
+        if (a.length() == 0) return "ok"
+        val errors = (0 until a.length()).count { a.getJSONObject(it).optString("type") == ERROR }
+        return if (errors > 0) "$errors error(s)" else "${a.length()} warning(s)"
+    }
+}

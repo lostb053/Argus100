@@ -1,0 +1,151 @@
+package com.lostb053.argus
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.lostb053.argus.alerts.AlertWorker
+import com.lostb053.argus.ui.DashboardScreen
+import com.lostb053.argus.ui.MainViewModel
+import com.lostb053.argus.ui.ArgusTheme
+import com.lostb053.argus.ui.SettingsScreen
+import com.lostb053.argus.ui.TerminalsScreen
+import com.lostb053.argus.ui.BrowseScreen
+import com.lostb053.argus.browser.BrowserTabs
+import com.lostb053.argus.ssh.Sessions
+import android.content.Intent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    private val locationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refresh() }
+
+    private val notifPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private fun showStorageProblem() {
+        vm.storageProblem?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AlertWorker.schedule(this)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) showStorageProblem()
+        setContent {
+            ArgusTheme {
+                val drawer = rememberDrawerState(DrawerValue.Closed)
+                val scope = rememberCoroutineScope()
+                var screen by rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: "dashboard") }
+                val requested by requestedScreen
+                LaunchedEffect(requested) { requested?.let { screen = it; requestedScreen.value = null } }
+                val termTabs by Sessions.tabs.collectAsState()
+                val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
+                fun go(s: String) { screen = s; scope.launch { drawer.close() } }
+                BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
+                ModalNavigationDrawer(
+                    drawerState = drawer,
+                    gesturesEnabled = drawer.isOpen || screen == "dashboard" || screen == "settings",
+                    drawerContent = {
+                        ModalDrawerSheet {
+                            Text("Argus", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
+                            listOf(
+                                Triple("dashboard", "Dashboard", Icons.Filled.Home),
+                                Triple("browse", "Browse", Icons.Filled.Search),
+                                Triple("terminals", "Terminals", Icons.Filled.PlayArrow),
+                                Triple("settings", "Settings", Icons.Filled.Settings),
+                            ).forEach { (id, label, icon) ->
+                                NavigationDrawerItem(
+                                    label = { Text(label) },
+                                    icon = { Icon(icon, null) },
+                                    badge = {
+                                        val n = when (id) { "browse" -> BrowserTabs.tabs.count { !it.isEmpty }; "terminals" -> termTabs.size; else -> 0 }
+                                        if (n > 0) Text("$n")
+                                    },
+                                    selected = screen == id,
+                                    onClick = { go(id) },
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    when (screen) {
+                        "settings" -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
+                        "terminals" -> TerminalsScreen(vm, openDrawer = openDrawer)
+                        "browse" -> BrowseScreen(vm, openDrawer = openDrawer)
+                        else -> DashboardScreen(
+                            vm,
+                            openDrawer = openDrawer,
+                            onOpenInTab = { url -> BrowserTabs.restore(this@MainActivity); BrowserTabs.openUrl(this@MainActivity, url); screen = "browse" },
+                            onTerminals = { screen = "terminals" },
+                            onSettings = { screen = "settings" },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private val requestedScreen = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("screen")?.let { requestedScreen.value = it }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (vm.config.value.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() } }) askLocation()
+        vm.startAutoRefresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.stopAutoRefresh()
+    }
+
+    private fun askNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun askLocation() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+}

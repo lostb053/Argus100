@@ -1,0 +1,36 @@
+version = 1
+
+# The terminal emulator comes from Termux and is kept as it is there.
+exclude_patterns = ["app/app/src/main/java/com/termux/**"]
+
+test_patterns = ["agent/**/*_test.go", "app/app/src/test/**"]
+
+[[analyzers]]
+name = "go"
+
+  [analyzers.meta]
+  import_root = "github.com/lostb053/Argus100"
+
+[[analyzers]]
+name = "kotlin"
+
+  [analyzers.meta]
+  runtime_version = "17"
+
+[[analyzers]]
+name = "java"
+
+  [analyzers.meta]
+  runtime_version = "17"
+
+[[analyzers]]
+name = "javascript"
+
+  [analyzers.meta]
+  environment = ["browser"]
+
+[[analyzers]]
+name = "shell"
+
+[[analyzers]]
+name = "secrets"

@@ -1,0 +1,98 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   5
+  ],
+  "pre_release": false,
+  "svn_revision": "5714",
+  "platform_info": "x86_64-w64-mingw32-w11-b26300",
+  "build_info": "(AppVeyor)",
+  "argv": [
+   "smartctl",
+   "-n",
+   "standby",
+   "-j",
+   "-i",
+   "-H",
+   "-A",
+   "-d",
+   "nvme",
+   "/dev/sdb"
+  ],
+  "exit_status": 0
+ },
+ "device": {
+  "name": "/dev/sdb",
+  "info_name": "/dev/sdb",
+  "type": "nvme",
+  "protocol": "NVMe"
+ },
+ "model_name": "WDC PC SN530 SDBPNPZ-512G-1014",
+ "firmware_version": "21103900",
+ "nvme_pci_vendor": {
+  "id": 5559,
+  "subsystem_id": 5559
+ },
+ "nvme_total_capacity": 512110190592,
+ "nvme_unallocated_capacity": 0,
+ "nvme_controller_id": 1,
+ "nvme_version": {
+  "string": "1.4",
+  "value": 66560
+ },
+ "nvme_number_of_namespaces": 1,
+ "user_capacity": {
+  "blocks": 1000215216,
+  "bytes": 512110190592
+ },
+ "logical_block_size": 512,
+ "smart_support": {
+  "available": true,
+  "enabled": true
+ },
+ "smart_status": {
+  "passed": true,
+  "nvme": {
+   "value": 0
+  }
+ },
+ "nvme_smart_health_information_log": {
+  "nsid": -1,
+  "critical_warning": 0,
+  "temperature": 39,
+  "available_spare": 100,
+  "available_spare_threshold": 10,
+  "percentage_used": 23,
+  "data_units_read": 144086566,
+  "data_units_written": 218069383,
+  "host_reads": 1733418134,
+  "host_writes": 2743321136,
+  "controller_busy_time": 7921,
+  "power_cycles": 3767,
+  "power_on_hours": 11989,
+  "unsafe_shutdowns": 237,
+  "media_errors": 0,
+  "num_err_log_entries": 17,
+  "warning_temp_time": 0,
+  "critical_comp_time": 0
+ },
+ "temperature": {
+  "current": 39
+ },
+ "spare_available": {
+  "current_percent": 100,
+  "threshold_percent": 10
+ },
+ "endurance_used": {
+  "current_percent": 23
+ },
+ "power_cycle_count": 3767,
+ "power_on_time": {
+  "hours": 11989
+ }
+}
