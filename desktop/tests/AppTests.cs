@@ -30,7 +30,7 @@ public sealed class AppTests
     {
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
-        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.1.0"));
+        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.2.0"));
         return window;
     }
 

@@ -165,7 +165,7 @@ public sealed class FakeAgent : IDisposable
         "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
         "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
         "GET /v1/drive-reader" => new { useful = true, on = true },
-        "GET /v1/update" => new { current = "1.0.0", latest = "1.1.0", newer = true, page = "https://example.com" },
+        "GET /v1/update" => new { current = "1.1.0", latest = "1.2.0", newer = true, page = "https://example.com" },
         _ => null,
     };
 
@@ -201,7 +201,7 @@ public sealed class FakeAgent : IDisposable
         var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
         var problems = Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
-        return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems, eyes = Eyes() };
+        return new { agent = new { version = "1.2.0", startedAt = started }, hosts, problems, eyes = Eyes() };
     }
 
     sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");

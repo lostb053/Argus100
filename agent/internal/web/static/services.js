@@ -510,13 +510,13 @@ async function pairDialog() {
         title: "Scan with Argus",
         content: [
           el("img", { class: "qr", src: code.image, alt: "Pairing code" }),
-          el("p", { class: "muted" }, "In Argus: Settings, Scan agent code. Anyone who scans this can read the agent, so show it only to your own phone."),
+          el("p", { class: "muted" }, "In Argus: Settings, Scan agent code. Anyone who scans this can read the agent, and start things again where you allow that. Show it only to your own phone."),
           el("div", { class: "row" },
             button("Copy as text", "ghost small", async () => {
               try { await navigator.clipboard.writeText(code.link); copied.textContent = "Copied"; } catch { copied.textContent = "Copying is blocked here"; }
             }),
             button("Revoke key access", "ghost small", async () => {
-              if (!confirm("Phones paired before can no longer read the keys until they scan a new code. An SSH key they already have keeps working until you remove it from the host. They still see status and services: to end that too, change the token in config.yaml. Continue?")) return;
+              if (!confirm("Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the host. They still see status and services: to end that too, change the token in config.yaml. Continue?")) return;
               try { await api("DELETE", "/v1/pairing"); $("#dialog").close(); } catch (e) { copied.textContent = e.message; }
             }), copied),
         ],

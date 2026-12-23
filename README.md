@@ -10,13 +10,27 @@ An Android app that keeps an eye on your home server, and a small agent that doe
 
 **The agent** runs on Windows or Linux. It checks your services every minute, keeps their uptime history, and reads CPU, memory, disks, drive health and containers. It can read other Linux machines over SSH, so one agent can cover several hosts.
 
-You can use the app on its own. With the agent, you scan one QR code instead of adding every service by hand.
+You can use the app on its own. With the agent, you scan one QR code instead of adding every service by hand, and you get Rewind, the checks and the restarts described below.
 
-![The agent on Windows: two machines, their processor and memory over the day, and the services](docs/pictures/overview.png)
+![The app: everything is well, a look back at this morning, and a service being started again](docs/pictures/app.png)
+
+- **A hundred eyes.** Every service, machine, disk and container is a feather that lights up. It turns amber or red when something is wrong, and free places stay grey.
+- **Rewind.** Drag the waveform of the last day, week or month to see how everything was at that moment: what went down, came back, restarted or got an update.
+- **Going again with one tap.** Start a service that stopped, from its row or right from the alert. The agent finds out by itself how your programs, services and containers run. This is off until you switch it on.
+- **Trouble that makes no sound.** Argus tells you when an address no longer asks for a login, when a backup no longer gets new files, and when a disk will be full within a week.
+- **"Your VPN is off."** When you are out and can't reach home, the app says so instead of showing everything as down. With WireGuard, it can switch the tunnel on for you.
+
+The agent has a window of its own on Windows:
+
+![The agent's window: all is well, with two machines and their processor and memory over the day](docs/pictures/overview.png)
 
 <p>
-  <img src="docs/pictures/services.png" width="49%" alt="Services with their last 24 hours">
+  <img src="docs/pictures/rewind.png" width="49%" alt="A look back at a moment when two services were down">
+  <img src="docs/pictures/checks.png" width="49%" alt="Checks: addresses behind a login, and backups with the time until the next one is due">
+</p>
+<p>
   <img src="docs/pictures/machines.png" width="49%" alt="One machine: disks, drive health and containers">
+  <img src="docs/pictures/services.png" width="49%" alt="Services with their last 24 hours">
 </p>
 
 ## Download
@@ -48,6 +62,8 @@ Both can update themselves from their settings.
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
+To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
+
 Everything else about the agent is in [docs/agent.md](docs/agent.md).
 
 ## Works with
@@ -58,7 +74,10 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 
 - **Rearrange:** hold a card and move it. Hold it and let go to edit it.
 - **Addresses:** a host can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
-- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background.
+- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Where the agent may start things again, the alert has a button for it.
+- **Feathers:** touch one to see what it is and how it is doing. Drag the waveform below them to look back, or press play.
+- **WireGuard:** the button asks once for your tunnel's name, and needs **Allow remote control apps** switched on in WireGuard's settings. With any other VPN app it opens Android's VPN settings.
+- **AdGuard Home:** its card can switch protection off, or pause it for 10 minutes.
 - **Terminals:** log in with a password or a key file. Argus remembers each server's host key and refuses a changed one.
 
 ## Your data
@@ -66,6 +85,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 - There is no account and no tracking. The app talks to your own servers, and to GitHub when you check for updates.
 - Keys and passwords are stored encrypted on the phone. Backups are encrypted with a password you choose.
 - The agent shares API and SSH keys with your phone only if you switch that on. They travel encrypted.
+- The agent starts nothing by itself, and ends no program. Only phones that scanned its code can ask it to, and only once you allowed that on its own computer.
 - The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional.
 
 ## Building

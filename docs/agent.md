@@ -41,7 +41,7 @@ sudo sh install-linux.sh --listen 192.168.1.10:7780 --docker
 .\install-windows.ps1 -Listen 192.168.1.20:7780
 ```
 
-On Linux the agent has its own user, and sudo lets it run only the `smartctl` command above. On Windows it runs as SYSTEM. `--remove` and `-Remove` uninstall it.
+On Linux the agent has its own user, and sudo lets it run only the [`smartctl` command](#drive-health-smart) and the restarts you [allow](#starting-things-again). On Windows it runs as SYSTEM. `--remove` and `-Remove` uninstall it.
 
 Listen on home network and VPN addresses only. The agent is not meant to be reachable from the internet.
 
@@ -52,8 +52,8 @@ For each host:
 - **Host**: hostname, OS and version, kernel, uptime, load average (Linux)
 - **CPU**: overall and per-core usage over a 0.5 s sample
 - **Memory**: total, used, available (used = total − available on every OS, so both routes agree), swap
-- **Disks**: every local filesystem with size, used and free. Mapped network drives are left out, since the host that owns them reports them.
-- **Drive health** (SMART, every 30 minutes): the drive's own verdict, temperature, hours, wear, and replaced, unreadable or uncorrectable sectors. Sleeping drives are not woken.
+- **Disks**: every local filesystem with size, used and free. Mapped network drives are left out, since the host that owns them reports them. Once an hour the agent notes how full each one is. After four days it can tell where that leads, and warns when a disk will be full within a week. One that has grown for hours and will be full within a day is reported sooner.
+- **Drive health** (SMART, every 30 minutes): the drive's own verdict, temperature, hours, wear, and replaced, unreadable or uncorrectable sectors. A drive that lost more sectors within a month is a warning. Sleeping drives are not woken.
 - **Containers and services** (every minute): Docker containers (where switched on), failed systemd units, and the services you name in `watch`.
 
 If a collection fails, the last good data is kept and marked: `ok: false`, the `error`, and `lastOkAt` saying how old it is.
@@ -63,13 +63,16 @@ If a collection fails, the last good data is kept and marked: `ok: false`, the `
 | Endpoint | Auth | Purpose |
 |---|---|---|
 | `GET /v1/ping` | none | online check, returns the version |
-| `GET /v1/status` | `Authorization: Bearer <token>` | latest snapshot of every host, and a list of problems |
+| `GET /v1/status` | `Authorization: Bearer <token>` | latest snapshot of every host, everything that is watched, and a list of problems |
+| `GET /v1/history?hours=24` | `Authorization: Bearer <token>` | CPU, memory and disks of every host during that time |
+| `GET /v1/rewind?hours=24` | `Authorization: Bearer <token>` | how everything was during that time, at most 744 hours |
 | `GET /v1/reliability` | `Authorization: Bearer <token>` | how often each route broke, over 24 h, 7 days and 30 days |
 | `GET /v1/services` | `Authorization: Bearer <token>` | your services with state and uptime, and the user, address and port of each SSH host. No API keys, SSH keys or passwords. |
 | `GET /v1/keys` | `Authorization: Bearer <token>` | shared API keys and SSH keys, encrypted; 403 while sharing is off |
+| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again; 403 while that is off |
 | `GET /` | the page asks for the token | the page |
 
-Changing services, fetching keys and pairing only work from the agent's own computer; the routes are listed in [manage.go](../agent/internal/api/manage.go).
+Changing services and checks, switching fixes on, fetching keys and pairing only work from the agent's own computer; the routes are listed in [manage.go](../agent/internal/api/manage.go), [checks.go](../agent/internal/api/checks.go) and [fixes.go](../agent/internal/api/fixes.go).
 
 Hosts are polled in the background on a fixed interval, so a request never waits on a slow host.
 
@@ -82,13 +85,19 @@ Hosts are polled in the background on a fixed interval, so a request never waits
       "cpu": { "cores": 4, "percent": 10.1, "perCore": [23.9, 3.9, 6, 5.9] },
       "memory": { "total": 12427821056, "used": 3418226688, "usedPercent": 27.5 },
       "disks": [ { "mount": "/", "fs": "ext4", "usedPercent": 21.2 } ] }
+  ],
+  "eyes": [
+    { "key": "service:blog", "kind": "service", "name": "Blog", "host": "server", "level": "crit", "note": "down: connection refused" }
+  ],
+  "problems": [
+    { "key": "service:blog", "host": "server", "level": "crit", "text": "Blog is down: connection refused", "fix": "start" }
   ]
 }
 ```
 
 ## The page
 
-Open `http://<listen address>/` in a browser. The page asks for the token once, keeps it in that browser, and refreshes every 10 seconds: one card per host with CPU, RAM and every disk, amber from 80% and red from 90%. It loads nothing from the internet and has a strict Content-Security-Policy. Its other sections are **Services**, **Reliability** and **Settings**.
+Open `http://<listen address>/` in a browser. The page asks for the token once, keeps it in that browser, and refreshes every 10 seconds: one card per host with CPU, RAM and every disk, amber from 80% and red from 90%. It loads nothing from the internet and has a strict Content-Security-Policy. Its other sections are **Services**, **Reliability** and **Settings**. Looking back, checks and fixes are in the [Windows app](#the-windows-app), in Argus and in the [commands](#command-line).
 
 ## Services and uptime
 
@@ -98,6 +107,43 @@ The agent checks your services once a minute and keeps 30 days of history, so th
 - To fill the list: import a backup from Argus (**Settings**), let the agent find services at their usual ports, or add them by hand.
 - **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins.
 - A host can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Settings > Service hosts > Edit**, or with `argus-agent address move`.
+
+## Looking back
+
+The agent notes every change and keeps it for 90 days: what went down or came back and why, restarts of machines, services and containers, and updates, which it sees by their version. The window and Argus draw the last day, week or month as a waveform. Its colour is the worst that was wrong at that time, and its height is how busy the machines were. Drag it, play it, or use the arrow keys to step from one change to the next: feathers, machines and services then show how they were at that moment.
+
+- The first start of version 1.2 learns the last month from the logs that were there already.
+- Whatever lasted less than a minute is left out.
+- While the agent wasn't running there is nothing to show, and it says so.
+
+## Logins and backups
+
+Some trouble makes no sound. Tell the agent what to look after under **Checks** in the window, or with a command:
+
+```sh
+sudo argus-agent check login Photos https://photos.example.com
+sudo argus-agent check backup Nightly /srv/backups/nightly -host server -every day
+sudo argus-agent checks
+```
+
+- **An address that has to ask for a login** is opened every 10 minutes, the way a stranger's browser would. The agent never logs in. It is a problem when the page opens without a login, when another login than before asks for one, and when the certificate is wrong or should have been renewed by now. An address where the agent can't recognise a login is refused when you add it.
+- **A folder that has to get new files** is fine as long as the newest file in it, or in any folder below, is no older than the time between two backups and a quarter more. After that it is a warning, and it turns red when the next backup doesn't come either. Empty files don't count, since a failed backup often leaves one. The folder can be on the agent's computer or on a machine it reads over SSH. If its drive sleeps, looking wakes it about once per backup.
+
+The addresses are opened from the agent's own network. Where a login is only asked for from outside, check that from a machine outside.
+
+## Starting things again
+
+Switch on **Settings > Fixes** in the window, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
+
+- **Nothing starts by itself.** Somebody has to ask for it, and the agent never ends a program: one that still runs but doesn't answer is left alone. Containers and services are restarted.
+- **Afterwards** the agent waits up to a minute for an answer and says how it went. Both good and bad ends show up when you look back.
+- **Programs on Windows** are started in the same folder with the same options, if they ran as the agent's own user.
+- **Services on Windows** need an administrator, unless the agent runs as a service itself. The agent shows a command that allows it exactly these restarts.
+- **Containers** need [Docker switched on](#containers-and-services) for their host.
+- **Services on Linux** are restarted by root. The agent shows a command that allows it exactly the restarts it needs. Run it once on that machine; it puts the rule in `/etc/sudoers.d/argus-agent-fixes`, and deleting that file takes it back. Services of the agent's own user need no rule. A program that neither systemd nor Docker looks after can't be started again.
+- **How things run** can include passwords, since some programs take them as options. It is kept encrypted, is left out of backups, and is forgotten when you switch this off.
+
+A phone has to prove that it was paired. The agent gives it a word that is good for one minute and one use, and the phone signs it, together with what it wants started, with a key made from the pairing secret. The token alone starts nothing.
 
 ## Command line
 
@@ -123,13 +169,13 @@ Everything is in one SQLite database, `argus.db`, in the config's folder or in `
 
 **Restore** checks the whole file first, then restarts the agent with it. What was there before is kept in `before-restore`. Where the agent listens stays as it is on that computer. On Linux the agent may not change its own config, so `argus-agent restore` prints the command that puts it in place.
 
-Version 1.0 kept its data in three files. They are taken over at the first start and stay in `before-1.1`.
+Version 1.0 kept its data in three files. They are taken over at the first start and stay in `before-1.1`. Version 1.2 adds to the database of 1.1 without changing what is there, so you can go back to 1.1 by putting its program in place again.
 
 ## Pairing Argus and sharing keys
 
 **Settings > Show pairing code** shows a QR code with the agent's addresses, its token and a pairing secret. Scan it in Argus under **Settings > Scan agent code**.
 
-Argus also gets a terminal for each SSH host in `config.yaml`. Keys are not shared until you switch **Share keys** on. That covers the API keys and the SSH private keys the agent logs in with, so a paired phone can open those terminals without a password. It keeps its copy of an SSH key even after you revoke key access: to shut it out, remove that key from the host. Traffic to the agent is plain HTTP, so the keys are encrypted (AES-256-GCM, with a key derived from the pairing secret) and the secret is never sent over the network. Someone who picks up the token can read status and services, but not the keys, and cannot change anything: that only works from the agent's own computer. To manage an agent on a machine without a screen, use a tunnel: `ssh -L 7781:127.0.0.1:7780 host`, then open `http://127.0.0.1:7781`. For that the agent has to listen on `127.0.0.1` too.
+Argus also gets a terminal for each SSH host in `config.yaml`. Keys are not shared until you switch **Share keys** on. That covers the API keys and the SSH private keys the agent logs in with, so a paired phone can open those terminals without a password. It keeps its copy of an SSH key even after you revoke key access: to shut it out, remove that key from the host. Traffic to the agent is plain HTTP, so the keys are encrypted (AES-256-GCM, with a key derived from the pairing secret) and the secret is never sent over the network. Someone who picks up the token can read status and services, but not the keys, and cannot start or change anything. [Starting something again](#starting-things-again) takes the pairing secret as well, and everything else only works from the agent's own computer. To manage an agent on a machine without a screen, use a tunnel: `ssh -L 7781:127.0.0.1:7780 host`, then open `http://127.0.0.1:7781`. For that the agent has to listen on `127.0.0.1` too.
 
 ## Reliability log
 
@@ -146,7 +192,7 @@ Time when the agent was not running (or its PC was asleep) is not counted as dow
 
 `argus-agent-setup.exe` installs the agent for you alone, in `%LOCALAPPDATA%\Programs\Argus Agent`. `argus-agent-tray-windows-amd64.exe` is the same program without the installer, which the updater downloads and which can run as a service. The first start makes a config that watches this computer and answers only this computer.
 
-- **The window** shows and changes everything: machines, services, phones, backups and updates. It is a separate program that runs only while it is open; closing it leaves the agent running. Drag cards to rearrange them, or use Alt and the arrow keys. Ctrl and a number opens a page.
+- **The window** shows and changes everything: machines, services, checks, fixes, phones, backups and updates. It is a separate program that runs only while it is open; closing it leaves the agent running. Drag cards to rearrange them, or use Alt and the arrow keys. Ctrl and a number opens a page.
 - **The icon** beside the clock is green when everything is fine, amber at 80%, red at 90% or when a machine stops reporting, grey while starting. Click it to open the window.
 - **Its menu** has a line per machine, plus **Open in browser**, **Open config folder**, **Open log**, **Restart (reload config)** and **Quit**. After editing `config.yaml` by hand, choose **Restart**. A config with a mistake is not used: a message says what is wrong.
 - **Adding a machine over SSH** shows the fingerprint of its host key and asks whether it is the right one. The agent then keeps the key encrypted in its database.
