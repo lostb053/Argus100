@@ -87,6 +87,10 @@ object Eyes {
 
     fun keyOf(s: Service): String = Eye.SERVICE + ":" + s.id
 
+    /** What this phone calls something that an agent calls [key]. Only services have IDs of their own here, from [idHere]. */
+    fun keyHere(key: String, idHere: (String) -> String): String =
+        if (key.startsWith("${Eye.SERVICE}:")) "${Eye.SERVICE}:" + idHere(key.substringAfter(':')) else key
+
     /**
      * Everything the dashboard watches: its services as this phone sees them, then what the [agents] watch besides.
      * A machine that two agents watch counts once.

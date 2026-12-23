@@ -6,7 +6,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import kotlin.math.abs
 
-/** Something that happened at [at] (Unix seconds). [kind] is restart, update, worse, better, asleep or awake. */
+/** Something that happened at [at] (Unix seconds). [kind] is restart, update, worse, better, fix, unfixed, asleep or awake. */
 @Immutable
 data class Happening(val at: Long, val key: String, val kind: String, val level: Level, val title: String, private val text: String) {
     /** What it was, in words that go after the title. */
@@ -15,6 +15,10 @@ data class Happening(val at: Long, val key: String, val kind: String, val level:
     companion object {
         const val WORSE = "worse"
         const val BETTER = "better"
+
+        /** Argus started it again, or could not. */
+        const val FIXED = "fix"
+        const val UNFIXED = "unfixed"
     }
 }
 
@@ -86,7 +90,7 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
             val from = LoadHistory.seconds(o.getString("from"))
             val to = LoadHistory.seconds(o.getString("to"))
             if (to <= from) throw JSONException("the time ends before it starts")
-            fun key(k: String) = if (k.startsWith(SERVICE)) SERVICE + idOf(k.removePrefix(SERVICE)) else k
+            fun key(k: String) = Eyes.keyHere(k, idOf)
             fun title(e: JSONObject) = Eye("", "", e.optString("name"), e.optString("host"), Level.UNKNOWN, "").title
             val steps = o.getJSONArray("steps").map { s -> Step(level(s), s.optDouble("load").takeUnless { it.isNaN() }) }
             if (steps.isEmpty()) throw JSONException("the time has no steps")
@@ -118,7 +122,6 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
 
         private fun worse(a: Level, b: Level): Level = listOf(a, b).filter { it.bad }.maxOrNull() ?: if (a == Level.OK) a else b
 
-        private const val SERVICE = Eye.SERVICE + ":"
         private const val AT = "at"
 
         private fun level(o: JSONObject): Level = Level.from(o.optString("level"))

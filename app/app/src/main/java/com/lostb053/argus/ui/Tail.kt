@@ -129,9 +129,13 @@ private val Heart = Offset(54f, 56f)
  *
  * Touch or slide over it to pick one, touch it again to [onOpen] it. While [asleep] all of them are shut.
  * [past] is where a look back is, from 0 to 1 along the time below the tail: they watch it, and sway as it moves.
+ * They also watch the feather of what is [waking], because it is being started again.
  */
 @Composable
-internal fun Tail(eyes: List<Eye>, picked: String?, asleep: Boolean, onPick: (Eye?) -> Unit, onOpen: (Eye) -> Unit, modifier: Modifier = Modifier, past: () -> Float? = { null }) {
+internal fun Tail(
+    eyes: List<Eye>, picked: String?, asleep: Boolean, onPick: (Eye?) -> Unit, onOpen: (Eye) -> Unit,
+    modifier: Modifier = Modifier, waking: String? = null, past: () -> Float? = { null },
+) {
     val fan = remember(eyes) { Fan(eyes) }
     // Unfolds once, not every time it scrolls into view.
     var unfolded by rememberSaveable { mutableStateOf(false) }
@@ -140,6 +144,7 @@ internal fun Tail(eyes: List<Eye>, picked: String?, asleep: Boolean, onPick: (Ey
     LaunchedEffect(Unit) { while (true) { delay(9_000 + Random.nextLong(9_000)); tail.blink() } }
     LaunchedEffect(fan, asleep) { tail.show(fan, asleep, news = past() == null) }
     LaunchedEffect(picked, fan.keys) { tail.pick(picked) }
+    LaunchedEffect(waking, fan.keys) { tail.wake(waking) }
     LaunchedEffect(past) { snapshotFlow(past).collect(tail::lookBack) }
 
     val pick by rememberUpdatedState(onPick)
@@ -185,6 +190,10 @@ private class Feather(val place: Plumage.Place, eye: Eye) {
     var flare = -1f
         private set
 
+    /** How much it does. */
+    var much = 1f
+        private set
+
     // What was not always watched keeps its colour while it comes or goes.
     private val from: Level get() = if (before == Level.NONE) eye.level else before
     val to: Level get() = if (eye.level == Level.NONE) before else eye.level
@@ -208,7 +217,10 @@ private class Feather(val place: Plumage.Place, eye: Eye) {
         eye = now
     }
 
-    fun flare() { flare = 0f }
+    fun flare(much: Float = 1f) {
+        flare = 0f
+        this.much = much
+    }
 
     /** Returns whether there is more to move. */
     fun step(seconds: Float): Boolean {
@@ -240,6 +252,7 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
         private set
     var picked: Feather? = null
         private set
+    private var waking: Feather? = null
     private var opened = if (unfolded) FOREVER else 0f
     private var wave = FOREVER
     private var lid = FOREVER
@@ -266,7 +279,7 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
 
     /** Shows how things are now. With [news], what got worse or better draws attention. */
     fun show(now: Fan, asleep: Boolean, news: Boolean) {
-        if (now.keys != fan.keys) feathers = feathersOf(now).also { picked = null }
+        if (now.keys != fan.keys) feathers = feathersOf(now).also { picked = null; waking = null }
         else feathers.forEachIndexed { i, f -> f.show(now.eyes[i], news && !asleep && !this.asleep) }
         fan = now
         this.asleep = asleep
@@ -276,6 +289,12 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
 
     fun pick(key: String?) {
         picked = feathers.firstOrNull { it.eye.key == key }?.also { it.flare() }
+        stir()
+    }
+
+    /** All eyes look at this one until it is up, and it stirs. */
+    fun wake(key: String?) {
+        waking = feathers.firstOrNull { it.eye.key == key }
         stir()
     }
 
@@ -304,7 +323,7 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
                 val more = withFrameNanos { now ->
                     val seconds = if (still) 60f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                     last = now
-                    if (still) { lean = 0f; leaning = 0f }
+                    if (still) { lean = 0f; leaning = 0f; waking = null }
                     step(seconds).also { frame++ }
                 }
             } while (more)
@@ -319,6 +338,7 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
         lid = minOf(FOREVER, lid + seconds)
         awake = if (asleep) maxOf(0f, awake - seconds / WAKING) else minOf(1f, awake + seconds / WAKING)
         worstMix = minOf(1f, worstMix + seconds / 0.4f)
+        waking?.let { if (it.flare < 0) it.flare(STIRRING) }
         // Each of these has to happen, whatever the others say.
         val moves = swing(seconds) or gaze(seconds) or feathers.fold(false) { more, f -> f.step(seconds) or more }
         return moves || opened < OPENING + LATER * 6 + RATTLING || wave < WAVING + BLINKING || lid < BLINKING || awake != (if (asleep) 0f else 1f) || worstMix < 1f
@@ -335,7 +355,7 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
 
     /** The eyes turn to what there is to see, or straight ahead again. */
     private fun gaze(seconds: Float): Boolean {
-        val to = target ?: picked?.place?.at()
+        val to = target ?: (waking ?: picked)?.place?.at()
         if (to == null) {
             gaze -= gaze * minOf(1f, seconds * 5)
             if (gaze < 0.02f) gaze = 0f
@@ -394,6 +414,9 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
         private const val LATER = 0.07f
         private const val RATTLING = 0.6f
         private const val WAKING = 0.9f
+
+        /** How much a feather flares while it is being started. */
+        private const val STIRRING = 0.4f
         private const val WAVING = 1f
         private const val BLINKING = 0.17f
     }
@@ -440,7 +463,7 @@ private fun DrawScope.feather(f: Feather, tail: Moving, picked: Boolean) {
     val sky = f.sky * awake
     var scale = f.place.scale * if (picked) 1.55f else 1 + (f.size - 1) * awake
     if (f.flare >= 0) {
-        scale *= 1 + 1.1f * exp(-4.5f * f.flare) * sin(9 * f.flare)
+        scale *= 1 + 1.1f * f.much * exp(-4.5f * f.flare) * sin(9 * f.flare)
         val t = f.flare / Feather.FLARING
         drawCircle(color.copy(alpha = 0.7f * (1 - t)), 12 + 46 * sqrt(t), f.place.at(angle), style = Stroke(3 * (1 - t) + 0.5f))
     }

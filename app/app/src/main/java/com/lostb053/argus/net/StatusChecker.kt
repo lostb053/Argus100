@@ -73,10 +73,12 @@ object StatusChecker {
         }
     }
 
-    internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): Pair<Int, String?> {
+    /** With [patience], in seconds, it waits longer than usual for the answer. */
+    internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), patience: Long? = null): Pair<Int, String?> {
         val b = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r -> return r.code to r.body?.string() }
+        val c = if (patience == null) client else client.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
+        c.newCall(b.build()).execute().use { r -> return r.code to r.body?.string() }
     }
 
     internal fun get(url: String, headers: Map<String, String> = emptyMap()): String? {

@@ -1,5 +1,6 @@
 package com.lostb053.argus.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -144,7 +146,10 @@ internal data class Looking(val rewind: Rewind?, val days: Int, val onDays: (Int
  * With something to look [back] at, there is a wave of that time: sliding over it shows everything as it was.
  */
 @Composable
-internal fun OverviewCard(eyes: List<Eye>, headline: String, line: String, asleep: Boolean, onOpen: (Eye) -> Unit, back: Looking? = null, extra: @Composable ColumnScope.() -> Unit = {}) {
+internal fun OverviewCard(
+    eyes: List<Eye>, headline: String, line: String, asleep: Boolean, onOpen: (Eye) -> Unit,
+    back: Looking? = null, mending: Mending = Mending(), extra: @Composable ColumnScope.() -> Unit = {},
+) {
     var picked by remember { mutableStateOf<String?>(null) }
     val look = rememberLookBack()
     LaunchedEffect(back?.rewind) { look.show(back?.rewind) }
@@ -155,7 +160,8 @@ internal fun OverviewCard(eyes: List<Eye>, headline: String, line: String, aslee
     val shown = then ?: eyes
     val shut = if (then == null) asleep else look.blind
     Panel(Modifier.fillMaxWidth(), padding = 14.dp) {
-        Tail(shown, picked, shut, onPick = { picked = it?.key }, onOpen = onOpen, Modifier.widthIn(max = 520.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) { if (look.at == null) null else look.knob }
+        Tail(shown, picked, shut, onPick = { picked = it?.key }, onOpen = onOpen, Modifier.widthIn(max = 520.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
+            waking = mending.waking().takeIf { then == null }) { if (look.at == null) null else look.knob }
         Legend(shown)
         Spacer(Modifier.height(12.dp))
         val one = shown.firstOrNull { it.key == picked && it.level != Level.NONE }
@@ -172,7 +178,7 @@ internal fun OverviewCard(eyes: List<Eye>, headline: String, line: String, aslee
         }
         if (then != null) Happenings(look, then)
         else {
-            Troubles(eyes, onOpen)
+            Troubles(eyes, mending, onOpen)
             extra()
         }
     }
@@ -221,6 +227,8 @@ private const val EVENTS = 4
 
 private fun colorOf(e: Happening): Color = when (e.kind) {
     Happening.WORSE, Happening.BETTER -> colorOf(e.level)
+    Happening.FIXED -> Online
+    Happening.UNFIXED -> Offline
     "restart", "update" -> Tok.Sky
     else -> Unknown
 }
@@ -241,18 +249,23 @@ internal fun ColumnScope.VpnSwitch(step: VpnStep, onTurnOn: () -> Unit, onSetUp:
 /** What is known about something that isn't a service: its machine, if the agent says how that is. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EyeSheet(eye: Eye, host: HostHealth?, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Canvas) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).background(colorOf(eye.level), CircleShape))
-                Spacer(Modifier.width(10.dp))
-                Text(eye.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            }
-            Text(noted(eye.note), style = MaterialTheme.typography.bodyMedium, color = if (eye.level.bad) colorOf(eye.level) else Tok.InkSubtle,
-                modifier = Modifier.padding(start = 22.dp, top = 2.dp, bottom = 14.dp))
-            if (host != null) HostHealthCard(host)
+internal fun EyeSheet(eye: Eye, host: HostHealth?, mending: Mending, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Canvas) { EyePage(eye, host, mending) }
+}
+
+@Composable
+internal fun EyePage(eye: Eye, host: HostHealth?, mending: Mending) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).background(colorOf(eye.level), CircleShape))
+            Spacer(Modifier.width(10.dp))
+            Text(eye.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
+        Text(noted(eye.note), style = MaterialTheme.typography.bodyMedium, color = if (eye.level.bad) colorOf(eye.level) else Tok.InkSubtle,
+            modifier = Modifier.padding(start = 22.dp, top = 2.dp))
+        Mend(eye, mending, Modifier.padding(start = 17.dp, top = 6.dp))
+        Spacer(Modifier.height(14.dp))
+        if (host != null) HostHealthCard(host)
     }
 }
 
@@ -294,25 +307,33 @@ private fun Legend(eyes: List<Eye>) {
 }
 
 @Composable
-private fun Troubles(eyes: List<Eye>, onOpen: (Eye) -> Unit) {
-    // What is only worth a look is listed when there is nothing worse.
-    val bad = eyes.filter { it.level.bad }.let { all -> all.filter { it.trouble }.ifEmpty { all } }.sortedByDescending { it.level }
-    if (bad.isEmpty()) return
-    Spacer(Modifier.height(10.dp))
+private fun Troubles(eyes: List<Eye>, mending: Mending, onOpen: (Eye) -> Unit) {
+    val bad = mending.troubles(eyes)
     // One line more than the most is shown instead of "and 1 more".
     val shown = if (bad.size > MOST_LINES + 1) bad.take(MOST_LINES) else bad
-    shown.forEach { e ->
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpen(e) }.padding(vertical = 5.dp)) {
-            Box(Modifier.padding(top = 6.dp).size(6.dp).background(colorOf(e.level), CircleShape))
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        if (bad.isNotEmpty()) Spacer(Modifier.height(10.dp))
+        shown.forEach { e -> key(e.key) { Trouble(e, mending, onOpen) } }
+        if (shown.size < bad.size) Text("and ${bad.size - shown.size} more", style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary, modifier = Modifier.padding(start = 15.dp, top = 2.dp))
+    }
+}
+
+/** Something in trouble, and what can be done about it. Once it was started from here, how that went. */
+@Composable
+private fun Trouble(e: Eye, mending: Mending, onOpen: (Eye) -> Unit) {
+    val back = mending.efforts[e.key]?.outcome?.takeIf { it.well }
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpen(e) }.padding(vertical = 5.dp)) {
+        Row {
+            Box(Modifier.padding(top = 6.dp).size(6.dp).background(if (back != null) Online else colorOf(e.level), CircleShape))
             Spacer(Modifier.width(9.dp))
             Text(
                 buildAnnotatedString {
-                    append(e.title)
-                    withStyle(SpanStyle(color = colorOf(e.level))) { append("  ${e.note}") }
+                    append(back?.text ?: e.title)
+                    if (back == null) withStyle(SpanStyle(color = colorOf(e.level))) { append("  ${e.note}") }
                 },
                 style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
+        Mend(e, mending, Modifier.padding(start = 10.dp))
     }
-    if (shown.size < bad.size) Text("and ${bad.size - shown.size} more", style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary, modifier = Modifier.padding(start = 15.dp, top = 2.dp))
 }

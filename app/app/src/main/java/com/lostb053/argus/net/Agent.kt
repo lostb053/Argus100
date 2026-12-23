@@ -70,9 +70,9 @@ data class UnitHealth(
     val origin: String = "",
 )
 
-/** What one agent reports: its machines, an eye for each thing it watches, and more about the checks among those. */
+/** What one agent reports: its machines, an eye for each thing it watches, more about the checks among those, and what is wrong. */
 @androidx.compose.runtime.Immutable
-data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList())
+data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList(), val problems: List<Problem> = emptyList())
 
 /** Talks to argus-agent (https://github.com/lostb053/Argus100). */
 object Agent {
@@ -96,7 +96,8 @@ object Agent {
         if (token.isBlank()) return null
         val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
         return try {
-            Report(parse(body), Eyes.parse(body), Check.parse(body))
+            val hosts = parse(body)
+            Report(hosts, Eyes.parse(body), Check.parse(body), reported(body) ?: problems(hosts).map { Problem(it.key, it.value) })
         } catch (e: org.json.JSONException) {
             android.util.Log.w("Argus", "argus-agent at $base sent an unreadable status", e)
             null
@@ -134,14 +135,8 @@ object Agent {
         }.groupBy({ it.first }, { it.second })
 
     /** The agent's own list of problems in the body of GET /v1/status, or null from an agent too old to send one. */
-    fun reported(body: String): Map<String, String>? =
-        JSONObject(body).optJSONArray("problems")?.objects()?.associate { it.optString("key") to it.optString("text") }
-
-    /** Everything wrong according to the agent at [base], or null when it can't be read. */
-    fun fetchProblems(base: String, token: String): Map<String, String>? {
-        val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
-        return reported(body) ?: problems(parse(body))
-    }
+    fun reported(body: String): List<Problem>? =
+        JSONObject(body).optJSONArray("problems")?.objects()?.map { Problem(it.optString("key"), it.optString("text"), Way.from(it.optString("fix"))) }
 
     private fun drive(d: JSONObject) = DriveHealth(
         name = d.optString("model").ifBlank { d.optString("device") },
@@ -203,7 +198,7 @@ object Agent {
                 drives = h.optJSONArray("drives").objects().map(::drive),
                 units = h.optJSONArray("units").objects().map(::unit),
             ).let { parsed ->
-                parsed.copy(issues = (reported?.filterKeys { it.startsWith("${parsed.name}:") } ?: problems(listOf(parsed))).values.toList())
+                parsed.copy(issues = reported?.filter { it.key.startsWith("${parsed.name}:") }?.map { it.text } ?: problems(listOf(parsed)).values.toList())
             }
         }
     }

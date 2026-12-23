@@ -3,6 +3,7 @@ package com.lostb053.argus.ui
 import androidx.compose.material.icons.filled.Menu
 import android.content.Intent
 import android.net.Uri
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -108,6 +110,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val uptime by vm.uptime.collectAsState()
     val reports by vm.reports.collectAsState()
     val away by vm.away.collectAsState()
+    val mending = rememberMending(vm)
     val ctx = LocalContext.current
     var askPassword by remember { mutableStateOf<SshTarget?>(null) }
     var sheetFor by remember { mutableStateOf<Service?>(null) }
@@ -140,7 +143,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 modifier = Modifier.fillMaxSize().then(arrange.watchFinger()),
             ) {
                 if (eyes.isNotEmpty()) wide("overview") {
-                    Overview(eyes, away, vm) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                    Overview(eyes, away, mending, vm) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
                 }
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                 healthSection(hosts) { title, count -> SectionTitle(title, count) }
@@ -166,7 +169,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     sheetFor?.let { s ->
-        ServiceSheet(s, status[s.id], uptime[s.id], onDismiss = { sheetFor = null },
+        ServiceSheet(s, status[s.id], uptime[s.id], mend = { MendService(s, eyes, mending) }, onDismiss = { sheetFor = null },
             onOpen = { url -> sheetFor = null; onOpenInTab(url) },
             onOpenExternal = ::openOutside,
             onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } })
@@ -174,7 +177,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     eyeFor?.let { e ->
         val check = remember(e, checks) { checks.firstOrNull { it.key == e.key } }
-        AboutEye(e, check, hosts, onDismiss = { eyeFor = null }, onOpen = { url -> eyeFor = null; onOpenInTab(url) }, onOpenExternal = ::openOutside)
+        AboutEye(asItIs(e, eyes), check, hosts, mending, onDismiss = { eyeFor = null }, onOpen = { url -> eyeFor = null; onOpenInTab(url) }, onOpenExternal = ::openOutside)
     }
 
     askPassword?.let { t ->
@@ -187,9 +190,29 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
 /** What is known about something that isn't a service. */
 @Composable
-private fun AboutEye(e: Eye, check: Check?, hosts: List<Pair<String, HostHealth>>, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit) {
+private fun AboutEye(e: Eye, check: Check?, hosts: List<Pair<String, HostHealth>>, mending: Mending, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit) {
     if (check != null) CheckSheet(check, onDismiss, onOpen, onOpenExternal)
-    else EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second, onDismiss)
+    else EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second, mending, onDismiss)
+}
+
+/** The latest about [e], which was picked a while ago. */
+private fun asItIs(e: Eye, eyes: List<Eye>): Eye = eyes.firstOrNull { it.key == e.key } ?: e
+
+@Composable
+private fun MendService(s: Service, eyes: List<Eye>, mending: Mending) {
+    val eye = eyes.firstOrNull { it.key == Eyes.keyOf(s) } ?: return
+    Mend(eye, mending, Modifier.padding(top = 8.dp))
+}
+
+/** What can be started again, and how that goes. The phone says in the hand whether it worked. */
+@Composable
+private fun rememberMending(vm: MainViewModel): Mending {
+    val fixes by vm.fixes.collectAsState()
+    val efforts by vm.efforts.collectAsState()
+    val view = LocalView.current
+    return remember(fixes, efforts) {
+        Mending(fixes, efforts) { e -> vm.fix(e) { well -> view.performHapticFeedback(if (well) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT) } }
+    }
 }
 
 @Composable
@@ -482,7 +505,10 @@ private fun ActionsPart(s: Service, online: Boolean, onAction: (QuickAction) -> 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit, onAction: (QuickAction) -> Unit) {
+private fun ServiceSheet(
+    s: Service, st: ServiceStatus?, up: History.Summary?, mend: @Composable () -> Unit,
+    onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit, onAction: (QuickAction) -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Surface1) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -492,6 +518,7 @@ private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, o
             }
             Text(aboutOf(s, st), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             st?.url?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline) }
+            mend()
             if (up != null && (up.day != null || up.week != null)) UptimePart(up)
             Spacer(Modifier.height(12.dp))
             st?.details?.forEach { (k, v) ->

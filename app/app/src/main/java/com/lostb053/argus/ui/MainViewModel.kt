@@ -13,13 +13,17 @@ import com.lostb053.argus.net.AgentCatalog
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.Merged
 import com.lostb053.argus.net.Away
+import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Eyes
+import com.lostb053.argus.net.Fix
+import com.lostb053.argus.net.Fixes
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.PairingCode
 import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.KeyFetcher
 import com.lostb053.argus.net.LoadHistory
 import com.lostb053.argus.net.NowData
+import com.lostb053.argus.net.Outcome
 import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
@@ -45,6 +49,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import com.lostb053.argus.data.orderAfterMove
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -91,6 +96,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Why nothing can be seen from here, or null when the results say how things are. */
     private val _away = MutableStateFlow<Away?>(null)
     val away: StateFlow<Away?> = _away
+
+    /** What the agents can start again of what is in trouble, by the key of its feather. */
+    private val _fixes = MutableStateFlow<Map<String, Fix>>(emptyMap())
+    val fixes: StateFlow<Map<String, Fix>> = _fixes
+
+    /** What was asked for here, and how it goes. */
+    private val _efforts = MutableStateFlow<Map<String, Effort>>(emptyMap())
+    val efforts: StateFlow<Map<String, Effort>> = _efforts
 
     private val _vpnStep = MutableStateFlow(VpnStep.IDLE)
     internal val vpnStep: StateFlow<VpnStep> = _vpnStep
@@ -160,6 +173,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshJob?.join()
             }
             _vpnStep.value = if (on) VpnStep.IDLE else VpnStep.FAILED
+        }
+    }
+
+    /** Has an agent start [eye] again, and tells [onDone] whether that worked. What came of it is listed for a moment. */
+    fun fix(eye: Eye, onDone: (Boolean) -> Unit) {
+        val fix = _fixes.value[eye.key] ?: return
+        val agent = _config.value.services.firstOrNull { it.id == fix.agent } ?: return
+        if (_efforts.value[eye.key]?.let { it.outcome == null } == true) return
+        viewModelScope.launch {
+            fun put(outcome: Outcome?) = _efforts.update { it + (eye.key to Effort(eye.level, outcome)) }
+            put(null)
+            val base = _status.value[agent.id]?.url
+            val outcome = if (base == null) Outcome(false, "The agent can't be reached right now.") else withContext(Dispatchers.IO) { Fixes.ask(base, agent, fix.key) }
+            put(outcome)
+            onDone(outcome.well)
+            refreshJob?.join() // it may have looked before
+            refresh()
+            refreshJob?.join()
+            if (outcome.well) {
+                delay(SAID_MILLIS)
+                _efforts.update { it - eye.key }
+            }
         }
     }
 
@@ -326,6 +361,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.toMap()
         fun keys(reports: Map<String, Report>) = reports.mapValues { (_, r) -> r.eyes.map { it.key } }
         if (keys(now) != keys(before)) store.eyesCache = Eyes.toCache(now)
+        val fixes = Fixes.all(_config.value, catalogs, now)
+        _fixes.value = fixes
+        // Why something could not be started is of interest for as long as it is down.
+        _efforts.update { all -> all.filter { (key, e) -> e.outcome?.well != false || key in fixes } }
         _rewind.value = Rewind.merge(agents.mapNotNull { pasts[it.id]?.second })
         now
     }
@@ -349,8 +388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val old = pasts[agent.id]
         if (old != null && !again && now - old.first < LOAD_MILLIS) return old.second
         val days = _days.value
-        val mine = catalogs[agent.id]?.let { AgentServices.twins(_config.value, it) }.orEmpty().entries.associate { (mine, theirs) -> theirs to mine }
-        val read = Rewind.fetch(base, agent.apiKey, days * 24) { mine[it] ?: "${agent.id}:$it" } ?: old?.second
+        val read = Rewind.fetch(base, agent.apiKey, days * 24, AgentServices.idHere(_config.value, agent.id, catalogs[agent.id])) ?: old?.second
         if (days == _days.value) pasts[agent.id] = now to read
         return read
     }
@@ -484,5 +522,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** A network that has just come up doesn't carry anything at once. */
         const val SETTLE_MILLIS = 800L
         const val VPN_MILLIS = 8_000L
+
+        /** For how long it is said that something was started again. */
+        const val SAID_MILLIS = 4_500L
     }
 }
