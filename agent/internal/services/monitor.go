@@ -173,6 +173,23 @@ func (m *Monitor) check(ctx context.Context, s Service, h *Host) (Status, string
 	return st, ""
 }
 
+// Check checks one service now, out of its turn. That it is online counts at
+// once; the rest is up to the next round. It is not part of the history.
+func (m *Monitor) Check(ctx context.Context, id string) (online bool) {
+	d := m.store.snapshot()
+	i := slices.IndexFunc(d.Services, func(s Service) bool { return s.ID == id })
+	if i < 0 {
+		return false
+	}
+	st, _ := m.check(ctx, d.Services[i], d.host(d.Services[i].Host))
+	if st.Online {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.status[id] = st
+	}
+	return st.Online
+}
+
 func (m *Monitor) record(list []Service, results []Status) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

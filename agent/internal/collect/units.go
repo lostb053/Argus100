@@ -232,6 +232,20 @@ func publishedPorts(s string) []string {
 	return ports
 }
 
+// Publishes reports whether other machines reach the container at a TCP port.
+func (u Unit) Publishes(port int) bool {
+	return u.Kind == UnitDocker && slices.ContainsFunc(u.Ports, func(p string) bool {
+		outside, inside, _ := strings.Cut(p, "→")
+		from, to, several := strings.Cut(outside, "-") // such as 8000-8010
+		if !several {
+			to = from
+		}
+		a, err1 := strconv.Atoi(from)
+		b, err2 := strconv.Atoi(to)
+		return err1 == nil && err2 == nil && a <= port && port <= b && strings.HasSuffix(inside, "/tcp")
+	})
+}
+
 // notContainers returns the watched names no container has: those are services.
 func notContainers(watch []string, containers []Unit) []string {
 	return slices.DeleteFunc(slices.Clone(watch), func(name string) bool {

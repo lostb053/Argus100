@@ -78,6 +78,7 @@ func Write(w io.Writer, db *data.DB, dir string, config []byte, extra map[string
 	for name, v := range extra {
 		secrets[name] = v // the file is what is in use
 	}
+	delete(secrets, data.SecretWays) // on another computer, things run differently
 	plain, err := json.Marshal(private{Config: string(config), Secrets: secrets, Database: sum})
 	if err != nil {
 		return err

@@ -36,7 +36,8 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		var out bytes.Buffer
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
-			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "checks": (*cli).checks}[args[0]]
+			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "checks": (*cli).checks,
+			"fixes": (*cli).fixes, "fix": (*cli).fix}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
 	}
@@ -130,6 +131,35 @@ func TestCheckCommands(t *testing.T) {
 	}
 	if _, err := run("", "check", "login", "Other", site.URL); err == nil || !strings.Contains(err.Error(), "nobody asks for a login") {
 		t.Errorf("an open address: got %v", err)
+	}
+}
+
+func TestFixCommands(t *testing.T) {
+	run := testAgent(t)
+	for _, step := range []struct {
+		args []string
+		want string // in the output, or in the error after "!"
+	}{
+		{[]string{"fixes"}, "argus-agent fixes on"},
+		{[]string{"host", "add", "Server", "192.0.2.1"}, "Saved"},
+		{[]string{"service", "add", "Shop", "-type", "generic", "-host", "server", "-port", "81"}, "Saved"},
+		{[]string{"fixes", "maybe"}, "!on or off"},
+		{[]string{"fix", "Shop"}, "!switched off"},
+		{[]string{"fixes", "on"}, "can't run anything on this machine"},
+		{[]string{"fixes", "find"}, "HOW IT IS STARTED AGAIN"},
+		{[]string{"fix", "shop"}, "!doesn't know how"},
+		{[]string{"fix", "nobody"}, "!there is no"},
+		{[]string{"fix"}, "!argus-agent help"},
+		{[]string{"fixes", "off"}, "starts nothing again"},
+	} {
+		out, err := run("", step.args...)
+		want, fails := strings.CutPrefix(step.want, "!")
+		if fails && err != nil {
+			out = err.Error()
+		}
+		if fails != (err != nil) || !strings.Contains(out, want) {
+			t.Errorf("%q: %q, %v", step.args, out, err)
+		}
 	}
 }
 

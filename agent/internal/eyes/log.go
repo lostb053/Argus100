@@ -167,8 +167,13 @@ func (l *Log) happened(s Scene, now time.Time) ([]write, error) {
 		was, known := l.facts[t.key]
 		if known {
 			if e, ok := t.event(was, now); ok {
-				writes = append(writes, write{`INSERT INTO events (at, key, kind, name, host, text) VALUES (?, ?, ?, ?, ?, ?)`,
-					[]any{e.At, e.Key, e.Kind, e.Name, e.Host, e.Text}})
+				fixed, err := l.fixed(e)
+				if err != nil {
+					return nil, err
+				}
+				if !fixed {
+					writes = append(writes, adding(e))
+				}
 			}
 		}
 		is, news := t.after(was)
@@ -183,6 +188,26 @@ func (l *Log) happened(s Scene, now time.Time) ([]write, error) {
 		writes = append(writes, write{`INSERT OR REPLACE INTO facts (name, value) VALUES (?, ?)`, []any{t.key, string(raw)}})
 	}
 	return writes, nil
+}
+
+func adding(e Event) write {
+	return write{`INSERT INTO events (at, key, kind, name, host, text) VALUES (?, ?, ?, ?, ?, ?)`, []any{e.At, e.Key, e.Kind, e.Name, e.Host, e.Text}}
+}
+
+// Add saves an event that the agent itself is the reason for.
+func Add(q data.Queryer, e Event) error {
+	w := adding(e)
+	_, err := q.Exec(w.query, w.args...)
+	return err
+}
+
+// fixed reports whether a restart is the one of a fix, which was noted already.
+func (l *Log) fixed(e Event) (yes bool, err error) {
+	if e.Kind != EventRestart {
+		return false, nil
+	}
+	err = l.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM events WHERE key = ? AND kind = ? AND at BETWEEN ?3 - 600 AND ?3 + 600)`, e.Key, EventFix, e.At).Scan(&yes)
+	return yes, err
 }
 
 func prune(before int64) []write {

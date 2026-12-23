@@ -1,0 +1,146 @@
+package api
+
+import (
+	"context"
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/fix"
+)
+
+// registerFixes adds the route to get something going again:
+//
+//	POST /v1/fix            what, by the key of its problem; answers when it is well
+//	POST /v1/fix/challenge  what a phone has to sign for that
+//
+// and, only for requests from the agent's own computer:
+//
+//	GET  /v1/fixes          whether that is allowed, and what it would do
+//	PUT  /v1/fixes          allow it or not
+//	POST /v1/fixes/find     find out anew how everything runs
+func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
+	if s.Fixes == nil {
+		return
+	}
+	// Finding out takes a while, since other machines are asked as well.
+	list := func(w http.ResponseWriter, r *http.Request, first func(context.Context) error) {
+		slow(w)
+		ctx, cancel := context.WithTimeout(r.Context(), slowTimeout-10*time.Second)
+		defer cancel()
+		if err := first(ctx); err != nil {
+			slog.Error("fixes", "err", err)
+			fail(w, http.StatusInternalServerError, "that could not be saved; see the agent's log")
+			return
+		}
+		writeJSON(w, http.StatusOK, s.Fixes.List())
+	}
+	local("GET /v1/fixes", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.Fixes.List()) })
+	local("PUT /v1/fixes", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if readJSON(w, r, &in) {
+			list(w, r, func(ctx context.Context) error { return s.Fixes.Switch(ctx, in.On) })
+		}
+	})
+	local("POST /v1/fixes/find", func(w http.ResponseWriter, r *http.Request) {
+		list(w, r, func(ctx context.Context) error { s.Fixes.Find(ctx); return nil })
+	})
+
+	asked := &challenges{now: time.Now, open: map[string]time.Time{}}
+	handle("POST /v1/fix/challenge", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"challenge": asked.next()})
+	})
+	handle("POST /v1/fix", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Key       string
+			Challenge string
+			Proof     []byte
+		}
+		if !readJSON(w, r, &in) {
+			return
+		}
+		from := ""
+		if !fromThisMachine(r) {
+			from = fix.FromPhone
+			if !asked.use(in.Challenge) || !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, in.Key) {
+				fail(w, http.StatusForbidden, "only a phone that was paired with the agent's code may do that; pair it again")
+				return
+			}
+		}
+		slow(w)
+		ctx, cancel := context.WithTimeout(r.Context(), slowTimeout-10*time.Second)
+		defer cancel()
+		text, err := s.Fixes.Fix(ctx, in.Key, from)
+		switch {
+		case errors.Is(err, fix.ErrOff):
+			fail(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, fix.ErrUnknown):
+			fail(w, http.StatusNotFound, err.Error())
+		case err != nil:
+			fail(w, http.StatusConflict, err.Error())
+		default:
+			writeJSON(w, http.StatusOK, map[string]string{"text": text})
+		}
+	})
+}
+
+// fixInfo ties the derived key to this one purpose.
+const fixInfo = "argus-agent fix v1"
+
+// fixProof shows that whoever asks to fix key has the pairing secret, which is
+// only ever in the pairing code. The connection is not encrypted, so the token
+// may have been overheard, and so may an earlier proof.
+func fixProof(secret []byte, challenge, key string) []byte {
+	k, err := hkdf.Key(sha256.New, secret, nil, fixInfo, sha256.Size)
+	if err != nil {
+		panic(err) // only for a length that is too large
+	}
+	h := hmac.New(sha256.New, k)
+	_, _ = h.Write([]byte(challenge + "\x00" + key)) // never fails
+	return h.Sum(nil)
+}
+
+func proven(proof, secret []byte, challenge, key string) bool {
+	return len(secret) > 0 && hmac.Equal(proof, fixProof(secret, challenge, key))
+}
+
+const (
+	challengeFor  = time.Minute
+	maxChallenges = 64
+)
+
+// challenges are the ones that were given out. Each can be used once.
+type challenges struct {
+	now func() time.Time
+
+	mu   sync.Mutex
+	open map[string]time.Time
+}
+
+func (c *challenges) next() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	for k, at := range c.open {
+		if now.Sub(at) > challengeFor || len(c.open) >= maxChallenges {
+			delete(c.open, k)
+		}
+	}
+	k := rand.Text()
+	c.open[k] = now
+	return k
+}
+
+func (c *challenges) use(k string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	at, ok := c.open[k]
+	delete(c.open, k)
+	return ok && c.now().Sub(at) <= challengeFor
+}

@@ -65,6 +65,9 @@ func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
 	if svc.Guard != nil {
 		st.Checks = svc.Guard.List()
 	}
+	if svc.Fixes != nil {
+		svc.Fixes.Mark(st.Problems, snaps)
+	}
 	for i, s := range snaps {
 		st.Hosts[i] = Host{Snapshot: s, Level: health.HostLevel(s)}
 	}

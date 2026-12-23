@@ -53,6 +53,8 @@ type Problem struct {
 	Host  string `json:"host"`
 	Level Level  `json:"level"`
 	Text  string `json:"text"`
+	// Fix is what the agent can do about it, if anything; see package fix.
+	Fix string `json:"fix,omitempty"`
 }
 
 // Problems lists hosts that are not reporting, memory or disks at CritPercent
@@ -61,7 +63,7 @@ func Problems(snaps []collect.Snapshot) []Problem {
 	out := []Problem{}
 	for _, s := range snaps {
 		add := func(key string, l Level, format string, args ...any) {
-			out = append(out, Problem{s.Name + ":" + key, s.Name, l, s.Name + " " + fmt.Sprintf(format, args...)})
+			out = append(out, Problem{Key: s.Name + ":" + key, Host: s.Name, Level: l, Text: s.Name + " " + fmt.Sprintf(format, args...)})
 		}
 		if !s.OK {
 			add("down", Down, "not reporting")

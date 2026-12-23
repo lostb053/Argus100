@@ -54,6 +54,12 @@ Look after what goes wrong without a sound
   check now [NAME]...                 look right now
   check remove NAME
 
+Get things going again
+  fixes                               what the agent can start again, and how
+  fixes on|off                        let it, for you and for paired phones
+  fixes find                          find out again how everything runs
+  fix NAME                            start it again, now
+
 Keys and phones
   keys fetch [-user NAME] [-all]      read API keys from the services
   keys share on|off                   let paired phones read the keys
@@ -95,6 +101,7 @@ func runCommand(cfgPath string, args []string) error {
 		"status": (*cli).status, "services": (*cli).services, "hosts": (*cli).hosts, "service": (*cli).service, "host": (*cli).host,
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
 		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
+		"fixes": (*cli).fixes, "fix": (*cli).fix,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)

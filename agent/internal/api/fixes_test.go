@@ -1,0 +1,137 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/fix"
+	"github.com/lostb053/Argus100/agent/internal/services"
+)
+
+// shop is a program that can be started again.
+type shop struct {
+	t       *testing.T
+	address string
+	server  *httptest.Server
+	denied  bool
+}
+
+func (s *shop) open() {
+	s.t.Helper()
+	l, err := net.Listen("tcp", s.address)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.address = l.Addr().String()
+	s.server = httptest.NewUnstartedServer(http.NotFoundHandler())
+	_ = s.server.Listener.Close()
+	s.server.Listener = l
+	s.server.Start()
+}
+
+func (s *shop) Ways(_ context.Context, ports []collect.Served, _ []string) (map[int]collect.Way, map[string]collect.Way, error) {
+	out := map[int]collect.Way{}
+	for _, p := range ports {
+		out[p.Port] = collect.Way{Kind: collect.WayProgram, Name: "shop", Path: "/opt/shop", Line: "shop --password=1234", Denied: s.denied}
+	}
+	return out, nil, nil
+}
+func (s *shop) Start(context.Context, collect.Way) error      { s.open(); return nil }
+func (*shop) Allow(context.Context, []string) (string, error) { return "", nil }
+
+func TestFixes(t *testing.T) {
+	s := &shop{t: t, address: "127.0.0.1:0"}
+	s.open()
+	t.Cleanup(func() { s.server.Close() })
+	_, port, _ := net.SplitHostPort(s.address)
+
+	db, st := openStore(t)
+	log := slog.New(slog.DiscardHandler)
+	m := services.NewMonitor(st, db, log)
+	f, err := fix.New(db, []fix.Machine{{Name: "pc", Local: true, Starter: s, Look: func(context.Context) {}}}, m, func() []collect.Snapshot { return nil }, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Handler(staticSource{}, Logs{}, Services{Store: st, Monitor: m, Fixes: f}, token, "1", time.Unix(0, 0))
+	step := func(method, path, body, from string, want int, contains string) string {
+		t.Helper()
+		rec := call(h, method, path, body, from, token)
+		if rec.Code != want || !strings.Contains(rec.Body.String(), contains) {
+			t.Fatalf("%s %s %s = %d %s", method, path, body, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	step("PUT", "/v1/hosts/pc", `{"name":"PC","addresses":[{"address":"127.0.0.1"}]}`, here, 200, "")
+	step("PUT", "/v1/services/shop", `{"name":"Shop","type":"generic","host":"pc","port":`+port+`}`, here, 200, "")
+	m.CheckAll(t.Context())
+
+	const key = "service:shop"
+	step("GET", "/v1/fixes", "", other, 403, "own computer")
+	step("PUT", "/v1/fixes", `{"on":true}`, other, 403, "own computer")
+	step("POST", "/v1/fixes/find", "", other, 403, "own computer")
+	step("GET", "/v1/fixes", "", here, 200, `{"on":false,"fixes":[],"allow":[]}`)
+	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 403, "switched off")
+	if got := step("PUT", "/v1/fixes", `{"on":true}`, here, 200, `"does":"/opt/shop"`); strings.Contains(got, "1234") {
+		t.Errorf("the password is shown: %s", got)
+	}
+	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 200, "fine again already")
+	step("POST", "/v1/fix", `{"key":"pc:down"}`, here, 404, "doesn't know")
+
+	s.server.Close()
+	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 200, "Shop answers again after")
+
+	// A phone needs to know the pairing secret, for each time anew.
+	s.server.Close()
+	ask := func(secret []byte, signed, wanted string) string {
+		var in struct{ Challenge string }
+		if err := json.Unmarshal([]byte(step("POST", "/v1/fix/challenge", "", other, 200, "")), &in); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf(`{"key":%q,"challenge":%q,"proof":%q}`, wanted, in.Challenge, base64.StdEncoding.EncodeToString(fixProof(secret, in.Challenge, signed)))
+	}
+	good := ask(st.PairingSecret(), key, key)
+	for what, body := range map[string]string{
+		"only the token": `{"key":"` + key + `"}`, "another secret": ask([]byte("guess"), key, key), "signed for something else": ask(st.PairingSecret(), "service:other", key),
+		"no secret": ask(nil, key, key), "an invented challenge": strings.Replace(good, `"challenge":"`, `"challenge":"X`, 1),
+	} {
+		if rec := call(h, "POST", "/v1/fix", body, other, token); rec.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", what, rec.Code, rec.Body)
+		}
+	}
+	step("POST", "/v1/fix", good, other, 200, "Shop answers again after")
+	step("POST", "/v1/fix", good, other, 403, "pair")
+
+	s.denied = true
+	step("POST", "/v1/fixes/find", "", here, 200, `"denied":true`)
+	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 409, "may not start")
+	step("PUT", "/v1/fixes", `{"on":false}`, here, 200, `{"on":false,"fixes":[],"allow":[]}`)
+}
+
+func TestChallenges(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := &challenges{now: func() time.Time { return now }, open: map[string]time.Time{}}
+	old := c.next()
+	now = now.Add(2 * time.Minute)
+	if c.use(old) || c.use("") {
+		t.Error("an old one, or none, was accepted")
+	}
+	for range 1000 {
+		c.next()
+	}
+	if len(c.open) > maxChallenges {
+		t.Errorf("%d are open", len(c.open))
+	}
+	if last := c.next(); !c.use(last) || c.use(last) {
+		t.Error("the last one counts, once")
+	}
+}

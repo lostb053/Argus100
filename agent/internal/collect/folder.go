@@ -143,12 +143,9 @@ END { print end; print file; print why }'
 `
 }
 
-// Newest implements FolderReader. It uses a connection of its own, since a long
-// search would hold up everything else.
+// Newest implements FolderReader.
 func (s *SSH) Newest(ctx context.Context, path string, _ time.Time) (*File, error) {
-	aside := &SSH{cfg: s.cfg, clientCfg: s.clientCfg}
-	defer func() { _ = aside.Close() }()
-	out, err := aside.run(ctx, linuxNewestScript(path))
+	out, err := s.aside(ctx, linuxNewestScript(path))
 	if err != nil {
 		return nil, err
 	}

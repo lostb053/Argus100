@@ -33,6 +33,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/fix"
 	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/licences"
@@ -313,6 +314,9 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Guard != nil {
 			wg.Go(func() { svc.Guard.Run(ctx) })
 		}
+		if svc.Fixes != nil {
+			wg.Go(func() { svc.Fixes.Run(ctx) })
+		}
 		wg.Go(func() { remember(ctx) })
 		a.poller.Run(ctx)
 		wg.Wait()
@@ -420,6 +424,9 @@ func (a *agent) openServices() api.Services {
 	if svc.Guard, err = guard.New(a.db, a.folders(), a.log); err != nil {
 		a.log.Error("no checks of logins and backups", "err", err)
 	}
+	if svc.Fixes, err = fix.New(a.db, a.startable(), svc.Monitor, a.poller.Snapshots, a.log); err != nil {
+		a.log.Error("no fixes", "err", err)
+	}
 	a.services.Store(&svc)
 	return svc
 }
@@ -431,6 +438,25 @@ func (a *agent) folders() []guard.Machine {
 		if f := t.Folders(); f != nil {
 			out = append(out, guard.Machine{Name: t.Name, Local: t.Local(), Folders: f})
 		}
+	}
+	return out
+}
+
+// startable returns the machines where things can be started again.
+func (a *agent) startable() []fix.Machine {
+	var out []fix.Machine
+	for _, t := range a.targets {
+		s := t.Starter()
+		if s == nil {
+			continue
+		}
+		m := fix.Machine{Name: t.Name, Local: t.Local(), Starter: s, Look: func(ctx context.Context) { a.poller.PollUnits(ctx, t) }}
+		for _, h := range a.cfg.Hosts {
+			if h.Name == t.Name && h.SSH != nil {
+				m.Address, _, _ = net.SplitHostPort(h.SSH.Address)
+			}
+		}
+		out = append(out, m)
 	}
 	return out
 }

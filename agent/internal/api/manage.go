@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/fix"
 	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/pairing"
@@ -26,6 +27,8 @@ type Services struct {
 	Monitor *services.Monitor
 	// Guard may be nil, for no checks of logins and backups.
 	Guard *guard.Watch
+	// Fixes may be nil, for none.
+	Fixes *fix.Fixer
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -118,6 +121,7 @@ func (s Services) register(mux *http.ServeMux, token string) {
 	s.Drives.register(mux, token)
 	s.Docker.register(local)
 	s.registerChecks(local)
+	s.registerFixes(handle, local)
 	s.Updates.register(mux, token)
 	s.Backups.register(local)
 	s.Setup.register(mux, token)

@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS events (
 	id   INTEGER PRIMARY KEY,
 	at   INTEGER NOT NULL, -- Unix seconds
 	key  TEXT    NOT NULL, -- of the eye it happened to
-	kind TEXT    NOT NULL, -- "restart" or "update"
+	kind TEXT    NOT NULL, -- such as "restart"; see package eyes
 	name TEXT    NOT NULL,
 	host TEXT    NOT NULL,
 	text TEXT    NOT NULL

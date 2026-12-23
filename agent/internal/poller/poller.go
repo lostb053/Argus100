@@ -41,6 +41,16 @@ func (t Target) Folders() collect.FolderReader {
 	return nil
 }
 
+// Starter returns a way to start things there, or nil.
+func (t Target) Starter() collect.Starter {
+	for _, c := range t.collectors() {
+		if s, ok := c.(collect.Starter); ok {
+			return s
+		}
+	}
+	return nil
+}
+
 // Close closes every route.
 func (t Target) Close() {
 	for _, c := range t.collectors() {
