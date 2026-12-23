@@ -36,20 +36,7 @@ data class HostHealth(
 }
 
 @androidx.compose.runtime.Immutable
-data class DiskHealth(
-    val mount: String,
-    val used: Long,
-    val total: Long,
-    val percent: Double,
-    /** At the rate it has been filling up. Null when it isn't, or nobody can say yet. */
-    val fullInDays: Double? = null,
-) {
-    /** When it will be full, such as "full in about 5 days", unless that is more than a month away. */
-    val soon: String? get() = fullInDays?.takeIf { it <= 30 }?.let { days ->
-        val (n, unit) = if (days < 1.5) Math.round(days * 24) to "hour" else Math.round(days) to "day"
-        if (n < 1) "full within the hour" else "full in about $n $unit${if (n == 1L) "" else "s"}"
-    }
-}
+data class DiskHealth(val mount: String, val used: Long, val total: Long, val percent: Double)
 
 /** A physical drive's SMART verdict. [ok] is null when it can't be read; [facts] then says why. */
 @androidx.compose.runtime.Immutable
@@ -70,10 +57,6 @@ data class UnitHealth(
     val origin: String = "",
 )
 
-/** What one agent reports: its machines, an eye for each thing it watches, and more about the checks among those. */
-@androidx.compose.runtime.Immutable
-data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList())
-
 /** Talks to argus-agent (https://github.com/lostb053/Argus100). */
 object Agent {
     private const val HOSTS = "hosts"
@@ -83,7 +66,6 @@ object Agent {
     private const val ERROR = "error"
     private const val PENDING = "pending"
     private const val UNCORRECTABLE = "uncorrectable"
-    private const val NEWLY_BAD = "newlyBad"
     private const val WEAR = "wearPercent"
 
     /** At or above this, a disk or memory bar turns amber. */
@@ -91,12 +73,12 @@ object Agent {
     /** At or above this, it turns red and (with alerts on) notifies. */
     const val CRIT_PERCENT = 90.0
 
-    /** Fetches what the agent at [base] reports, or null when it can't be read (offline, wrong token). */
-    fun fetch(base: String, token: String): Report? {
+    /** Fetches every host the agent at [base] reports, or null when it can't be read (offline, wrong token). */
+    fun fetch(base: String, token: String): List<HostHealth>? {
         if (token.isBlank()) return null
         val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
         return try {
-            Report(parse(body), Eyes.parse(body), Check.parse(body))
+            parse(body)
         } catch (e: org.json.JSONException) {
             android.util.Log.w("Argus", "argus-agent at $base sent an unreadable status", e)
             null
@@ -104,10 +86,10 @@ object Agent {
     }
 
     /** [fetch], with each route's reliability added when the agent keeps a log of it. */
-    fun fetchWithReliability(base: String, token: String): Report? {
-        val report = fetch(base, token) ?: return null
+    fun fetchWithReliability(base: String, token: String): List<HostHealth>? {
+        val hosts = fetch(base, token) ?: return null
         val routes = attempt("reliability log") { StatusChecker.get("$base/v1/reliability", auth(token))?.let(::parseReliability) }.orEmpty()
-        return report.copy(hosts = report.hosts.map { it.copy(reliability = routes[it.name].orEmpty()) })
+        return hosts.map { it.copy(reliability = routes[it.name].orEmpty()) }
     }
 
     fun auth(token: String): Map<String, String> = mapOf("Authorization" to "Bearer ${token.trim()}")
@@ -145,7 +127,7 @@ object Agent {
 
     private fun drive(d: JSONObject) = DriveHealth(
         name = d.optString("model").ifBlank { d.optString("device") },
-        ok = if (d.has(PASSED)) d.optBoolean(PASSED) && d.optInt(PENDING) == 0 && d.optInt(UNCORRECTABLE) == 0 && d.optInt(NEWLY_BAD) == 0 else null,
+        ok = if (d.has(PASSED)) d.optBoolean(PASSED) && d.optInt(PENDING) == 0 && d.optInt(UNCORRECTABLE) == 0 else null,
         facts = d.optString(ERROR).ifBlank {
             listOfNotNull(
                 if (d.has(PASSED) && !d.optBoolean(PASSED)) "FAILING" else null,
@@ -153,7 +135,6 @@ object Agent {
                 if (d.has(WEAR)) "${d.optInt(WEAR)}% worn" else null,
                 d.optInt(PENDING).takeIf { it > 0 }?.let { "$it unreadable sectors" },
                 d.optInt(UNCORRECTABLE).takeIf { it > 0 }?.let { "$it uncorrectable errors" },
-                d.optInt(NEWLY_BAD).takeIf { it > 0 }?.let { "$it newly bad sectors" },
             ).joinToString(" · ")
         },
     )
@@ -198,7 +179,7 @@ object Agent {
                 memTotal = mem?.optLong("total") ?: 0,
                 memPercent = mem?.optDouble("usedPercent")?.takeUnless { it.isNaN() },
                 disks = h.optJSONArray("disks").objects().map { d ->
-                    DiskHealth(d.optString("mount"), d.optLong("used"), d.optLong("total"), d.optDouble("usedPercent", 0.0), d.optDouble("fullInDays").takeUnless { it.isNaN() })
+                    DiskHealth(d.optString("mount"), d.optLong("used"), d.optLong("total"), d.optDouble("usedPercent", 0.0))
                 },
                 drives = h.optJSONArray("drives").objects().map(::drive),
                 units = h.optJSONArray("units").objects().map(::unit),

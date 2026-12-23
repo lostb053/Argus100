@@ -32,8 +32,9 @@ data class LoadHistory(val from: Long, val to: Long, val stepSec: Long, val poin
             }
 
         /** Parses the body of GET /v1/history. */
-        fun parse(body: String): Map<String, LoadHistory> {
-            val o = JSONObject(body)
+        fun parse(body: String): Map<String, LoadHistory> = parse(JSONObject(body))
+
+        fun parse(o: JSONObject): Map<String, LoadHistory> {
             val from = seconds(o.getString("from"))
             val to = seconds(o.getString("to"))
             if (to <= from) throw JSONException("the history ends before it starts")
@@ -47,7 +48,7 @@ data class LoadHistory(val from: Long, val to: Long, val stepSec: Long, val poin
             }
         }
 
-        private fun seconds(time: String): Long = try {
+        internal fun seconds(time: String): Long = try {
             OffsetDateTime.parse(time).toEpochSecond()
         } catch (e: DateTimeParseException) {
             throw JSONException("not a time: ${e.parsedString}")
