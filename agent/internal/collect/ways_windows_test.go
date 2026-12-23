@@ -103,6 +103,19 @@ func TestProgram(t *testing.T) {
 	}
 	end(t, pid, port)
 
+	// As in a task of the scheduler, which has lower priorities.
+	own := windows.CurrentProcess()
+	lower := map[int32]uint32{windows.ProcessIoPriority: ioNormal - 1, windows.ProcessPagePriority: pageNormal - 1}
+	for kind, v := range lower {
+		before, err := priority(own, kind)
+		if err == nil {
+			err = setPriority(own, kind, v)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = setPriority(own, kind, before) }()
+	}
 	if err := l.Start(t.Context(), w); err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +130,14 @@ func TestProgram(t *testing.T) {
 	}
 	if class, err := windows.GetPriorityClass(h); err != nil || class != windows.NORMAL_PRIORITY_CLASS {
 		t.Errorf("got priority %x, %v", class, err)
+	}
+	for kind, v := range lower {
+		if its, err := priority(h, kind); err != nil || its != v+1 {
+			t.Errorf("the program has %d for kind %d, %v", its, kind, err)
+		}
+		if mine, err := priority(own, kind); err != nil || mine != v {
+			t.Errorf("the agent has %d for kind %d afterwards, %v", mine, kind, err)
+		}
 	}
 	_ = windows.CloseHandle(h)
 	end(t, pid, port)

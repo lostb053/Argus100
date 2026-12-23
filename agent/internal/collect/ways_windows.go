@@ -269,8 +269,15 @@ func startProgram(ctx context.Context, w Way) error {
 			return ErrRuns
 		}
 	}
-	// Outside of the job the agent may be in, so that ending the agent's task
-	// doesn't end this too, unless Windows insists.
+	return withPriority(windows.ProcessIoPriority, ioNormal, func() error {
+		return withPriority(windows.ProcessPagePriority, pageNormal, func() error { return launch(w) })
+	})
+}
+
+// launch starts a program outside of the job the agent may be in, so that ending
+// the agent's task doesn't end the program too, unless Windows insists.
+func launch(w Way) error {
+	var err error
 	for _, breakAway := range []uint32{windows.CREATE_BREAKAWAY_FROM_JOB, 0} {
 		cmd := exec.Command(w.Path) //nolint:gosec // a program that this user ran before
 		cmd.Dir = w.Dir
@@ -284,6 +291,33 @@ func startProgram(ctx context.Context, w Way) error {
 		}
 	}
 	return err
+}
+
+// The usual priorities of a process for its drives and its memory.
+const (
+	ioNormal   = 2
+	pageNormal = 5
+)
+
+// withPriority runs do while the agent has at least the normal priority of one
+// kind. Windows gives the programs of the task scheduler lower ones, and they
+// hand them on to whatever they start.
+func withPriority(kind int32, normal uint32, do func() error) error {
+	own := windows.CurrentProcess()
+	if before, err := priority(own, kind); err == nil && before < normal && setPriority(own, kind, normal) == nil {
+		defer func() { _ = setPriority(own, kind, before) }()
+	}
+	return do()
+}
+
+func priority(process windows.Handle, kind int32) (uint32, error) {
+	var v uint32
+	err := windows.NtQueryInformationProcess(process, kind, unsafe.Pointer(&v), uint32(unsafe.Sizeof(v)), nil) //nolint:gosec // how this call wants it
+	return v, err
+}
+
+func setPriority(process windows.Handle, kind int32, v uint32) error {
+	return windows.NtSetInformationProcess(process, kind, unsafe.Pointer(&v), uint32(unsafe.Sizeof(v))) //nolint:gosec // how this call wants it
 }
 
 // Allow implements Starter.
