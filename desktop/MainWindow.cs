@@ -58,8 +58,8 @@ public sealed class MainWindow : Avalonia.Controls.Window
         places =
         [
             ("Overview", Icons.Overview, () => new Overview(session, this)), ("Machines", Icons.Machines, () => new Machines(session)),
-            ("Services", Icons.Services, () => new Services(session)), ("Reliability", Icons.Reliability, () => new Pages.Reliability(session)),
-            ("Phone", Icons.Phone, () => new Phone(session)), ("Settings", Icons.Settings, () => new Pages.Settings(session)),
+            ("Services", Icons.Services, () => new Services(session)), ("Checks", Icons.Checks, () => new Checks(session)),
+            ("Reliability", Icons.Reliability, () => new Pages.Reliability(session)), ("Phone", Icons.Phone, () => new Phone(session)), ("Settings", Icons.Settings, () => new Pages.Settings(session)),
         ];
         rail = new ListBox { ItemsSource = places.Select(p => new ListBoxItem { Content = Ui.Row(12, Ui.Icon(p.Icon, 18), new TextBlock { Text = p.Name }) }).ToList(), Margin = new Thickness(10, 14) };
         rail.Classes.Add("rail");

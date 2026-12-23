@@ -96,6 +96,15 @@ func typeByID(id string) (Type, bool) {
 	return Types[i], true
 }
 
+// TypeNames returns what software of this type is called.
+func TypeNames(id string) []string {
+	t, ok := typeByID(id)
+	if !ok || t.ID == Types[0].ID { // the generic one
+		return nil
+	}
+	return []string{t.ID, t.Label}
+}
+
 // UsableKey reports whether k is a real key, not blank or a masked "********".
 func UsableKey(k string) bool { return strings.Trim(k, "* ") != "" }
 

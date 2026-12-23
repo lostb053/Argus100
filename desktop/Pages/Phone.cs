@@ -35,7 +35,7 @@ public sealed class Phone : Page
 
         var steps = Ui.Column(14,
             Step("1", "Open Argus on your phone"), Step("2", "Settings, then Scan agent code"), Step("3", "Point it at this code"),
-            Ui.Label("Anyone who scans the code can read the agent, so show it only to your own phone.", "muted small", wrap: true));
+            Ui.Label("Anyone who scans the code can read the agent, and start things again where you allow that. Show it only to your own phone.", "muted small", wrap: true));
         var side = Ui.Column(20, steps,
             Ui.Column(8, Ui.Label("Addresses your phone will try", "section"), addresses),
             Ui.Setting("Share API and SSH keys", "Encrypted, and only to phones you paired.", keys),
@@ -109,7 +109,7 @@ public sealed class Phone : Page
     }
 
     void Revoke() => Sheet.Ask(this, "Revoke key access?",
-        "Phones paired before can no longer read the keys until they scan a new code. An SSH key they already have keeps working until you remove it from the machine. They still see the status: to end that too, change the token in the config.",
+        "Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the machine. They still see the status: to end that too, change the token in the config.",
         "Revoke", () => Session.Client.Do(HttpMethod.Delete, "/v1/pairing"));
 
     public override void Refresh()

@@ -22,7 +22,16 @@ public sealed class FakeAgent : IDisposable
     /// <summary>A disk is above 80%, which is no problem yet.</summary>
     public bool Filling { get; init; }
     public bool Empty { get; init; }
+    /// <summary>An address stopped asking for a login, and a backup is late.</summary>
+    public bool Ajar { get; init; }
+    /// <summary>Nothing was set up to be checked yet.</summary>
+    public bool Unchecked { get; init; }
     public bool Network { get; set; } = true;
+    /// <summary>The agent may start again what stopped.</summary>
+    public bool Mends { get; set; }
+    /// <summary>What a fix waits for.</summary>
+    public Task Mending { get; set; } = Task.CompletedTask;
+    bool mended;
 
     public FakeAgent()
     {
@@ -45,9 +54,14 @@ public sealed class FakeAgent : IDisposable
             HttpListenerContext c;
             try { c = await listener.GetContextAsync(); }
             catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
-            try { await Answer(c); }
-            catch (HttpListenerException) { } // the window went away
+            _ = Safely(c);
         }
+    }
+
+    async Task Safely(HttpListenerContext c)
+    {
+        try { await Answer(c); }
+        catch (HttpListenerException) { } // the window went away
     }
 
     async Task Answer(HttpListenerContext c)
@@ -55,11 +69,12 @@ public sealed class FakeAgent : IDisposable
         var request = $"{c.Request.HttpMethod} {c.Request.Url!.AbsolutePath}";
         var (code, body) = (200, (object?)null);
         if (c.Request.Headers["Authorization"] != "Bearer not a secret") code = 401;
-        else if (c.Request.HttpMethod == "GET") body = Get(request);
+        else if (c.Request.HttpMethod == "GET") body = Get(request, int.TryParse(c.Request.QueryString["hours"], out var hours) ? hours : 24);
         else
         {
             var text = await new StreamReader(c.Request.InputStream).ReadToEndAsync();
             Changes.Enqueue((request, text.StartsWith('{') ? JsonDocument.Parse(text).RootElement.Clone() : default));
+            if (request == "POST /v1/fix") await Mending;
             if (Refuse is { } why) (code, body, Refuse) = (400, new { error = why }, null);
             else body = Change(request);
         }
@@ -74,20 +89,73 @@ public sealed class FakeAgent : IDisposable
     {
         if (request.StartsWith("PUT /v1/machines/", StringComparison.Ordinal) || request is "PUT /v1/setup/network" or "POST /v1/update") started = DateTimeOffset.Now;
         if (request == "PUT /v1/setup/network") Network = true;
+        if (request == "PUT /v1/fixes") Mends = Changes.Last().Body.GetProperty("on").GetBoolean();
+        if (request == "POST /v1/fix") mended = true;
         return request switch
         {
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
+            "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
+            "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
+            _ when request.Contains("/v1/checks/", StringComparison.Ordinal) => Checks(),
             _ => new { ok = true },
         };
     }
 
-    object? Get(string request) => request switch
+    // What they are in the list, and among the eyes.
+    IEnumerable<(string Id, string Kind, string Name, string Host, string Level, string Note)> Looked() => Empty || Unchecked ? [] :
+    [
+        ("c1", "login", "Photos", "", Ajar ? "crit" : "ok", Ajar ? "is open to everyone, without a login" : "behind a login"),
+        ("c2", "login", "Notes", "", "ok", "behind a login"),
+        ("c3", "backup", "Nightly", "server", Ajar ? "warn" : "ok", Ajar ? "has not changed for 2 days" : "up to date"),
+        ("c4", "backup", "Phone pictures", "desktop", "ok", "up to date"),
+    ];
+
+    object Checks()
     {
+        var now = DateTimeOffset.Now;
+        object? File(string name, double hoursAgo) => new { name, modified = now.AddHours(-hoursAgo) };
+        return new
+        {
+            checks = Looked().Select(c => new
+            {
+                id = c.Id, kind = c.Kind, name = c.Name, host = c.Host, level = c.Level, note = c.Note, checkedAt = now.AddMinutes(-4),
+                url = c.Id switch { "c1" => "https://photos.example.com", "c2" => "https://notes.example.com", _ => null },
+                by = c.Id switch { "c1" => "login.example.com", "c2" => "notes.example.com", _ => null },
+                path = c.Id switch { "c3" => "/srv/backups/nightly", "c4" => @"D:\Backups\Phone", _ => null },
+                hours = c.Id switch { "c3" => 24, "c4" => 168, _ => 0 },
+                newest = c.Id switch { "c3" => File("nightly-2026-12-23.tar.zst", Ajar ? 53 : 9.5), "c4" => File("IMG_0412.jpg", 100), _ => null },
+            }),
+            machines = new object[] { new { name = "desktop", local = true }, new { name = "server" } },
+        };
+    }
+
+    // The agent on the server runs as somebody who may restart its containers, but not its services.
+    object Fixes()
+    {
+        object Fix(string id, string name, string host, string kind, string does, bool denied = false, string note = "") => new { key = "service:" + id, name, host, kind, does, denied, note };
+        return !Mends ? new { on = false, fixes = Array.Empty<object>(), allow = Array.Empty<object>() } : new
+        {
+            on = true,
+            fixes = new[]
+            {
+                Fix("s1", "Jellyfin", "server", "docker", "docker restart jellyfin"), Fix("s2", "Sonarr", "server", "docker", "docker restart sonarr"), Fix("s4", "Vaultwarden", "server", "docker", "docker restart vaultwarden"),
+                Fix("s5", "Navidrome", "server", "docker", "docker restart navidrome"), Fix("s6", "Home Assistant", "server", "systemd", "systemctl restart home-assistant.service", true),
+                Fix("s7", "Paperless", "desktop", "program", @"C:\Tools\Paperless\paperless.exe"), Fix("s8", "Website", "Server", "", "", note: "Nothing was found that Argus could start"),
+            },
+            allow = new object[] { new { host = "server", command = @"printf '%s\n' 'argus ALL=(root) NOPASSWD: /usr/bin/systemctl restart home-assistant.service' | sudo sh -c 'f=/etc/sudoers.d/argus-agent-fixes; cat >$f.new && chmod 440 $f.new && visudo -cf $f.new && mv $f.new $f'" } },
+        };
+    }
+
+    object? Get(string request, int hours) => request switch
+    {
+        "GET /v1/fixes" => Fixes(),
         "GET /v1/status" => Status(),
         "GET /v1/services" => Services(),
         "GET /v1/manage" => new { types = new object[] { new { id = "generic", label = "Website" }, new { id = "jellyfin", label = "Jellyfin", keyHint = "API key", port = 8096, fetch = true }, new { id = "sonarr", label = "Sonarr", keyHint = "API key", port = 8989, fetch = true } } },
-        "GET /v1/history" => History(),
+        "GET /v1/checks" => Checks(),
+        "GET /v1/history" => History(hours),
+        "GET /v1/rewind" => Rewind(hours),
         "GET /v1/reliability" => Reliability(),
         "GET /v1/setup" => new
         {
@@ -97,7 +165,7 @@ public sealed class FakeAgent : IDisposable
         "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
         "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
         "GET /v1/drive-reader" => new { useful = true, on = true },
-        "GET /v1/update" => new { current = "1.0.0", latest = "1.1.0", newer = true, page = "https://example.com" },
+        "GET /v1/update" => new { current = "1.1.0", latest = "1.2.0", newer = true, page = "https://example.com" },
         _ => null,
     };
 
@@ -130,8 +198,72 @@ public sealed class FakeAgent : IDisposable
                 },
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
-        var problems = Trouble ? new object[] { new { key = "disk", host = "server", level = "crit", text = "/media is 94% full" }, new { key = "service", host = "", level = "down", text = "Navidrome is down: connection refused" } } : [];
-        return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems };
+        var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
+        var problems = Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
+            : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
+        return new { agent = new { version = "1.2.0", startedAt = started }, hosts, problems, eyes = Eyes() };
+    }
+
+    sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");
+
+    IEnumerable<Eye> Eyes()
+    {
+        if (!Empty)
+            foreach (var (id, name) in new[] { ("s1", "Jellyfin"), ("s2", "Sonarr"), ("s3", "Radarr"), ("s4", "Vaultwarden"), ("s5", "Navidrome"), ("s6", "Home Assistant"), ("s7", "Paperless"), ("s8", "Website") })
+                yield return Trouble && id == "s5" && !mended ? new("service:" + id, "service", name, "Server", "down: connection refused", "crit") : new("service:" + id, "service", name, "Server", "up");
+        foreach (var c in Looked()) yield return new("check:" + c.Id, c.Kind, c.Name, c.Host, c.Note, c.Level);
+        yield return new("desktop:machine", "machine", "desktop", "desktop", "reporting");
+        yield return new("desktop:disk:C:", "disk", "C:", "desktop", "61% full");
+        yield return new("desktop:disk:D:", "disk", "D:", "desktop", "38% full");
+        yield return new("desktop:drive:nvme0", "drive", "Samsung SSD 990 PRO", "desktop", "healthy");
+        if (Empty) yield break;
+        yield return new("server:machine", "machine", "server", "server", "reporting");
+        yield return new("server:disk:/", "disk", "/", "server", "34% full");
+        yield return new("server:disk:/media", "disk", "/media", "server", Trouble ? "94% full" : Filling ? "83% full" : "71% full", Trouble ? "crit" : Filling ? "warn" : "ok");
+        yield return new("server:drive:sda", "drive", "WDC WD40EFPX", "server", "healthy");
+        yield return new("server:drive:nvme0n1", "drive", "Crucial P3", "server", "healthy");
+        foreach (var name in new[] { "caddy", "jellyfin", "navidrome", "radarr", "sonarr", "vaultwarden" })
+            yield return Trouble && name == "navidrome" ? new("server:unit:" + name, "container", name, "server", "not running (exited)", "unknown") : new("server:unit:" + name, "container", name, "server", "running");
+    }
+
+    // A night with an update that went wrong. Paperless was added after it.
+    object Rewind(int hours)
+    {
+        var to = DateTimeOffset.Now;
+        var from = to.AddHours(-hours);
+        long At(double share) => from.ToUnixTimeSeconds() + (long)(share * hours * 3600);
+        object Was(double share, string level, string note) => new { at = At(share), level, note };
+        object Event(double share, string kind, string key, string name, string host, string text, string level = "unknown") => new { at = At(share), key, kind, level, name, host, text };
+        var eyes = Eyes().Select(e => new
+        {
+            e.Key, e.Kind, e.Name, e.Host,
+            was = e.Key switch
+            {
+                "service:s5" => new[] { Was(0, "ok", "up"), Was(0.52, "crit", "down: connection refused"), Was(0.6, "ok", "up"), Was(0.99, e.Level, e.Note) },
+                "service:s2" => [Was(0, "ok", "up"), Was(0.52, "crit", "down: no route to host"), Was(0.55, e.Level, e.Note)],
+                "service:s7" => [Was(0.75, e.Level, e.Note)],
+                "server:unit:navidrome" => [Was(0, "ok", "running"), Was(0.52, "warn", "is restarting"), Was(0.6, e.Level, e.Note)],
+                "server:disk:/media" => [Was(0, "ok", "64% full"), Was(0.3, "ok", "68% full"), Was(0.97, e.Level, e.Note)],
+                "server:unit:vaultwarden" => [Was(0, "ok", "running"), Was(0.3, "warn", "is unhealthy"), Was(0.36, e.Level, e.Note)],
+                _ => [Was(0, e.Level, e.Note)],
+            },
+        });
+        object[] events = Empty ? [Event(0.1, "awake", "agent", "Argus Agent", "", "is back")] :
+        [
+            Event(0.1, "awake", "agent", "Argus Agent", "", "is back"),
+            Event(0.3, "worse", "server:unit:vaultwarden", "vaultwarden", "server", "is unhealthy", "warn"), Event(0.36, "better", "server:unit:vaultwarden", "vaultwarden", "server", "running", "ok"),
+            Event(0.5, "update", "server:unit:navidrome", "navidrome", "server", "updated to 0.54.3"), Event(0.52, "worse", "server:unit:navidrome", "navidrome", "server", "is restarting", "warn"),
+            Event(0.52, "worse", "service:s2", "Sonarr", "Server", "down: no route to host", "crit"), Event(0.52, "worse", "service:s5", "Navidrome", "Server", "down: connection refused", "crit"),
+            Event(0.55, "better", "service:s2", "Sonarr", "Server", "up", "ok"), Event(0.6, "better", "service:s5", "Navidrome", "Server", "up", "ok"),
+            Event(0.8, "restart", "desktop:machine", "desktop", "", "restarted"), Event(0.93, "update", "server:unit:jellyfin", "jellyfin", "server", "updated to 10.11.1"),
+        ];
+        var noise = new Random(7);
+        var steps = Enumerable.Range(0, 144).Select(i => (i + 0.5) / 144).Select(at => new
+        {
+            level = at < 0.1 ? "unknown" : Empty ? "ok" : at is > 0.52 and < 0.6 ? "crit" : at is > 0.3 and < 0.36 ? "warn" : "ok",
+            load = at < 0.1 ? null : (double?)(14 + 9 * Math.Sin(at * 19) + noise.NextDouble() * 14 + (noise.NextDouble() < 0.08 ? 45 : 0)),
+        });
+        return new { from, to, eyes, events, blind = new[] { new { from = At(0), to = At(0.1) } }, steps, history = History(hours) };
     }
 
     object Services()
@@ -140,7 +272,7 @@ public sealed class FakeAgent : IDisposable
         object Service(string id, string name, string type, int servicePort, int ms, double lost = 0) => new
         {
             id, name, type, host = "h1", scheme = "http", port = servicePort, path = "", hasKey = type != "generic",
-            status = Trouble && id == "s5" ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
+            status = Trouble && id == "s5" && !mended ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
             uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0) },
         };
         return new
@@ -155,10 +287,10 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
-    object History()
+    static object History(int hours)
     {
         var to = DateTimeOffset.Now;
-        var from = to.AddDays(-1);
+        var from = to.AddHours(-hours);
         object Host(string name, double cpu, double memory, int seed)
         {
             var r = new Random(seed);
@@ -166,11 +298,11 @@ public sealed class FakeAgent : IDisposable
             {
                 name, points = Enumerable.Range(0, 144).Select(i => new
                 {
-                    at = from.ToUnixTimeSeconds() + i * 600, cpu = cpu + 6 * Math.Sin(i / 14.0 + seed) + r.NextDouble() * 6 + (r.NextDouble() < 0.05 ? 35 : 0), memory = memory + 5 * Math.Sin(i / 30.0 + seed),
+                    at = from.ToUnixTimeSeconds() + i * 25L * hours, cpu = cpu + 6 * Math.Sin(i / 14.0 + seed) + r.NextDouble() * 6 + (r.NextDouble() < 0.05 ? 35 : 0), memory = memory + 5 * Math.Sin(i / 30.0 + seed),
                 }),
             };
         }
-        return new { from, to, stepSec = 600, hosts = new[] { Host("desktop", 18, 52, 1), Host("server", 8, 38, 2) } };
+        return new { from, to, stepSec = 25 * hours, hosts = new[] { Host("desktop", 18, 52, 1), Host("server", 8, 38, 2) } };
     }
 
     static object Reliability()

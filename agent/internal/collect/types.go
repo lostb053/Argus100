@@ -100,6 +100,9 @@ type Disk struct {
 	Used        uint64  `json:"used"`
 	Free        uint64  `json:"free"`
 	UsedPercent float64 `json:"usedPercent"`
+	// FullInDays is when it will be full if it goes on as it has; see package
+	// trend. Missing when that is not in sight.
+	FullInDays *float64 `json:"fullInDays,omitempty"`
 }
 
 func percent(part, whole uint64) float64 {

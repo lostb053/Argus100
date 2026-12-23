@@ -32,12 +32,16 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/config"
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
+	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/fix"
+	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/licences"
 	"github.com/lostb053/Argus100/agent/internal/poller"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
 	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/tray"
+	"github.com/lostb053/Argus100/agent/internal/trend"
 	"github.com/lostb053/Argus100/agent/internal/update"
 	"github.com/lostb053/Argus100/agent/internal/window"
 	"github.com/lostb053/Argus100/agent/internal/winservice"
@@ -165,8 +169,8 @@ type agent struct {
 	poller  *poller.Poller
 	dataDir string
 	log     *slog.Logger
-	// services is empty until serve opens it.
-	services atomic.Pointer[services.Monitor]
+	// services is empty until serve opens them.
+	services atomic.Pointer[api.Services]
 	docker   dockerSwitches
 	// canAutostart is set for the tray app.
 	canAutostart bool
@@ -197,6 +201,9 @@ func newAgent(cfgPath string, log *slog.Logger, use purpose) (*agent, error) {
 		return nil, err
 	}
 	a.poller = poller.New(a.targets, cfg.Interval, cfg.Timeout, log)
+	if use == serving && a.db != nil {
+		a.poller.OnRead(trend.New(a.db, log).Look)
+	}
 	return a, nil
 }
 
@@ -259,10 +266,17 @@ func (a *agent) saved(name string) []byte {
 // returns errRestart after an update.
 func (a *agent) serve(ctx context.Context) error {
 	defer a.close()
-	rel, svc := a.openReliability(), a.openServices()
+	svc := a.openServices()
 	defer a.services.Store(nil)
+	var logs api.Logs
+	remember := func(context.Context) {}
+	if a.db != nil {
+		past := eyes.NewLog(a.db)
+		logs = api.Logs{Reliability: a.openReliability(), Past: past}
+		remember = func(ctx context.Context) { a.remember(ctx, past, svc) }
+	}
 	srv := &http.Server{
-		Handler:           api.Handler(a.poller, rel, svc, a.cfg.Token, version, time.Now()),
+		Handler:           api.Handler(a.poller, logs, svc, a.cfg.Token, version, time.Now()),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -297,6 +311,13 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Monitor != nil {
 			wg.Go(func() { svc.Monitor.Run(ctx) })
 		}
+		if svc.Guard != nil {
+			wg.Go(func() { svc.Guard.Run(ctx) })
+		}
+		if svc.Fixes != nil {
+			wg.Go(func() { svc.Fixes.Run(ctx) })
+		}
+		wg.Go(func() { remember(ctx) })
 		a.poller.Run(ctx)
 		wg.Wait()
 	}()
@@ -319,16 +340,51 @@ func (a *agent) serve(ctx context.Context) error {
 	return err
 }
 
-// openReliability starts logging every poll.
-func (a *agent) openReliability() api.ReliabilitySource {
-	if a.db == nil {
-		return nil
-	}
+// machines returns their names.
+func (a *agent) machines() []string {
 	names := make([]string, len(a.targets))
 	for i, t := range a.targets {
 		names[i] = t.Name
 	}
-	store := reliability.New(a.db, names, a.cfg.Interval)
+	return names
+}
+
+// lookEvery is how often it is noted how everything is. A service that goes down
+// or comes back is noted right away.
+const lookEvery = time.Minute
+
+// remember notes how everything is, for looking back at it.
+func (a *agent) remember(ctx context.Context, l *eyes.Log, svc api.Services) {
+	scene := func() eyes.Scene {
+		s := eyes.Scene{Snaps: a.poller.Snapshots(), Agent: version}
+		svc.Look(&s)
+		return s
+	}
+	var changed <-chan struct{} // without services there is nothing to hear
+	if svc.Monitor != nil {
+		changed = svc.Monitor.Changed()
+	}
+	err := l.Learn(ctx, scene().Services, a.machines())
+	ticker := time.NewTicker(lookEvery)
+	defer ticker.Stop()
+	for failed := false; ; {
+		if err != nil && ctx.Err() == nil && !failed { // once is enough in the log
+			a.log.Error("remembering how things are", "err", err)
+		}
+		failed = err != nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-changed:
+		}
+		err = l.Note(ctx, scene())
+	}
+}
+
+// openReliability starts logging every poll.
+func (a *agent) openReliability() api.ReliabilitySource {
+	store := reliability.New(a.db, a.machines(), a.cfg.Interval)
 	a.poller.OnResult(func(r poller.Result) {
 		e := reliability.Poll{
 			Host: r.Host, Source: r.Source, At: r.At, Took: r.Took,
@@ -371,8 +427,44 @@ func (a *agent) openServices() api.Services {
 	}
 	svc.Backups = api.Backups{Write: a.writeBackup, Restore: a.stageRestore, Restart: a.requestRestart}
 	svc.Store, svc.Monitor = store, services.NewMonitor(store, a.db, a.log)
-	a.services.Store(svc.Monitor)
+	if svc.Guard, err = guard.New(a.db, a.folders(), a.log); err != nil {
+		a.log.Error("no checks of logins and backups", "err", err)
+	}
+	if svc.Fixes, err = fix.New(a.db, a.startable(), svc.Monitor, a.poller.Snapshots, a.log); err != nil {
+		a.log.Error("no fixes", "err", err)
+	}
+	a.services.Store(&svc)
 	return svc
+}
+
+// folders returns the machines whose folders can be looked into.
+func (a *agent) folders() []guard.Machine {
+	out := []guard.Machine{}
+	for _, t := range a.targets {
+		if f := t.Folders(); f != nil {
+			out = append(out, guard.Machine{Name: t.Name, Local: t.Local(), Folders: f})
+		}
+	}
+	return out
+}
+
+// startable returns the machines where things can be started again.
+func (a *agent) startable() []fix.Machine {
+	var out []fix.Machine
+	for _, t := range a.targets {
+		s := t.Starter()
+		if s == nil {
+			continue
+		}
+		m := fix.Machine{Name: t.Name, Local: t.Local(), Starter: s, Look: func(ctx context.Context) { a.poller.PollUnits(ctx, t) }}
+		for _, h := range a.cfg.Hosts {
+			if h.Name == t.Name && h.SSH != nil {
+				m.Address, _, _ = net.SplitHostPort(h.SSH.Address)
+			}
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // writeBackup adds the SSH keys and host keys that are in files, so the backup
@@ -430,10 +522,10 @@ func (a *agent) setDriveReader(on bool) error {
 	return nil
 }
 
-// serviceProblems lists services that are down, for the tray.
+// serviceProblems lists what is wrong with the services and checks, for the tray.
 func (a *agent) serviceProblems() []health.Problem {
-	if m := a.services.Load(); m != nil {
-		return m.Problems()
+	if s := a.services.Load(); s != nil {
+		return s.Problems()
 	}
 	return nil
 }
@@ -590,16 +682,12 @@ func runTray(cfgPath string, background bool) error {
 		return err
 	}
 	a.canAutostart = true
-	names := make([]string, len(a.targets))
-	for i, t := range a.targets {
-		names[i] = t.Name
-	}
 	err = tray.Run(tray.Options{
 		Version:   version,
 		PageURL:   pageURL(a.cfg),
 		ConfigDir: dir,
 		LogFile:   logPath,
-		HostNames: names,
+		HostNames: a.machines(),
 		Snapshots: a.poller.Snapshots,
 		Services:  a.serviceProblems,
 		Serve: func(ctx context.Context) error {

@@ -13,6 +13,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /** Reads a service's extra details into [out]. */
@@ -27,6 +29,8 @@ data class ServiceStatus(
     val via: String? = null,
     val details: List<Pair<String, String>> = emptyList(),
     val error: String? = null,
+    /** It could not be seen from the network the phone is on, which says nothing about how it is. See [Away]. */
+    val hidden: Boolean = false,
 )
 
 object StatusChecker {
@@ -61,24 +65,32 @@ object StatusChecker {
         try {
             client.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
                 val ms = (System.nanoTime() - start) / 1_000_000
-                val details = if (!withDetails) emptyList() else try { details(service, base) } catch (e: Exception) { listOf("info" to (e.message ?: "unavailable")) }
+                val details = if (withDetails) detailsOrWhy(service, base) else emptyList()
                 ServiceStatus(true, r.code, ms, base, addr.label.ifBlank { addr.address }, details)
             }
-        } catch (e: Exception) {
+        } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
             ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
         }
     }
 
-    internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): Pair<Int, String?> {
+    /** With [patience], in seconds, it waits longer than usual for the answer. */
+    internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), patience: Long? = null): Pair<Int, String?> {
         val b = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r -> return r.code to r.body?.string() }
+        val c = if (patience == null) client else client.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
+        c.newCall(b.build()).execute().use { r -> return r.code to r.body?.string() }
     }
 
     internal fun get(url: String, headers: Map<String, String> = emptyMap()): String? {
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
         client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body?.string() else null }
+    }
+
+    private fun detailsOrWhy(s: Service, base: String): List<Pair<String, String>> = try {
+        details(s, base)
+    } catch (e: Exception) { // It is up, even if what it says about itself makes no sense. skipcq: KT-W1009
+        listOf("info" to (e.message ?: "unavailable"))
     }
 
     private fun details(s: Service, base: String): List<Pair<String, String>> {
@@ -147,7 +159,7 @@ object StatusChecker {
 
     private fun vaultwarden(base: String, out: MutableList<Pair<String, String>>) {
         get("$base/api/version")?.let { out += VERSION to it.trim().trim('"') }
-        get("$base/alive")?.let { out += "alive" to "yes" }
+        if (get("$base/alive") != null) out += "alive" to "yes"
     }
 
     private fun adguard(base: String, key: String, out: MutableList<Pair<String, String>>) {
@@ -155,7 +167,7 @@ object StatusChecker {
         get("$base/control/status", h)?.let {
             val o = JSONObject(it)
             out += VERSION to o.optString(VERSION)
-            out += "protection" to (if (o.optBoolean("protection_enabled")) "on" else "OFF")
+            out += "protection" to protection(o.optBoolean("protection_enabled"), o.optLong("protection_disabled_duration"), LocalTime.now())
         }
         get("$base/control/stats", h)?.let {
             val o = JSONObject(it)
@@ -163,6 +175,13 @@ object StatusChecker {
             out += "queries" to q.toString()
             if (q > 0) out += "blocked" to "${b * 100 / q}%"
         }
+    }
+
+    /** AdGuard's protection, which may be paused for another [pausedMillis]. */
+    internal fun protection(on: Boolean, pausedMillis: Long, now: LocalTime): String = when {
+        on -> "on"
+        pausedMillis > 0 -> "paused until " + DateTimeFormatter.ofPattern("HH:mm").format(now.plusNanos(pausedMillis * 1_000_000))
+        else -> "OFF"
     }
 
     private fun navidrome(base: String, key: String, out: MutableList<Pair<String, String>>) {
@@ -216,7 +235,7 @@ object StatusChecker {
 
     private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
         if (key.isEmpty()) { out += "token" to "not set"; return }
-        val hosts = Agent.fetch(base, key)
+        val hosts = Agent.fetch(base, key)?.hosts
         if (hosts == null) out += STATUS to "wrong token?" else out += Agent.summary(hosts)
     }
 

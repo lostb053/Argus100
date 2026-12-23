@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		t.Fatal(err)
 	}
 	t.Cleanup(a.close)
-	srv := httptest.NewServer(api.Handler(a.poller, nil, a.openServices(), a.cfg.Token, version, time.Now()))
+	srv := httptest.NewServer(api.Handler(a.poller, api.Logs{}, a.openServices(), a.cfg.Token, version, time.Now()))
 	t.Cleanup(srv.Close)
 	client := newClient(a.cfg)
 	client.base = srv.URL
@@ -35,7 +36,8 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		var out bytes.Buffer
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
-			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup}[args[0]]
+			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "checks": (*cli).checks,
+			"fixes": (*cli).fixes, "fix": (*cli).fix}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
 	}
@@ -82,6 +84,82 @@ func TestCommands(t *testing.T) {
 	}
 	if out, _ := run("", "services"); !strings.Contains(out, "Shows") || strings.Contains(out, "yes") {
 		t.Errorf("services = %s", out)
+	}
+}
+
+func TestCheckCommands(t *testing.T) {
+	run := testAgent(t)
+	asks := http.StatusUnauthorized
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(asks) }))
+	t.Cleanup(site.Close)
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "monday.zip"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		args []string
+		want string // in the output, or in the error after "!"
+	}{
+		{[]string{"checks"}, "There are no checks"},
+		{[]string{"check", "login", "My photos", site.URL}, "login at 127.0.0.1"},
+		{[]string{"check", "backup", "Nightly", filepath.Join(folder, "nowhere")}, "!no such folder"},
+		{[]string{"check", "backup", "Nightly", folder, "-host", "server"}, "!one of: pc"},
+		{[]string{"check", "backup", "Nightly", folder, "-every", "fortnight"}, "!say hour, day"},
+		{[]string{"check", "backup", "Nightly", folder}, "every day, last seen monday.zip"},
+		{[]string{"check", "backup", "nightly", folder, "-every", "week", "-host", "PC"}, "every week"}, // changed
+		{[]string{"checks"}, "behind a login"},
+		{[]string{"check", "now", "nobody"}, "!nobody"},
+		{[]string{"check", "now"}, "up to date"},
+		{[]string{"check", "remove", "NIGHTLY"}, "Removed"},
+		{[]string{"check", "login", "My photos"}, "!argus-agent help"},
+	} {
+		out, err := run("", step.args...)
+		want, fails := strings.CutPrefix(step.want, "!")
+		if fails && err != nil {
+			out = err.Error()
+		}
+		if fails != (err != nil) || !strings.Contains(out, want) {
+			t.Errorf("%q: %q, %v", step.args, out, err)
+		}
+	}
+	asks = http.StatusOK
+	if out, err := run("", "check", "now", "my photos"); err != nil || strings.Contains(out, "ightly") {
+		t.Errorf("got %q, %v", out, err)
+	}
+	if out, _ := run("", "check", "now"); !strings.Contains(out, "! is open to everyone, without a login") {
+		t.Errorf("got %q", out)
+	}
+	if _, err := run("", "check", "login", "Other", site.URL); err == nil || !strings.Contains(err.Error(), "nobody asks for a login") {
+		t.Errorf("an open address: got %v", err)
+	}
+}
+
+func TestFixCommands(t *testing.T) {
+	run := testAgent(t)
+	for _, step := range []struct {
+		args []string
+		want string // in the output, or in the error after "!"
+	}{
+		{[]string{"fixes"}, "argus-agent fixes on"},
+		{[]string{"host", "add", "Server", "192.0.2.1"}, "Saved"},
+		{[]string{"service", "add", "Shop", "-type", "generic", "-host", "server", "-port", "81"}, "Saved"},
+		{[]string{"fixes", "maybe"}, "!on or off"},
+		{[]string{"fix", "Shop"}, "!switched off"},
+		{[]string{"fixes", "on"}, "can't run anything on this machine"},
+		{[]string{"fixes", "find"}, "HOW IT IS STARTED AGAIN"},
+		{[]string{"fix", "shop"}, "!doesn't know how"},
+		{[]string{"fix", "nobody"}, "!there is no"},
+		{[]string{"fix"}, "!argus-agent help"},
+		{[]string{"fixes", "off"}, "starts nothing again"},
+	} {
+		out, err := run("", step.args...)
+		want, fails := strings.CutPrefix(step.want, "!")
+		if fails && err != nil {
+			out = err.Error()
+		}
+		if fails != (err != nil) || !strings.Contains(out, want) {
+			t.Errorf("%q: %q, %v", step.args, out, err)
+		}
 	}
 }
 

@@ -10,12 +10,16 @@ namespace Argus.Desktop.Pages;
 public sealed class Machines : Page
 {
     static readonly int[] Hours = [1, 24, 24 * 7];
+    static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
 
     readonly ContentControl tabs = new(), body = new();
     readonly StackPanel edit = Ui.Row(6);
     List<string> names = [];
     string? selected;
     MachineDetail? detail;
+    History? history;
+    DateTime readAt;
+    int range = 1;
 
     public Machines(Session session) : base(session)
     {
@@ -54,10 +58,29 @@ public sealed class Machines : Page
         if (s.Hosts.Find(h => h.Name == selected) is not { } m) return;
         if (detail?.Machine != m.Name)
         {
-            detail = new MachineDetail(m.Name, Array.IndexOf(Hours, Session.HistoryHours), i => _ = Session.ShowHistory(Hours[i]));
+            detail = new MachineDetail(m.Name, range, i =>
+            {
+                range = i;
+                _ = Read();
+            });
             body.Content = detail;
         }
-        detail.Update(m, Session.History);
+        detail.Update(m, history);
+        if (DateTime.UtcNow - readAt >= Every) _ = Read();
+    }
+
+    async Task Read()
+    {
+        readAt = DateTime.UtcNow;
+        var hours = Hours[range];
+        try
+        {
+            var now = await Session.Client.Get($"/v1/history?hours={hours}", Json.Default.History);
+            if (hours != Hours[range]) return; // another one was chosen meanwhile
+            history = now;
+            Refresh();
+        }
+        catch (Exception e) when (Sheet.Expected(e)) { readAt = default; } // the window says that the agent is gone
     }
 }
 
@@ -151,10 +174,13 @@ sealed class MachineDetail : UserControl
 
 sealed class DiskRow : UserControl
 {
-    readonly TextBlock use = Ui.Label("", "muted small"), percent = Ui.Label("");
+    // The agent warns a week ahead, but there is no harm in knowing sooner.
+    const double Worth = 30;
+
+    readonly TextBlock use = Ui.Label("", "muted small"), soon = Ui.Label("", "small"), percent = Ui.Label("");
     readonly Meter meter = new();
 
-    public DiskRow(string mount) => Content = Ui.Column(7, Ui.Spread(Ui.Label(mount, "", Palette.Ink), percent), meter, use);
+    public DiskRow(string mount) => Content = Ui.Column(7, Ui.Spread(Ui.Label(mount, "", Palette.Ink), percent), meter, Ui.Column(1, use, soon));
 
     public void Show(Disk d)
     {
@@ -162,6 +188,10 @@ sealed class DiskRow : UserControl
         percent.Foreground = d.UsedPercent >= Palette.Warn ? Palette.ForPercent(d.UsedPercent) : Palette.InkMuted;
         meter.Percent = d.UsedPercent;
         use.Text = $"{Text.Bytes(d.Free)} free of {Text.Bytes(d.Total)}  ·  {d.Fs}";
+        soon.IsVisible = d.FullInDays <= Worth;
+        if (d.FullInDays is not { } days) return;
+        soon.Text = "Full " + Text.Soon(days);
+        soon.Foreground = days <= 7 ? Palette.Amber : Palette.InkMuted;
     }
 }
 
@@ -193,7 +223,7 @@ sealed class DriveRow : UserControl
             d.Passed switch { true => "Healthy", false => "Failing", _ => d.Asleep ? "Asleep" : null },
             d.Type, d.Size > 0 ? Text.Bytes(d.Size) : null, d.TempC > 0 ? d.TempC + " °C" : null,
             d.PowerOnHours > 0 ? Text.Duration(d.PowerOnHours * 3600) + " on" : null, d.WearPercent is { } w ? w + "% worn" : null,
-            d.Reallocated > 0 ? d.Reallocated + " reallocated" : null, d.Pending > 0 ? d.Pending + " pending" : null, d.Uncorrectable > 0 ? d.Uncorrectable + " uncorrectable" : null,
+            d.NewlyBad > 0 ? Text.Count((int)d.NewlyBad, "newly bad sector") : null, d.Reallocated > 0 ? d.Reallocated + " reallocated" : null, d.Pending > 0 ? d.Pending + " pending" : null, d.Uncorrectable > 0 ? d.Uncorrectable + " uncorrectable" : null,
             string.IsNullOrEmpty(d.Error) ? null : Text.Sentence(d.Error),
         }.Where(x => x is not null));
     }

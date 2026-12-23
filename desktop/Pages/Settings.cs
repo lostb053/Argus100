@@ -1,4 +1,5 @@
 using Argus.Desktop.Controls;
+using Argus.Desktop.Dialogs;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -7,7 +8,8 @@ namespace Argus.Desktop.Pages;
 
 public sealed class Settings : Page
 {
-    readonly StackPanel general = Ui.Column(18), docker = Ui.Column(16);
+    readonly StackPanel general = Ui.Column(18), docker = Ui.Column(16), fixes = Ui.Column(18);
+    readonly Pulse looking = new() { IsVisible = false };
     readonly TextBlock update = Ui.Label("", "muted small", wrap: true);
     readonly Button check;
     readonly Border dockerCard;
@@ -15,10 +17,11 @@ public sealed class Settings : Page
 
     public Settings(Session session) : base(session)
     {
+        looking.Show("ok", Beat.Waking);
         check = Ui.Button("Check for updates", () => Try(Update));
         dockerCard = Ui.Card(Ui.Column(18, Ui.Label("Containers", "heading"), docker));
         Show(Ui.Column(14, Header("Settings"), Ui.Fill(new Tiles { MinTile = 400, Gap = 14 },
-            Ui.Card(general), dockerCard,
+            Ui.Card(general), dockerCard, Ui.Card(Ui.Column(18, Ui.Spread(Ui.Label("Fixes", "heading"), looking), fixes)),
             Ui.Card(Ui.Column(18, Ui.Label("Backup", "heading"),
                 Ui.Setting("Save everything to one file", "Machines, services, keys and history. The keys in it are locked with a password you choose.", Ui.Button("Back up", () => Try(BackUp))),
                 Ui.Setting("Restore from a backup", "Replaces what is here now. The old data is kept beside it.", Ui.Button("Restore", () => Try(RestoreFrom))))),
@@ -35,8 +38,9 @@ public sealed class Settings : Page
     async Task Load()
     {
         var c = Session.Client;
-        var (setup, reader, hosts) = (c.Get("/v1/setup", Json.Default.Setup), c.Get("/v1/drive-reader", Json.Default.DriveReader), c.Get("/v1/docker", Json.Default.DockerHosts));
-        await Task.WhenAll(setup, reader, hosts);
+        var (setup, reader, hosts, mended) = (c.Get("/v1/setup", Json.Default.Setup), c.Get("/v1/drive-reader", Json.Default.DriveReader), c.Get("/v1/docker", Json.Default.DockerHosts), c.Get("/v1/fixes", Json.Default.FixList));
+        await Task.WhenAll(setup, reader, hosts, mended);
+        Take(await mended);
         var s = await setup;
         general.Children.Clear();
         general.Children.Add(Ui.Label("General", "heading"));
@@ -68,6 +72,23 @@ public sealed class Settings : Page
             docker.Children.Add(Ui.Setting(h.Name, h.Fixed ? "Switched on in the config." : string.IsNullOrEmpty(h.Error) ? "Lists its Docker containers." : Text.Sentence(h.Error), toggle));
         }
         dockerCard.IsVisible = docker.Children.Count > 0;
+    }
+
+    void Take(FixList list)
+    {
+        fixes.Children.Clear();
+        fixes.Children.Add(Ui.Setting("Start again what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself, and no program is ever ended.",
+            Ui.Toggle("Start again what stopped", list.On, async on =>
+            {
+                looking.IsVisible = on; // at every machine, which takes a while
+                try { Take(await Session.Client.Do(HttpMethod.Put, "/v1/fixes", new Switch(on), Json.Default.Switch, Json.Default.FixList)); }
+                finally { looking.IsVisible = false; }
+                await Session.Refresh();
+            })));
+        if (!list.On) return;
+        var (ready, denied) = (list.Fixes.Count(f => f.Ready), list.Fixes.Count(f => f.Denied));
+        fixes.Children.Add(Ui.Setting("What it can start", $"{ready} of {Text.Count(list.Fixes.Count, "thing")}" + (denied > 0 && list.Allow.Count > 0 ? $", and {denied} more once you allow it" : ""),
+            Ui.Button("Show", () => FixesDialog.Open(this, Session, list, Take))));
     }
 
     async Task Launch(string? path)

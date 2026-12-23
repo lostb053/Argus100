@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Kinds of units.
@@ -27,10 +29,16 @@ type Unit struct {
 	Trouble bool `json:"trouble,omitempty"`
 	// Watched units are the ones named in the config: they should always be up.
 	Watched bool `json:"watched,omitempty"`
+	// Run is another one after every start. Containers don't have it; see Started.
+	Run string `json:"run,omitempty"`
 
 	// The rest is for containers only.
 
+	// ID changes when it is made again, for example for an update.
+	ID    string `json:"id,omitempty"`
 	Image string `json:"image,omitempty"`
+	// Version is that of the program inside, if its image says so.
+	Version string `json:"version,omitempty"`
 	// Project is the Compose project it belongs to.
 	Project string `json:"project,omitempty"`
 	// Ports are the ones reachable from outside, e.g. "8080→80/tcp".
@@ -72,7 +80,7 @@ fi
   echo '@@failed'; systemctl list-units --failed --plain --no-legend --no-pager
 `
 	if len(watch) > 0 {
-		s += "  echo '@@watched'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState -- " + "'" + strings.Join(watch, "' '") + "'\n"
+		s += "  echo '@@watched'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState,InvocationID -- " + "'" + strings.Join(watch, "' '") + "'\n"
 	}
 	return s + "fi\necho '@@end'\n"
 }
@@ -105,7 +113,7 @@ func parseDocker(ps, stats string, watch []string) ([]Unit, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		var c struct{ Names, Image, State, Status, Ports, Labels string }
+		var c struct{ ID, Names, Image, State, Status, Ports, Labels string }
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			return nil, &ParseError{"docker", err}
 		}
@@ -114,11 +122,12 @@ func parseDocker(ps, stats string, watch []string) ([]Unit, error) {
 			use = usage[c.Names]
 		}
 		units = append(units, Unit{
-			Kind: UnitDocker, Name: c.Names, State: c.State, Detail: c.Status, Image: c.Image,
+			Kind: UnitDocker, Name: c.Names, State: c.State, Detail: c.Status, ID: c.ID, Image: c.Image,
 			Up:      c.State == "running",
 			Trouble: c.State == "restarting" || c.State == "dead" || strings.Contains(c.Status, "(unhealthy)"),
 			Watched: slices.Contains(watch, c.Names),
-			Project: composeProject(c.Labels), Ports: publishedPorts(c.Ports),
+			Project: label(c.Labels, "com.docker.compose.project"), Version: label(c.Labels, "org.opencontainers.image.version"),
+			Ports:      publishedPorts(c.Ports),
 			CPUPercent: use.cpu, Memory: use.memory,
 		})
 	}
@@ -166,14 +175,40 @@ func dockerBytes(s string) uint64 {
 	return 0
 }
 
-// composeProject finds the project in Docker's list of labels.
-func composeProject(labels string) string {
+// label finds one in Docker's list of labels, such as "a=b,c=d".
+func label(labels, name string) string {
 	for _, l := range strings.Split(labels, ",") {
-		if p, ok := strings.CutPrefix(l, "com.docker.compose.project="); ok {
-			return p
+		if v, ok := strings.CutPrefix(l, name+"="); ok {
+			return v
 		}
 	}
 	return ""
+}
+
+var upFor = regexp.MustCompile(`^Up (Less than a|About an?|\d+) (second|minute|hour|day|week|month|year)s?\b`)
+
+var dockerUnits = map[string]time.Duration{
+	"second": time.Second, "minute": time.Minute, "hour": time.Hour, "day": 24 * time.Hour,
+	"week": 7 * 24 * time.Hour, "month": 30 * 24 * time.Hour, "year": 365 * 24 * time.Hour,
+}
+
+// Started says between when and when a container was started, going by Docker's
+// rounded "Up 3 days". ok is false when it is not up.
+func (u Unit) Started(now time.Time) (from, to time.Time, ok bool) {
+	m := upFor.FindStringSubmatch(u.Detail)
+	if u.Kind != UnitDocker || m == nil {
+		return from, to, false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		n = 1 // "About a minute"
+	}
+	unit := dockerUnits[m[2]]
+	to = now.Add(-time.Duration(n) * unit)
+	if unit >= time.Hour {
+		to = to.Add(30 * time.Minute) // hours are rounded up as well
+	}
+	return now.Add(-time.Duration(n+1) * unit), to, true
 }
 
 // publishedPorts shortens "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 443/tcp" to
@@ -195,6 +230,20 @@ func publishedPorts(s string) []string {
 		}
 	}
 	return ports
+}
+
+// Publishes reports whether other machines reach the container at a TCP port.
+func (u Unit) Publishes(port int) bool {
+	return u.Kind == UnitDocker && slices.ContainsFunc(u.Ports, func(p string) bool {
+		outside, inside, _ := strings.Cut(p, "→")
+		from, to, several := strings.Cut(outside, "-") // such as 8000-8010
+		if !several {
+			to = from
+		}
+		a, err1 := strconv.Atoi(from)
+		b, err2 := strconv.Atoi(to)
+		return err1 == nil && err2 == nil && a <= port && port <= b && strings.HasSuffix(inside, "/tcp")
+	})
 }
 
 // notContainers returns the watched names no container has: those are services.
@@ -237,7 +286,7 @@ func systemdUnit(name, block string) Unit {
 			p[k] = strings.TrimSpace(v)
 		}
 	}
-	u := Unit{Kind: UnitSystemd, Name: name, State: p["ActiveState"], Detail: p["SubState"], Watched: true}
+	u := Unit{Kind: UnitSystemd, Name: name, State: p["ActiveState"], Detail: p["SubState"], Watched: true, Run: p["InvocationID"]}
 	if p["LoadState"] == "not-found" {
 		u.State, u.Detail = "not found", ""
 	}

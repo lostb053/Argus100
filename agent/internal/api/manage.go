@@ -12,6 +12,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/fix"
+	"github.com/lostb053/Argus100/agent/internal/guard"
+	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/pairing"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
@@ -21,6 +25,10 @@ import (
 type Services struct {
 	Store   *services.Store
 	Monitor *services.Monitor
+	// Guard may be nil, for no checks of logins and backups.
+	Guard *guard.Watch
+	// Fixes may be nil, for none.
+	Fixes *fix.Fixer
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -34,6 +42,40 @@ type Services struct {
 	Setup Setup
 	// Backups may be empty, for none.
 	Backups Backups
+}
+
+// Problems lists what is wrong with the services and the checks.
+func (s Services) Problems() []health.Problem {
+	var out []health.Problem
+	if s.Monitor != nil {
+		out = s.Monitor.Problems()
+	}
+	if s.Guard != nil {
+		out = append(out, s.Guard.Problems()...)
+	}
+	return out
+}
+
+// Look adds the services and the checks to a scene.
+func (s Services) Look(to *eyes.Scene) {
+	to.Services, to.Checks = s.now(), s.checks()
+	if s.Monitor != nil {
+		to.About = s.Monitor.About()
+	}
+}
+
+func (s Services) now() *services.List {
+	if s.Monitor == nil {
+		return nil
+	}
+	return s.Monitor.Now()
+}
+
+func (s Services) checks() []eyes.Eye {
+	if s.Guard == nil {
+		return nil
+	}
+	return s.Guard.Eyes()
 }
 
 const (
@@ -78,6 +120,8 @@ func (s Services) register(mux *http.ServeMux, token string) {
 
 	s.Drives.register(mux, token)
 	s.Docker.register(local)
+	s.registerChecks(local)
+	s.registerFixes(handle, local)
 	s.Updates.register(mux, token)
 	s.Backups.register(local)
 	s.Setup.register(mux, token)

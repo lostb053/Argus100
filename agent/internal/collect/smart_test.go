@@ -3,6 +3,7 @@ package collect
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +46,19 @@ func TestParseSmartTrouble(t *testing.T) {
 	asleep := parseSmart("sdb", []byte(`{"smartctl":{"messages":[{"string":"Device is in STANDBY mode, exit(2)"}]}}`))
 	if !asleep.Asleep || asleep.Error != "" {
 		t.Errorf("asleep = %+v", asleep)
+	}
+}
+
+func TestDriveID(t *testing.T) {
+	id := func(model, serial string) string {
+		return parseSmart("sda", []byte(`{"model_name":"`+model+`","serial_number":"`+serial+`"}`)).ID
+	}
+	a := id("X", "S3R1AL")
+	if len(a) != 16 || strings.Contains(a, "S3R1AL") || a != id("X", "S3R1AL") || a == id("X", "S3R1AM") || a == id("Y", "S3R1AL") {
+		t.Errorf("id = %q", a)
+	}
+	if id("X", "") != "" { // some USB cases hide it
+		t.Error("drives without a serial number would share one")
 	}
 }
 

@@ -36,7 +36,7 @@ done
 
 if [ -n "$remove" ]; then
   systemctl disable --now $name 2>/dev/null || true
-  rm -f "$unit" "$bin" "$sudoers"
+  rm -f "$unit" "$bin" "$sudoers" "$sudoers-fixes"
   systemctl daemon-reload
   if [ -n "$purge" ]; then
     rm -rf "$etc" "$data"

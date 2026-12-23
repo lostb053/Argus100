@@ -5,9 +5,42 @@ namespace Argus.Desktop;
 
 // What the agent answers. Fields the window doesn't show are left out.
 
-public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems);
+public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes);
 public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
-public sealed record Problem(string Key, string Host, string Level, string Text);
+/// <summary>Fix is what the agent can do about it: start, restart, or busy while it does. Empty if nothing.</summary>
+public sealed record Problem(string Key, string Host, string Level, string Text, string? Fix);
+
+/// <summary>
+/// One thing that is watched, for the hundred eyes. Level is unknown when it can't be seen or is switched off,
+/// and "none" when looking back to a time when it was not watched.
+/// </summary>
+public sealed record Watched(string Key, string Kind, string Name, string? Host, string Level, string Note)
+{
+    /// <summary>Services and checks lie on the left of the tail, machines and their disks in the middle, containers on the right.</summary>
+    [JsonIgnore] public int Side => Kind switch { "machine" or "disk" or "drive" => 1, "container" or "unit" => 2, _ => 0 };
+
+    /// <summary>A disk's name alone says nothing.</summary>
+    [JsonIgnore] public string Title => string.IsNullOrEmpty(Host) || Host == Name ? Name : $"{Name} on {Host}";
+
+    [JsonIgnore] public bool Bad => Level is "warn" or "crit" or "down";
+
+    /// <summary>Whether it is trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is.</summary>
+    [JsonIgnore] public bool Trouble => Level is "crit" or "down" || Level == "warn" && (Side == 2 || Kind == "drive" || IsCheck || Note.StartsWith("will ", StringComparison.Ordinal));
+
+    /// <summary>Whether it is a login or a backup that the agent looks after.</summary>
+    [JsonIgnore] public bool IsCheck => Kind is "login" or "backup";
+
+    /// <summary>Its ID, for a service or a check.</summary>
+    [JsonIgnore] public string Id => Key[(Key.IndexOf(':') + 1)..];
+}
+
+/// <summary>The agent's levels.</summary>
+public static class Levels
+{
+    static readonly string[] Order = ["none", "unknown", "ok", "warn", "crit", "down"];
+
+    public static string Worst(IEnumerable<string> levels) => levels.DefaultIfEmpty("unknown").MaxBy(l => Array.IndexOf(Order, l))!;
+}
 
 public sealed record Machine(
     string Name, string Source, bool Ok, string? Error, string Level, DateTimeOffset CollectedAt, DateTimeOffset? LastOkAt, long DurationMs,
@@ -17,10 +50,10 @@ public sealed record HostInfo(string Hostname, string Os, string Platform, strin
 public sealed record Cpu(int Cores, double Percent);
 public sealed record Memory(long Total, long Used, double UsedPercent, long SwapTotal, long SwapUsed);
 public sealed record Route(string Source, bool Ok, string? Error);
-public sealed record Disk(string Mount, string Fs, long Total, long Used, long Free, double UsedPercent);
+public sealed record Disk(string Mount, string Fs, long Total, long Used, long Free, double UsedPercent, double? FullInDays);
 public sealed record Drive(
     string Device, string? Model, string? Type, long Size, bool? Passed, int TempC, long PowerOnHours, int? WearPercent,
-    long Reallocated, long Pending, long Uncorrectable, bool Asleep, string? Error);
+    long Reallocated, long NewlyBad, long Pending, long Uncorrectable, bool Asleep, string? Error);
 public sealed record Unit(
     string Kind, string Name, string State, string? Detail, bool Up, bool Trouble, bool Watched,
     string? Image, string? Project, List<string>? Ports, double? CpuPercent, long Memory);
@@ -36,6 +69,26 @@ public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset Checke
 public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets);
 public sealed record ServiceType(string Id, string Label, string? KeyHint, int Port, string? Path, bool Fetch);
 public sealed record ServiceTypes(List<ServiceType> Types);
+
+/// <summary>What goes wrong without a sound, and the machines whose folders can be looked into.</summary>
+public sealed record CheckList(List<Check> Checks, List<CheckMachine> Machines);
+/// <summary>A login that has to ask, or a backup that has to come. By is the host that asked when it was set up.</summary>
+public sealed record Check(
+    string Id, string Kind, string Name, string? Url, string? By, string? Host, string? Path, int Hours, NewestFile? Newest,
+    string Level, string Note, DateTimeOffset? CheckedAt);
+public sealed record NewestFile(string Name, DateTimeOffset Modified);
+public sealed record CheckMachine(string Name, bool Local);
+
+/// <summary>What the agent can start again, and what has to be run once so that it may start more.</summary>
+public sealed record FixList(bool On, List<Fix> Fixes, List<Allow> Allow);
+/// <summary>Does is what is run for it. Denied means that the agent may not do that yet. Note says why nothing can be done.</summary>
+public sealed record Fix(string Key, string Name, string Host, string? Kind, string? Does, bool Denied, string? Note)
+{
+    /// <summary>Whether one click is enough.</summary>
+    [JsonIgnore] public bool Ready => !string.IsNullOrEmpty(Kind) && !Denied;
+}
+public sealed record Allow(string Host, string Command, bool Windows);
+public sealed record Fixed(string Text);
 
 public sealed record History(DateTimeOffset From, DateTimeOffset To, long StepSec, List<HostHistory> Hosts);
 public sealed record HostHistory(string Name, List<Point> Points);
@@ -80,6 +133,8 @@ public sealed record ServiceChange(
     string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey,
     // Missing keeps the saved key.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey);
+public sealed record FixThis(string Key);
+public sealed record CheckChange(string Kind, string Name, string? Url, string? Host, string? Path, int Hours);
 public sealed record FetchKeys(string User, string Password, bool OnlyMissing);
 public sealed record PairWith(List<string> Addresses);
 public sealed record ImportBackup(JsonElement Backup, string Password);
@@ -88,7 +143,13 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(Status))]
 [JsonSerializable(typeof(Catalog))]
 [JsonSerializable(typeof(ServiceTypes))]
+[JsonSerializable(typeof(CheckList))]
+[JsonSerializable(typeof(CheckChange))]
+[JsonSerializable(typeof(FixList))]
+[JsonSerializable(typeof(FixThis))]
+[JsonSerializable(typeof(Fixed))]
 [JsonSerializable(typeof(History))]
+[JsonSerializable(typeof(Rewind))]
 [JsonSerializable(typeof(Reliability))]
 [JsonSerializable(typeof(Setup))]
 [JsonSerializable(typeof(MachineChange))]

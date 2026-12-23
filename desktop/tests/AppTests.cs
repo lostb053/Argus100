@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Argus.Desktop.Controls;
 using Argus.Desktop.Pages;
 using Argus.Desktop.Tests;
 using Avalonia;
@@ -29,14 +30,14 @@ public sealed class AppTests
     {
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
-        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.1.0"));
+        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.2.0"));
         return window;
     }
 
-    static async Task Until(Func<bool> done)
+    static async Task Until(Func<bool> done, int seconds = 5)
     {
-        for (var i = 0; i < 200 && !done(); i++) await Task.Delay(25);
-        Assert.True(done(), "it did not happen in 5 seconds");
+        for (var i = 0; i < 40 * seconds && !done(); i++) await Task.Delay(25);
+        Assert.True(done(), $"it did not happen in {seconds} seconds");
     }
 
     static T Named<T>(MainWindow w, string name) where T : Control =>
@@ -72,6 +73,7 @@ public sealed class AppTests
     [InlineData("Overview")]
     [InlineData("Machines")]
     [InlineData("Services")]
+    [InlineData("Checks")]
     [InlineData("Reliability")]
     [InlineData("Phone")]
     [InlineData("Settings")]
@@ -96,6 +98,175 @@ public sealed class AppTests
         Assert.True(Says(w, "2 things need your attention"));
         Assert.True(Says(w, "/media is 94% full"));
         await Picture(w, "trouble");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task What_is_down_is_started_again_with_one_click()
+    {
+        var going = new TaskCompletionSource();
+        using var agent = new FakeAgent { Trouble = true, Mends = true, Mending = going.Task };
+        var w = await Open(agent);
+        await Until(() => Says(w, "2 things need your attention"));
+        await Picture(w, "fix");
+        Click(w, "Start again");
+        await Until(() => Says(w, "Starting…"));
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fix"));
+        Assert.Equal("service:s5", Body(agent, "POST /v1/fix").GetProperty("key").GetString());
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        await Picture(w, "fix-going");
+        going.SetResult();
+        await Until(() => Says(w, "Navidrome answers again after 12 seconds"));
+        Assert.True(Says(w, "1 thing needs your attention"));
+        Assert.False(w.Sheets.IsVisible);
+        await Picture(w, "fix-done");
+        await Until(() => !Says(w, "Navidrome answers again"), 10);
+        Assert.True(Says(w, "/media is 94% full"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_fix_that_fails_says_why()
+    {
+        using var agent = new FakeAgent { Trouble = true, Mends = true };
+        var w = await Open(agent);
+        await Until(() => Says(w, "Navidrome is down"));
+        agent.Refuse = "Navidrome was started, but isn't well after a minute. Its own log may say why";
+        Click(w, "Start again");
+        await Until(() => Says(w, "Its own log may say why."));
+        Assert.True(Says(w, "Navidrome is down"));
+        await Picture(w, "fix-failed");
+        Click(w, "Try again");
+        await Until(() => Says(w, "Navidrome answers again after 12 seconds"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Fixes_are_switched_on_first()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var w = await Open(agent);
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        w.Open("Settings");
+        await Until(() => Says(w, "Start again what stopped"));
+        Assert.False(Says(w, "What it can start"));
+        Named<ToggleSwitch>(w, "Start again what stopped").IsChecked = true;
+        await Until(() => Says(w, "5 of 7 things, and 1 more once you allow it"));
+        await Picture(w, "fixes");
+        Click(w, "Show");
+        await Until(() => Says(w, "docker restart navidrome"));
+        Assert.True(Says(w, "server has to allow it once"));
+        Assert.True(Says(w, "Nothing was found that Argus could start"));
+        await Task.Delay(200);
+        await Picture(w, "fixes-list");
+        Click(w, "Look again");
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fixes/find"));
+        w.Open("Overview");
+        await Until(() => Named<Button>(w, "Start again") is not null);
+        w.Close();
+    }
+
+    // Services and checks lie on the left of the tail.
+    static void PointAt(MainWindow w, string feather)
+    {
+        var tail = w.GetVisualDescendants().OfType<Tail>().Single();
+        var from = tail.TranslatePoint(new(0, 0), w)!.Value;
+        for (var x = 0.0; x < tail.Bounds.Width / 2 && !Says(w, feather); x += 6)
+            for (var y = 0.0; y < tail.Bounds.Height && !Says(w, feather); y += 6)
+                w.MouseMove(from + new Vector(x, y));
+        Assert.True(Says(w, feather));
+    }
+
+    [AvaloniaFact]
+    public async Task Every_feather_says_what_it_is_and_opens_it()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var w = await Open(agent);
+        await Task.Delay(1000); // the tail unfolds
+        PointAt(w, "Down: connection refused");
+        Assert.True(Says(w, "Navidrome on Server"));
+        await Picture(w, "feather");
+        w.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetName(c) == "27 things watched, 2 in trouble").Focus();
+        w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => w.Sheets.IsVisible);
+        Assert.Equal("Navidrome", Named<TextBox>(w, "Name").Text);
+        w.Close();
+    }
+
+    static async Task<(MainWindow Window, Wave Wave)> OpenPast(FakeAgent agent)
+    {
+        var w = await Open(agent);
+        await Until(() => w.GetVisualDescendants().OfType<Wave>().SingleOrDefault() is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
+        await Task.Delay(1000); // the tail unfolds
+        return (w, w.GetVisualDescendants().OfType<Wave>().Single());
+    }
+
+    [AvaloniaFact]
+    public async Task Dragging_the_wave_looks_back()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var (w, wave) = await OpenPast(agent);
+        var height = w.Height;
+        Avalonia.Point At(double share) => wave.TranslatePoint(new(12 + share * (wave.Bounds.Width - 24), 26), w)!.Value;
+        w.MouseDown(At(0.9), MouseButton.Left);
+        w.MouseMove(At(0.7));
+        Assert.True(Says(w, "All was well"));
+        Assert.False(Says(w, "/media is 94% full")); // that is now
+        w.MouseMove(At(0.53));
+        Assert.True(Says(w, "3 things needed attention"));
+        Assert.True(Says(w, "ago"));
+        await Task.Delay(300);
+        await Picture(w, "rewind");
+        w.MouseMove(At(0.58));
+        Assert.True(Says(w, "2 things needed attention")); // Sonarr is back
+        w.MouseMove(At(0.33));
+        Assert.True(Says(w, "vaultwarden was unhealthy"));
+        w.MouseMove(At(0.05));
+        Assert.True(Says(w, "Argus was asleep"));
+        await Picture(w, "asleep");
+        w.MouseMove(At(1));
+        w.MouseUp(At(1), MouseButton.Left);
+        Assert.True(Says(w, "2 things need your attention"));
+        Assert.True(Says(w, "/media is 94% full"));
+        await Task.Delay(100);
+        Assert.Equal(height, w.Height);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_keyboard_steps_through_what_happened()
+    {
+        using var agent = new FakeAgent();
+        var (w, wave) = await OpenPast(agent);
+        wave.Focus();
+        void Press(PhysicalKey key) => w.KeyPressQwerty(key, RawInputModifiers.None);
+        Press(PhysicalKey.ArrowLeft);
+        await Until(() => Says(w, "Updated to 10.11.1")); // the feather says it, too
+        Press(PhysicalKey.Home);
+        await Until(() => Says(w, "Argus was asleep"));
+        Press(PhysicalKey.ArrowRight);
+        await Until(() => Says(w, "All was well"));
+        Press(PhysicalKey.Escape);
+        await Until(() => Says(w, "All is well"));
+        Assert.Null(wave.At);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task It_can_be_played()
+    {
+        using var agent = new FakeAgent();
+        var (w, wave) = await OpenPast(agent);
+        var seen = new List<string>();
+        wave.Reached += all => seen.AddRange(all.Select(e => e.Name));
+        Click(w, "Play it back");
+        await Until(() => seen.Contains("Argus Agent"));
+        Click(w, "Pause");
+        var at = wave.At;
+        await Task.Delay(300);
+        Assert.Equal(at, wave.At);
+        Click(w, "Back to now");
+        await Until(() => Says(w, "All is well"));
         w.Close();
     }
 
@@ -165,6 +336,87 @@ public sealed class AppTests
         Click(w, "Save");
         await Until(() => Says(w, "The name is taken."));
         Assert.True(w.Sheets.IsVisible);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Checks_say_what_is_wrong()
+    {
+        using var agent = new FakeAgent { Ajar = true };
+        var w = await Open(agent);
+        await Until(() => Says(w, "Services and checks"));
+        w.Open("Checks");
+        await Until(() => Says(w, "Open to everyone, without a login"));
+        Assert.True(Says(w, "photos.example.com  ·  login at login.example.com"));
+        Assert.True(Says(w, "Not changed for 2 days"));
+        Assert.True(Says(w, "Last one 2d 5h ago, every day"));
+        await Task.Delay(1200);
+        await Picture(w, "checks-trouble");
+        Click(w, "Look now");
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/checks/c4/look"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_check_opens_from_its_feather()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        await Task.Delay(1000); // the tail unfolds
+        PointAt(w, "Nightly on server");
+        w.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetName(c) == "27 things watched, all fine").Focus();
+        w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => w.Sheets.IsVisible);
+        await Task.Delay(100);
+        Assert.Equal("Nightly", Named<TextBox>(w, "Name").Text);
+        Assert.Equal("/srv/backups/nightly", Named<TextBox>(w, "Folder").Text);
+        Assert.Equal("server", Named<ComboBox>(w, "On").SelectedItem);
+        await Picture(w, "check-dialog");
+        Named<ComboBox>(w, "A new one comes").SelectedIndex = 2;
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        var body = Body(agent, "PUT /v1/checks/c3");
+        Assert.Equal(168, body.GetProperty("hours").GetInt32());
+        Assert.Equal("server", body.GetProperty("host").GetString());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_check_opens_from_its_problem()
+    {
+        using var agent = new FakeAgent { Ajar = true };
+        var w = await Open(agent);
+        var problem = Named<Border>(w, "Photos is open to everyone, without a login");
+        problem.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = problem });
+        await Until(() => w.Sheets.IsVisible);
+        await Task.Delay(100);
+        Assert.Equal("https://photos.example.com", Named<TextBox>(w, "Address").Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_check_that_can_not_work_is_refused()
+    {
+        using var agent = new FakeAgent { Unchecked = true };
+        var w = await Open(agent);
+        w.Open("Checks");
+        await Until(() => Says(w, "A login that has to ask") && Says(w, "A backup that has to come"));
+        await Task.Delay(1200);
+        await Picture(w, "checks-empty");
+        Click(w, "Add a check");
+        await Task.Delay(100);
+        Named<TextBox>(w, "Address").Text = "photos.example.com";
+        agent.Refuse = "nobody asks for a login there";
+        Click(w, "Save");
+        await Until(() => Says(w, "Nobody asks for a login there."));
+        await Task.Delay(700);
+        await Picture(w, "check-refused");
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        var (request, body) = agent.Changes.Last();
+        Assert.StartsWith("PUT /v1/checks/", request, StringComparison.Ordinal);
+        Assert.Equal("login", body.GetProperty("kind").GetString());
+        Assert.Equal("photos.example.com", body.GetProperty("url").GetString());
         w.Close();
     }
 
@@ -272,6 +524,27 @@ public sealed class LicenceTests
     }
 }
 
+public sealed class PlumageTests
+{
+    [Fact]
+    public void There_are_a_hundred_places_and_more_when_needed()
+    {
+        Assert.Equal(100, Plumage.Places(0).Count);
+        Assert.Equal(100, Plumage.Places(100).Count);
+        Assert.Equal(136, Plumage.Places(101).Count);
+        Assert.Equal(300, Plumage.Taken(Plumage.Places(300), 300).Distinct().Count());
+    }
+
+    [Fact]
+    public void They_fill_from_the_inside_and_lie_from_left_to_right()
+    {
+        var taken = Plumage.Taken(Plumage.Places(0), 12);
+        Assert.Equal(9, taken.Count(p => p.Radius == Plumage.Places(0)[0].Radius));
+        Assert.Equal(taken.OrderBy(p => p.Angle), taken);
+        Assert.True(taken[0].At().X < 0 && taken[^1].At().X > 0 && taken.All(p => p.At().Y < 0));
+    }
+}
+
 public sealed class TextTests
 {
     [Fact]
@@ -293,6 +566,24 @@ public sealed class TextTests
     [InlineData(3700, "1h 1m")]
     [InlineData(180000, "2d 2h")]
     public void Durations(long seconds, string text) => Assert.Equal(text, Text.Duration(seconds));
+
+    [Theory]
+    [InlineData("is not running (exited)", "Not running (exited)", "was not running (exited)")]
+    [InlineData("has 8 unreadable sectors", "8 unreadable sectors", "had 8 unreadable sectors")]
+    [InlineData("down: connection refused", "Down: connection refused", "was down")]
+    [InlineData("did not answer: timeout", "Did not answer: timeout", "did not answer")]
+    [InlineData("is open to everyone, without a login", "Open to everyone, without a login", "was open to everyone")]
+    [InlineData("has not changed for 3 days", "Not changed for 3 days", "had not changed for 3 days")]
+    [InlineData("is out of reach: no connection", "Out of reach: no connection", "was out of reach")]
+    [InlineData("can't be checked: a check against bots is in the way", "Can't be checked: a check against bots is in the way", "couldn't be checked")]
+    [InlineData("94% full, and completely in about 2 days", "94% full, and completely in about 2 days", "was 94% full")]
+    public void Notes(string note, string now, string then) => Assert.Equal((now, then), (Text.Note(note), Text.Was(note)));
+
+    [Theory]
+    [InlineData(0.02, "within the hour")]
+    [InlineData(1.2, "in about 29 hours")]
+    [InlineData(5.4, "in about 5 days")]
+    public void Soon(double days, string text) => Assert.Equal(text, Text.Soon(days));
 
     [Fact]
     public void Sentences() => Assert.Equal("The port is taken.", Text.Sentence("the port is taken"));

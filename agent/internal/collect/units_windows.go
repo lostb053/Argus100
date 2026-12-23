@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -98,12 +100,16 @@ func windowsService(scm windows.Handle, name string) Unit {
 		return u
 	}
 	defer func() { _ = windows.CloseServiceHandle(h) }()
-	var st windows.SERVICE_STATUS
-	if err := windows.QueryServiceStatus(h, &st); err != nil {
+	var st windows.SERVICE_STATUS_PROCESS
+	var size uint32
+	if err := windows.QueryServiceStatusEx(h, windows.SC_STATUS_PROCESS_INFO, (*byte)(unsafe.Pointer(&st)), uint32(unsafe.Sizeof(st)), &size); err != nil { //nolint:gosec // how this call wants it
 		u.Detail = err.Error()
 		return u
 	}
 	u.State = serviceStates[st.CurrentState]
 	u.Up = st.CurrentState == windows.SERVICE_RUNNING
+	if st.ProcessId != 0 {
+		u.Run = strconv.FormatUint(uint64(st.ProcessId), 10)
+	}
 	return u
 }

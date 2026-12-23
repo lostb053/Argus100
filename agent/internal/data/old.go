@@ -27,6 +27,7 @@ const (
 	SecretService    = "service:"      // and the service's ID: its API key
 	SecretMachineKey = "machine-key:"  // and a host's name in the config: its SSH private key
 	SecretHostKey    = "machine-host:" // likewise: its line in known_hosts
+	SecretWays       = "ways"          // how things run, for starting them again
 )
 
 // create makes the database under another name first, so it is either complete

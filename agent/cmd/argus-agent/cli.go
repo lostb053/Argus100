@@ -32,6 +32,7 @@ See how things are
   status                              hosts, problems and services
   services [-json]                    services with their uptime
   hosts                               hosts and their addresses, the first one tried first
+  checks                              logins and backups that are looked after
 
 Change them
   service add NAME -type TYPE -host HOST [-port N] [-scheme https] [-path /x] [-key]
@@ -45,6 +46,19 @@ Change them
   address remove HOST ADDRESS
   find [-add]                         look for services at their usual ports
   types                               the kinds of service
+
+Look after what goes wrong without a sound
+  check login NAME ADDRESS            tell when it no longer asks for a login
+  check backup NAME FOLDER [-host HOST] [-every hour|day|week|month|HOURS]
+                                      tell when no new file came for too long
+  check now [NAME]...                 look right now
+  check remove NAME
+
+Get things going again
+  fixes                               what the agent can start again, and how
+  fixes on|off                        let it, for you and for paired phones
+  fixes find                          find out again how everything runs
+  fix NAME                            start it again, now
 
 Keys and phones
   keys fetch [-user NAME] [-all]      read API keys from the services
@@ -86,7 +100,8 @@ func runCommand(cfgPath string, args []string) error {
 	run, ok := map[string]command{
 		"status": (*cli).status, "services": (*cli).services, "hosts": (*cli).hosts, "service": (*cli).service, "host": (*cli).host,
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
-		"backup": (*cli).backup, "restore": (*cli).restore,
+		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
+		"fixes": (*cli).fixes, "fix": (*cli).fix,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)

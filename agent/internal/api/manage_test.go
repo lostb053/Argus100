@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
+	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -37,7 +39,11 @@ func managed(t *testing.T) http.Handler {
 	t.Helper()
 	db, st := openStore(t)
 	m := services.NewMonitor(st, db, slog.New(slog.DiscardHandler))
-	return Handler(staticSource{}, nil, Services{Store: st, Monitor: m, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, token, "1", time.Unix(0, 0))
+	g, err := guard.New(db, []guard.Machine{{Name: "pc", Local: true, Folders: collect.NewLocal(nil, nil)}}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Handler(staticSource{}, Logs{}, Services{Store: st, Monitor: m, Guard: g, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, token, "1", time.Unix(0, 0))
 }
 
 func call(h http.Handler, method, path, body, from, auth string) *httptest.ResponseRecorder {
@@ -64,6 +70,7 @@ func TestOnlyThisComputerManages(t *testing.T) {
 		{"GET", "/v1/manage"}, {"PUT", "/v1/services/a"}, {"DELETE", "/v1/services/a"}, {"PUT", "/v1/hosts/a"}, {"DELETE", "/v1/hosts/a"},
 		{"PUT", "/v1/order"}, {"POST", "/v1/services/discover"}, {"POST", "/v1/services/import"}, {"POST", "/v1/keys/fetch"}, {"PUT", "/v1/keys/sharing"},
 		{"GET", "/v1/pairing"}, {"POST", "/v1/pairing"}, {"DELETE", "/v1/pairing"},
+		{"GET", "/v1/checks"}, {"PUT", "/v1/checks/a"}, {"DELETE", "/v1/checks/a"}, {"POST", "/v1/checks/a/look"},
 	}
 	for _, r := range routes {
 		if c := call(h, r[0], r[1], "{}", other, token).Code; c != http.StatusForbidden {
@@ -109,7 +116,7 @@ func TestManageServices(t *testing.T) {
 }
 
 func TestServicesUnavailable(t *testing.T) {
-	h := Handler(staticSource{}, nil, Services{}, token, "1", time.Unix(0, 0))
+	h := Handler(staticSource{}, Logs{}, Services{}, token, "1", time.Unix(0, 0))
 	if c := call(h, "GET", "/v1/services", "", here, token).Code; c != http.StatusServiceUnavailable {
 		t.Errorf("code = %d", c)
 	}
@@ -138,7 +145,7 @@ func TestListOffersTerminals(t *testing.T) {
 func TestBackupAndRestore(t *testing.T) {
 	_, st := openStore(t)
 	restarts, got := 0, ""
-	h := Handler(staticSource{}, nil, Services{Store: st, Backups: Backups{
+	h := Handler(staticSource{}, Logs{}, Services{Store: st, Backups: Backups{
 		Write: func(w io.Writer, password string) error {
 			if password == "" {
 				return errors.New("no password")

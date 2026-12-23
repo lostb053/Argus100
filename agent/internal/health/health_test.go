@@ -42,6 +42,35 @@ func TestProblemsIgnoreStaleNumbers(t *testing.T) {
 	}
 }
 
+func TestDiskLevel(t *testing.T) {
+	for _, tc := range []struct {
+		used, days float64 // no days when 0
+		level      Level
+		text       string
+	}{
+		{40, 0, OK, "40% full"},
+		{40, 12, OK, "40% full"}, // no reason to worry yet
+		{40, 6.4, Warn, "will be full in about 6 days"},
+		{85, 1, Warn, "will be full in about 24 hours"},
+		{85, 0.04, Warn, "will be full in about 1 hour"},
+		{85, 0.001, Warn, "will be full within the hour"},
+		{94, 0, Crit, "94% full"},
+		{94, 2, Crit, "94% full, and completely in about 2 days"},
+	} {
+		d := collect.Disk{Mount: "/", UsedPercent: tc.used}
+		if tc.days > 0 {
+			d.FullInDays = &tc.days
+		}
+		if l, text := DiskLevel(d); l != tc.level || text != tc.text {
+			t.Errorf("%v%%, full in %v days: %v %q, want %v %q", tc.used, tc.days, l, text, tc.level, tc.text)
+		}
+		problems := Problems([]collect.Snapshot{{Name: "pc", OK: true, Disks: []collect.Disk{d}}})
+		if soon := tc.level == Warn; soon != (len(problems) == 1 && problems[0].Key == "pc:disk:/:soon") {
+			t.Errorf("%v%%, full in %v days: problems %+v", tc.used, tc.days, problems)
+		}
+	}
+}
+
 func TestFullestDisk(t *testing.T) {
 	if d := FullestDisk(snap("pc", true, 0, 10, 70, 30)); d == nil || d.UsedPercent != 70 {
 		t.Fatalf("fullest = %+v", d)
@@ -59,9 +88,10 @@ func TestDrives(t *testing.T) {
 		{Device: "sdb", Passed: &yes, Pending: 2},
 		{Device: "sdc", Model: "Old SSD", Passed: &yes, WearPercent: &worn},
 		{Device: "sdd", Error: "not permitted"}, // unread is not a problem
+		{Device: "sde", Passed: &yes, Reallocated: 12, NewlyBad: 8},
 	}
 	p := Problems([]collect.Snapshot{s})
-	if len(p) != 2 || p[0].Key != "server:drive:sdb" || p[0].Level != Warn || p[1].Text != "server drive Old SSD has used 95% of its write endurance" {
+	if len(p) != 3 || p[2].Text != "server drive sde is going bad: 8 more bad sectors within a month, 12 in all" || p[0].Key != "server:drive:sdb" || p[0].Level != Warn || p[1].Text != "server drive Old SSD has used 95% of its write endurance" {
 		t.Fatalf("problems = %+v", p)
 	}
 	if HostLevel(s) != Warn {

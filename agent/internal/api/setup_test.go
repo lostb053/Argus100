@@ -11,7 +11,7 @@ import (
 func TestSetup(t *testing.T) {
 	restarts := 0
 	var put MachineChange
-	h := Handler(staticSource{}, nil, Services{Setup: Setup{
+	h := Handler(staticSource{}, Logs{}, Services{Setup: Setup{
 		State: func() (State, error) { return State{}, nil },
 		Put:   func(m MachineChange) error { put = m; return nil },
 		Delete: func(name string) error {

@@ -14,7 +14,6 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.util.Base64
 import javax.crypto.Cipher
-import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -135,6 +134,12 @@ object AgentServices {
         return out
     }
 
+    /** The ID this phone has for a service of [agent], from the agent's own: that of its [twins], or one made from both. */
+    fun idHere(cfg: Config, agent: String, catalog: AgentCatalog?): (String) -> String {
+        val mine = catalog?.let { twins(cfg, it) }.orEmpty().entries.associate { (mine, theirs) -> theirs to mine }
+        return { mine[it] ?: "$agent:$it" }
+    }
+
     /** The phone's own copies that can go because the agent covers them. One with a key the agent doesn't share stays. */
     fun replaceable(cfg: Config, catalog: AgentCatalog): List<Service> {
         val twins = twins(cfg, catalog)
@@ -197,19 +202,12 @@ object AgentServices {
     fun openKeys(body: String, secret: String): Map<String, String> {
         val o = JSONObject(body)
         fun bytes(name: String) = Base64.getDecoder().decode(o.getString(name))
-        val info = KEYS_INFO.toByteArray()
-        // HKDF-SHA256 (RFC 5869) for one block of output.
-        val prk = hmac(bytes("salt"), Base64.getUrlDecoder().decode(secret))
-        val key = hmac(prk, info + 1.toByte())
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, bytes("nonce")))
-        c.updateAAD(info)
+        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(derive(secret, bytes("salt"), KEYS_INFO), "AES"), GCMParameterSpec(GCM_TAG_BITS, bytes("nonce")))
+        c.updateAAD(KEYS_INFO.toByteArray())
         val keys = JSONObject(String(c.doFinal(bytes("data")), Charsets.UTF_8))
         return keys.keys().asSequence().associateWith { keys.getString(it) }
     }
-
-    private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
-        Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(data) }
 
     /**
      * Asks the agent at [base] for its services, and for their keys if it shares them. [old] is the last answer, whose
