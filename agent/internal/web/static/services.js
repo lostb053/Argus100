@@ -515,14 +515,20 @@ async function pairDialog() {
             button("Copy as text", "ghost small", async () => {
               try { await navigator.clipboard.writeText(code.link); copied.textContent = "Copied"; } catch { copied.textContent = "Copying is blocked here"; }
             }),
-            button("Revoke key access", "ghost small", async () => {
-              if (!confirm("Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the host. They still see status and services: to end that too, change the token in config.yaml. Continue?")) return;
-              try { await api("DELETE", "/v1/pairing"); $("#dialog").close(); } catch (e) { copied.textContent = e.message; }
-            }), copied),
+            button("Revoke key access", "ghost small", revokeDialog), copied),
         ],
       });
       return false;
     },
+  });
+}
+
+function revokeDialog() {
+  openDialog({
+    title: "Revoke key access?",
+    content: el("p", {}, "Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the host. They still see status and services: to end that too, change the token in config.yaml."),
+    save: "Revoke",
+    onSave: () => api("DELETE", "/v1/pairing"),
   });
 }
 
