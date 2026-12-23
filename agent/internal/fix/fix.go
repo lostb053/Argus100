@@ -300,6 +300,9 @@ func (f *Fixer) find(ctx context.Context, all bool) {
 	if !on {
 		return
 	}
+	if all {
+		f.lookAgain(ctx)
+	}
 	next := saved{Ways: map[string]known{}, Allow: maps.Clone(was.Allow)}
 	asked := map[string][]thing{}
 	for _, t := range f.things() {
@@ -329,6 +332,18 @@ func (f *Fixer) find(ctx context.Context, all bool) {
 	if err := f.keep(next); err != nil {
 		f.log.Error("remembering how things run", "err", err)
 	}
+}
+
+// lookAgain checks what was down a moment ago. Somebody may just have started it
+// by hand, and only what runs shows how it does.
+func (f *Fixer) lookAgain(ctx context.Context) {
+	var wg sync.WaitGroup
+	for _, t := range f.things() {
+		if id, ok := strings.CutPrefix(t.key, "service:"); ok && !t.up {
+			wg.Go(func() { f.services.Check(ctx, id) })
+		}
+	}
+	wg.Wait()
 }
 
 func (f *Fixer) due(k known, machine string) bool {
@@ -607,6 +622,7 @@ type job struct {
 	*Fixer
 	thing thing
 	known known
+	tried bool // to start it, so that is worth remembering
 }
 
 func (f *Fixer) begin(key string) (*job, error) {
@@ -642,6 +658,7 @@ func (j *job) run(ctx context.Context) (string, error) {
 		return name + " is fine again already", nil
 	}
 	began := j.now()
+	j.tried = true
 	err := j.thing.machine.Starter.Start(ctx, j.known.Way)
 	switch {
 	case errors.Is(err, collect.ErrRuns):
@@ -673,13 +690,15 @@ func (j *job) run(ctx context.Context) (string, error) {
 
 // end notes how it went.
 func (f *Fixer) end(j *job, from string, err error) {
-	kind, text := eyes.EventFix, "started again by Argus"+from
-	if err != nil {
-		kind, text = eyes.EventUnfixed, "couldn't be started again by Argus"+from
-	}
-	f.log.Info("fix", "what", j.thing.name, "host", j.thing.machine.Name, "kind", j.known.Way.Kind, "result", text, "err", err)
-	if err := eyes.Add(f.db, eyes.Event{At: f.now().Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
-		f.log.Error("remembering a fix", "err", err)
+	if j.tried {
+		kind, text := eyes.EventFix, "started again by Argus"+from
+		if err != nil {
+			kind, text = eyes.EventUnfixed, "couldn't be started again by Argus"+from
+		}
+		f.log.Info("fix", "what", j.thing.name, "host", j.thing.machine.Name, "kind", j.known.Way.Kind, "result", text, "err", err)
+		if err := eyes.Add(f.db, eyes.Event{At: f.now().Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
+			f.log.Error("remembering a fix", "err", err)
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -687,10 +706,14 @@ func (f *Fixer) end(j *job, from string, err error) {
 }
 
 func seconds(d time.Duration) string {
-	if n := int(d.Round(time.Second).Seconds()); n != 1 {
+	switch n := int(d.Round(time.Second).Seconds()); n {
+	case 0:
+		return "a moment"
+	case 1:
+		return "a second"
+	default:
 		return fmt.Sprintf("%d seconds", n)
 	}
-	return "a second"
 }
 
 // well looks whether the problem is gone.

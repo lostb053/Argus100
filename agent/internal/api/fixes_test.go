@@ -119,6 +119,17 @@ func TestFixes(t *testing.T) {
 	step("PUT", "/v1/fixes", `{"on":false}`, here, 200, `{"on":false,"fixes":[],"allow":[]}`)
 }
 
+// The Argus app has the same numbers in its own test (FixesTest.kt).
+func TestFixProof(t *testing.T) {
+	secret := make([]byte, 32)
+	for i := range secret {
+		secret[i] = byte(i)
+	}
+	if got := base64.StdEncoding.EncodeToString(fixProof(secret, "CHALLENGE", "service:shop")); got != "0ARYmhpevbJwmy2I+ZXqr8Z10Dx6/PwJ0Mmtu5Hx/ro=" {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestChallenges(t *testing.T) {
 	now := time.Unix(0, 0)
 	c := &challenges{now: func() time.Time { return now }, open: map[string]time.Time{}}

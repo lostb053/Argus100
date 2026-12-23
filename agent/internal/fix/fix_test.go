@@ -33,11 +33,18 @@ type home struct {
 	// heals says what is up again once something was started.
 	heals  func(*home)
 	looked int
+	// byHand is what somebody has just started without the agent.
+	byHand string
 }
 
 func (h *home) Now() *services.List { h.mu.Lock(); defer h.mu.Unlock(); return h.list }
 
 func (h *home) Check(_ context.Context, id string) bool {
+	h.mu.Lock()
+	if id == h.byHand {
+		h.set(id, true)
+	}
+	h.mu.Unlock()
 	for _, s := range h.Now().Services {
 		if s.ID == id {
 			return s.Status.Online
@@ -193,6 +200,13 @@ func TestFindingOut(t *testing.T) {
 		t.Errorf("got  %v\nwant %v", does, want)
 	}
 
+	// Asked to look again, it notices what was started a moment ago.
+	h.byHand, h.ways[5555] = "late", collect.Way{Kind: collect.WayProgram, Name: "late", Path: "/opt/late", Port: 5555}
+	f.Find(t.Context())
+	if got := f.marks("service:late")["service:late"]; got != Start {
+		t.Errorf("got %q for what was just started by hand", got)
+	}
+
 	// Another start of the agent still knows, and doesn't ask again at once.
 	h.askedFor = nil
 	f = h.fixer(t, db)
@@ -206,7 +220,7 @@ func TestFindingOut(t *testing.T) {
 	h.snaps[0].Units = append(slices.Clone(h.snaps[0].Units), collect.Unit{Kind: collect.UnitDocker, Name: "films", ID: "123", State: "running", Up: true, Ports: []string{"7878-7880→7878-7880/tcp"}})
 	delete(h.ways, 8096)
 	f.find(t.Context(), false)
-	if got := f.saved.Ways["service:films"].Way; got != (collect.Way{Kind: collect.UnitDocker, Name: "films"}) || !slices.Equal(h.askedFor, []string{"8096", "9000", "backup"}) {
+	if got := f.saved.Ways["service:films"].Way; got != (collect.Way{Kind: collect.UnitDocker, Name: "films"}) || !slices.Equal(h.askedFor, []string{"5555", "8096", "9000", "backup"}) {
 		t.Errorf("got %+v, and asked for %v", got, h.askedFor)
 	}
 	if got := f.marks("service:video")["service:video"]; got != "" {
@@ -256,14 +270,14 @@ func TestFix(t *testing.T) {
 
 		h.set("music", false)
 		h.heals = func(h *home) { h.set("music", true) }
-		if got := try("service:music"); got != "Music answers again after 0 seconds" || h.looked != 1 {
+		if got := try("service:music"); got != "Music answers again after a moment" || h.looked != 1 {
 			t.Errorf("got %q, and looked %d times", got, h.looked)
 		}
 		h.heals = func(h *home) {
 			h.snaps = slices.Clone(h.snaps)
 			h.snaps[0].Units = []collect.Unit{{Kind: collect.UnitDocker, Name: "cache", State: "running", Up: true}}
 		}
-		if got := try("pc:unit:cache"); got != "cache runs again after 0 seconds" {
+		if got := try("pc:unit:cache"); got != "cache runs again after a moment" {
 			t.Errorf("got %q", got)
 		}
 
@@ -283,7 +297,7 @@ func TestFix(t *testing.T) {
 		}
 	})
 	texts, err := data.Column(db, `SELECT kind || ': ' || name || ' ' || text FROM events ORDER BY id`)
-	if err != nil || len(texts) != 7 || texts[1] != "unfixed: Films couldn't be started again by Argus, from a phone" || texts[2] != "fix: Films started again by Argus, from a phone" {
+	if err != nil || len(texts) != 6 || texts[0] != "unfixed: Films couldn't be started again by Argus, from a phone" || texts[1] != "fix: Films started again by Argus, from a phone" {
 		t.Errorf("got %q, %v", texts, err)
 	}
 }
