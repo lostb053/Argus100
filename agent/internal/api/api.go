@@ -15,7 +15,6 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
-	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/web"
 )
 
@@ -57,14 +56,9 @@ type Host struct {
 	Level health.Level `json:"level"`
 }
 
-func newStatus(agent AgentInfo, snaps []collect.Snapshot, mon *services.Monitor) Status {
-	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: health.Problems(snaps)}
-	var list *services.List
-	if mon != nil {
-		st.Problems = append(st.Problems, mon.Problems()...)
-		list = mon.Now()
-	}
-	st.Eyes = eyes.Look(snaps, list)
+func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
+	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: append(health.Problems(snaps), svc.Problems()...)}
+	st.Eyes = eyes.Look(snaps, svc.now(), svc.checks())
 	for i, s := range snaps {
 		st.Hosts[i] = Host{Snapshot: s, Level: health.HostLevel(s)}
 	}
@@ -95,12 +89,12 @@ func Handler(src SnapshotSource, logs Logs, svc Services, token, version string,
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version})
 	})
 	mux.Handle("GET /v1/status", requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots(), svc.Monitor))
+		writeJSON(w, http.StatusOK, newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots(), svc))
 	})))
 	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.Report(r.Context()) })))
 	mux.Handle("GET /v1/history", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.History(r.Context(), period(r)) })))
 	mux.Handle("GET /v1/rewind", requireToken(token, logHandler(logs.Past != nil, func(r *http.Request) (any, error) {
-		return logs.rewind(r.Context(), period(r), newStatus(AgentInfo{}, src.Snapshots(), svc.Monitor).Eyes)
+		return logs.rewind(r.Context(), period(r), newStatus(AgentInfo{}, src.Snapshots(), svc).Eyes)
 	})))
 	return mux
 }

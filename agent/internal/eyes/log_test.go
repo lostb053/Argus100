@@ -64,7 +64,7 @@ func (f *film) jellyfin(up bool) {
 
 func (f *film) rewind(period time.Duration) *Rewind {
 	f.t.Helper()
-	r, err := f.log.Rewind(f.t.Context(), period, Look(f.scene.Snaps, f.scene.Services))
+	r, err := f.log.Rewind(f.t.Context(), period, Look(f.scene.Snaps, f.scene.Services, f.scene.Checks))
 	if err != nil {
 		f.t.Fatal(err)
 	}

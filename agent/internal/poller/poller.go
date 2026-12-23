@@ -31,6 +31,16 @@ func (t Target) collectors() []collect.Collector {
 // Local reports whether this is the machine the agent runs on.
 func (t Target) Local() bool { return t.Collector.Source() == collect.SourceLocal }
 
+// Folders returns a way to look into the machine's folders, or nil.
+func (t Target) Folders() collect.FolderReader {
+	for _, c := range t.collectors() {
+		if r, ok := c.(collect.FolderReader); ok {
+			return r
+		}
+	}
+	return nil
+}
+
 // Close closes every route.
 func (t Target) Close() {
 	for _, c := range t.collectors() {

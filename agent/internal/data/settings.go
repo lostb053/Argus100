@@ -10,6 +10,7 @@ import (
 const (
 	SettingShareKeys = "share-keys" // bool: paired phones may read the keys
 	SettingDocker    = "docker"     // []string: hosts whose containers are listed
+	SettingChecks    = "checks"     // []guard.Check: addresses and backups to look after
 )
 
 // Setting reads a setting into v, which stays as it is when there is none.

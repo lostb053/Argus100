@@ -33,6 +33,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/licences"
 	"github.com/lostb053/Argus100/agent/internal/poller"
@@ -167,8 +168,8 @@ type agent struct {
 	poller  *poller.Poller
 	dataDir string
 	log     *slog.Logger
-	// services is empty until serve opens it.
-	services atomic.Pointer[services.Monitor]
+	// services is empty until serve opens them.
+	services atomic.Pointer[api.Services]
 	docker   dockerSwitches
 	// canAutostart is set for the tray app.
 	canAutostart bool
@@ -271,7 +272,7 @@ func (a *agent) serve(ctx context.Context) error {
 	if a.db != nil {
 		past := eyes.NewLog(a.db)
 		logs = api.Logs{Reliability: a.openReliability(), Past: past}
-		remember = func(ctx context.Context) { a.remember(ctx, past, svc.Monitor) }
+		remember = func(ctx context.Context) { a.remember(ctx, past, svc) }
 	}
 	srv := &http.Server{
 		Handler:           api.Handler(a.poller, logs, svc, a.cfg.Token, version, time.Now()),
@@ -309,6 +310,9 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Monitor != nil {
 			wg.Go(func() { svc.Monitor.Run(ctx) })
 		}
+		if svc.Guard != nil {
+			wg.Go(func() { svc.Guard.Run(ctx) })
+		}
 		wg.Go(func() { remember(ctx) })
 		a.poller.Run(ctx)
 		wg.Wait()
@@ -345,12 +349,10 @@ func (a *agent) machines() []string {
 const lookEvery = time.Minute
 
 // remember notes how everything is, for looking back at it.
-func (a *agent) remember(ctx context.Context, l *eyes.Log, mon *services.Monitor) {
+func (a *agent) remember(ctx context.Context, l *eyes.Log, svc api.Services) {
 	scene := func() eyes.Scene {
 		s := eyes.Scene{Snaps: a.poller.Snapshots(), Agent: version}
-		if mon != nil {
-			s.Services, s.About = mon.Now(), mon.About()
-		}
+		svc.Look(&s)
 		return s
 	}
 	err := l.Learn(ctx, scene().Services, a.machines())
@@ -415,8 +417,22 @@ func (a *agent) openServices() api.Services {
 	}
 	svc.Backups = api.Backups{Write: a.writeBackup, Restore: a.stageRestore, Restart: a.requestRestart}
 	svc.Store, svc.Monitor = store, services.NewMonitor(store, a.db, a.log)
-	a.services.Store(svc.Monitor)
+	if svc.Guard, err = guard.New(a.db, a.folders(), a.log); err != nil {
+		a.log.Error("no checks of logins and backups", "err", err)
+	}
+	a.services.Store(&svc)
 	return svc
+}
+
+// folders returns the machines whose folders can be looked into.
+func (a *agent) folders() []guard.Machine {
+	out := []guard.Machine{}
+	for _, t := range a.targets {
+		if f := t.Folders(); f != nil {
+			out = append(out, guard.Machine{Name: t.Name, Local: t.Local(), Folders: f})
+		}
+	}
+	return out
 }
 
 // writeBackup adds the SSH keys and host keys that are in files, so the backup
@@ -474,10 +490,10 @@ func (a *agent) setDriveReader(on bool) error {
 	return nil
 }
 
-// serviceProblems lists services that are down, for the tray.
+// serviceProblems lists what is wrong with the services and checks, for the tray.
 func (a *agent) serviceProblems() []health.Problem {
-	if m := a.services.Load(); m != nil {
-		return m.Problems()
+	if s := a.services.Load(); s != nil {
+		return s.Problems()
 	}
 	return nil
 }

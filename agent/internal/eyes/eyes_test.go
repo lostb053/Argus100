@@ -48,13 +48,13 @@ func TestLook(t *testing.T) {
 		"server:unit:nginx unit nginx server crit is not running (failed)",
 	}
 	var got []string
-	for _, e := range Look(snaps, list) {
+	for _, e := range Look(snaps, list, nil) {
 		got = append(got, strings.Join([]string{e.Key, e.Kind, e.Name, e.Host, e.Level.String(), e.Note}, " "))
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("eyes are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if Look(nil, nil) == nil {
+	if Look(nil, nil, nil) == nil {
 		t.Error("no eyes should be an empty list, not null")
 	}
 }

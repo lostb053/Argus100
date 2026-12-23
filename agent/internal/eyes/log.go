@@ -28,6 +28,7 @@ const (
 type Scene struct {
 	Snaps    []collect.Snapshot
 	Services *services.List // or nil
+	Checks   []Eye
 	About    map[string]services.About
 	// Agent is its own version.
 	Agent string
@@ -76,7 +77,7 @@ func (l *Log) Note(ctx context.Context, s Scene) error {
 		}
 	}
 	now := l.now()
-	writes := append(l.awake(now.Unix()), l.lookAt(Look(s.Snaps, s.Services), now.Unix())...)
+	writes := append(l.awake(now.Unix()), l.lookAt(Look(s.Snaps, s.Services, s.Checks), now.Unix())...)
 	more, err := l.happened(s, now)
 	if err != nil {
 		return err

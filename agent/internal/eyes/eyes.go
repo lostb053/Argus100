@@ -19,6 +19,10 @@ const (
 	KindDrive     = "drive" // the hardware: how healthy it is
 	KindContainer = "container"
 	KindUnit      = "unit" // a watched system service
+
+	// See package guard for these.
+	KindLogin  = "login"  // an address that must ask for a login
+	KindBackup = "backup" // a folder that must keep getting new files
 )
 
 // Eye is one thing that is watched.
@@ -36,16 +40,17 @@ type Eye struct {
 	Note string `json:"note"`
 }
 
-// Look lists every service, then every machine with its disks and drives, then
-// the containers and watched system services. Those that nobody watches, such as
-// a failed systemd unit that never mattered, are left out.
-func Look(snaps []collect.Snapshot, list *services.List) []Eye {
+// Look lists every service, then the checks, then every machine with its disks
+// and drives, then the containers and watched system services. Those that nobody
+// watches, such as a failed systemd unit that never mattered, are left out.
+func Look(snaps []collect.Snapshot, list *services.List, checks []Eye) []Eye {
 	out := []Eye{}
 	if list != nil {
 		for _, s := range list.Services {
 			out = append(out, ofService(s, list.Hosts))
 		}
 	}
+	out = append(out, checks...)
 	for _, s := range snaps {
 		see := func(kind, key, name string, l health.Level, note string) {
 			if !s.OK && kind != KindMachine {
