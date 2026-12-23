@@ -101,6 +101,9 @@ public sealed class Tail : Panel
     /// <summary>Has all eyes look at something else than the pointer, or no longer.</summary>
     public void Watch(Avalonia.Point? at) => feathers.Watch(at);
 
+    /// <summary>Has all eyes look at one feather, which beats while what it stands for is being started. Or at none.</summary>
+    public void Wake(string? key) => feathers.Wake(key);
+
     /// <summary>Makes the feathers sway, as time rushes past.</summary>
     public void Push(double wind) => feathers.Push(wind);
 
@@ -239,6 +242,7 @@ public sealed class Tail : Panel
         double wave = double.PositiveInfinity; // for how long a wave of blinking has been going
         double lean, leaning; // how far the outermost feathers have swayed, in degrees, and how fast
         Avalonia.Point? wanted, set; // what the eyes look at, and what they were told to
+        string? waking; // the key of what is being started
         Avalonia.Point look;
         double gaze; // from straight ahead to right at it
 
@@ -321,6 +325,14 @@ public sealed class Tail : Panel
             frames.Start();
         }
 
+        public void Wake(string? key)
+        {
+            if (key == waking || !Motion.Allowed) return;
+            waking = key;
+            wanted = set;
+            frames.Start();
+        }
+
         public void Push(double wind)
         {
             if (!Motion.Allowed) return;
@@ -349,6 +361,11 @@ public sealed class Tail : Panel
             var moves = swings || opened < Opened || wave < Waving + Blinking;
             foreach (var f in lit)
             {
+                if (waking is not null && f.Item.Key == waking)
+                {
+                    wanted = At(f);
+                    if (f.Flare < 0) f.Flare = 0;
+                }
                 if (f.Mix < 1) f.Mix = Math.Min(1, f.Mix + seconds / Turning);
                 if (f.Flare >= 0 && (f.Flare += seconds) > Flaring) f.Flare = -1;
                 moves |= f.Mix < 1 || f.Flare >= 0;
@@ -521,7 +538,7 @@ public sealed class Tail : Panel
             var scale = f.Place.Scale * Unit * (big ? 1.55 : f.ScaleBefore + (f.Scale - f.ScaleBefore) * f.Mix);
             if (f.Flare >= 0)
             {
-                scale *= 1 + 1.1 * Math.Exp(-4.5 * f.Flare) * Math.Sin(9 * f.Flare);
+                scale *= 1 + (f.Item.Key == waking ? 0.45 : 1.1) * Math.Exp(-4.5 * f.Flare) * Math.Sin(9 * f.Flare);
                 var t = f.Flare / Flaring;
                 var color = (f.Skin ?? f.Before)?.Color ?? Palette.GreyColor;
                 c.DrawEllipse(null, new ImmutablePen(new ImmutableSolidColorBrush(color, 0.7 * (1 - t)), 2 * (1 - t) + 0.5), at, (12 + 46 * Math.Sqrt(t)) * Unit, (12 + 46 * Math.Sqrt(t)) * Unit);

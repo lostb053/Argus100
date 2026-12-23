@@ -7,7 +7,8 @@ namespace Argus.Desktop;
 
 public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes);
 public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
-public sealed record Problem(string Key, string Host, string Level, string Text);
+/// <summary>Fix is what the agent can do about it: start, restart, or busy while it does. Empty if nothing.</summary>
+public sealed record Problem(string Key, string Host, string Level, string Text, string? Fix);
 
 /// <summary>
 /// One thing that is watched, for the hundred eyes. Level is unknown when it can't be seen or is switched off,
@@ -78,6 +79,17 @@ public sealed record Check(
 public sealed record NewestFile(string Name, DateTimeOffset Modified);
 public sealed record CheckMachine(string Name, bool Local);
 
+/// <summary>What the agent can start again, and what has to be run once so that it may start more.</summary>
+public sealed record FixList(bool On, List<Fix> Fixes, List<Allow> Allow);
+/// <summary>Does is what is run for it. Denied means that the agent may not do that yet. Note says why nothing can be done.</summary>
+public sealed record Fix(string Key, string Name, string Host, string? Kind, string? Does, bool Denied, string? Note)
+{
+    /// <summary>Whether one click is enough.</summary>
+    [JsonIgnore] public bool Ready => !string.IsNullOrEmpty(Kind) && !Denied;
+}
+public sealed record Allow(string Host, string Command, bool Windows);
+public sealed record Fixed(string Text);
+
 public sealed record History(DateTimeOffset From, DateTimeOffset To, long StepSec, List<HostHistory> Hosts);
 public sealed record HostHistory(string Name, List<Point> Points);
 public sealed record Point(long At, double Cpu, double Memory);
@@ -121,6 +133,7 @@ public sealed record ServiceChange(
     string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey,
     // Missing keeps the saved key.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey);
+public sealed record FixThis(string Key);
 public sealed record CheckChange(string Kind, string Name, string? Url, string? Host, string? Path, int Hours);
 public sealed record FetchKeys(string User, string Password, bool OnlyMissing);
 public sealed record PairWith(List<string> Addresses);
@@ -132,6 +145,9 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(ServiceTypes))]
 [JsonSerializable(typeof(CheckList))]
 [JsonSerializable(typeof(CheckChange))]
+[JsonSerializable(typeof(FixList))]
+[JsonSerializable(typeof(FixThis))]
+[JsonSerializable(typeof(Fixed))]
 [JsonSerializable(typeof(History))]
 [JsonSerializable(typeof(Rewind))]
 [JsonSerializable(typeof(Reliability))]

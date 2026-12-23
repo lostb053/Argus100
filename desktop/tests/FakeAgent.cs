@@ -27,6 +27,11 @@ public sealed class FakeAgent : IDisposable
     /// <summary>Nothing was set up to be checked yet.</summary>
     public bool Unchecked { get; init; }
     public bool Network { get; set; } = true;
+    /// <summary>The agent may start again what stopped.</summary>
+    public bool Mends { get; set; }
+    /// <summary>What a fix waits for.</summary>
+    public Task Mending { get; set; } = Task.CompletedTask;
+    bool mended;
 
     public FakeAgent()
     {
@@ -49,9 +54,14 @@ public sealed class FakeAgent : IDisposable
             HttpListenerContext c;
             try { c = await listener.GetContextAsync(); }
             catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
-            try { await Answer(c); }
-            catch (HttpListenerException) { } // the window went away
+            _ = Safely(c);
         }
+    }
+
+    async Task Safely(HttpListenerContext c)
+    {
+        try { await Answer(c); }
+        catch (HttpListenerException) { } // the window went away
     }
 
     async Task Answer(HttpListenerContext c)
@@ -64,6 +74,7 @@ public sealed class FakeAgent : IDisposable
         {
             var text = await new StreamReader(c.Request.InputStream).ReadToEndAsync();
             Changes.Enqueue((request, text.StartsWith('{') ? JsonDocument.Parse(text).RootElement.Clone() : default));
+            if (request == "POST /v1/fix") await Mending;
             if (Refuse is { } why) (code, body, Refuse) = (400, new { error = why }, null);
             else body = Change(request);
         }
@@ -78,10 +89,14 @@ public sealed class FakeAgent : IDisposable
     {
         if (request.StartsWith("PUT /v1/machines/", StringComparison.Ordinal) || request is "PUT /v1/setup/network" or "POST /v1/update") started = DateTimeOffset.Now;
         if (request == "PUT /v1/setup/network") Network = true;
+        if (request == "PUT /v1/fixes") Mends = Changes.Last().Body.GetProperty("on").GetBoolean();
+        if (request == "POST /v1/fix") mended = true;
         return request switch
         {
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
+            "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
+            "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
             _ when request.Contains("/v1/checks/", StringComparison.Ordinal) => Checks(),
             _ => new { ok = true },
         };
@@ -115,8 +130,26 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
+    // The agent on the server runs as somebody who may restart its containers, but not its services.
+    object Fixes()
+    {
+        object Fix(string id, string name, string host, string kind, string does, bool denied = false, string note = "") => new { key = "service:" + id, name, host, kind, does, denied, note };
+        return !Mends ? new { on = false, fixes = Array.Empty<object>(), allow = Array.Empty<object>() } : new
+        {
+            on = true,
+            fixes = new[]
+            {
+                Fix("s1", "Jellyfin", "server", "docker", "docker restart jellyfin"), Fix("s2", "Sonarr", "server", "docker", "docker restart sonarr"), Fix("s4", "Vaultwarden", "server", "docker", "docker restart vaultwarden"),
+                Fix("s5", "Navidrome", "server", "docker", "docker restart navidrome"), Fix("s6", "Home Assistant", "server", "systemd", "systemctl restart home-assistant.service", true),
+                Fix("s7", "Paperless", "desktop", "program", @"C:\Tools\Paperless\paperless.exe"), Fix("s8", "Website", "Server", "", "", note: "Nothing was found that Argus could start"),
+            },
+            allow = new object[] { new { host = "server", command = @"printf '%s\n' 'argus ALL=(root) NOPASSWD: /usr/bin/systemctl restart home-assistant.service' | sudo tee /etc/sudoers.d/argus-agent" } },
+        };
+    }
+
     object? Get(string request, int hours) => request switch
     {
+        "GET /v1/fixes" => Fixes(),
         "GET /v1/status" => Status(),
         "GET /v1/services" => Services(),
         "GET /v1/manage" => new { types = new object[] { new { id = "generic", label = "Website" }, new { id = "jellyfin", label = "Jellyfin", keyHint = "API key", port = 8096, fetch = true }, new { id = "sonarr", label = "Sonarr", keyHint = "API key", port = 8989, fetch = true } } },
@@ -165,7 +198,8 @@ public sealed class FakeAgent : IDisposable
                 },
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
-        var problems = Trouble ? new object[] { new { key = "disk", host = "server", level = "crit", text = "/media is 94% full" }, new { key = "service", host = "", level = "down", text = "Navidrome is down: connection refused" } }
+        var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
+        var problems = Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
         return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems, eyes = Eyes() };
     }
@@ -176,7 +210,7 @@ public sealed class FakeAgent : IDisposable
     {
         if (!Empty)
             foreach (var (id, name) in new[] { ("s1", "Jellyfin"), ("s2", "Sonarr"), ("s3", "Radarr"), ("s4", "Vaultwarden"), ("s5", "Navidrome"), ("s6", "Home Assistant"), ("s7", "Paperless"), ("s8", "Website") })
-                yield return Trouble && id == "s5" ? new("service:" + id, "service", name, "Server", "down: connection refused", "crit") : new("service:" + id, "service", name, "Server", "up");
+                yield return Trouble && id == "s5" && !mended ? new("service:" + id, "service", name, "Server", "down: connection refused", "crit") : new("service:" + id, "service", name, "Server", "up");
         foreach (var c in Looked()) yield return new("check:" + c.Id, c.Kind, c.Name, c.Host, c.Note, c.Level);
         yield return new("desktop:machine", "machine", "desktop", "desktop", "reporting");
         yield return new("desktop:disk:C:", "disk", "C:", "desktop", "61% full");
@@ -238,7 +272,7 @@ public sealed class FakeAgent : IDisposable
         object Service(string id, string name, string type, int servicePort, int ms, double lost = 0) => new
         {
             id, name, type, host = "h1", scheme = "http", port = servicePort, path = "", hasKey = type != "generic",
-            status = Trouble && id == "s5" ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
+            status = Trouble && id == "s5" && !mended ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
             uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0) },
         };
         return new

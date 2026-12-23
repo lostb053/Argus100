@@ -54,6 +54,7 @@
     <Style Selector="Button.primary"><Setter Property="Background" Value="#2EC4A0" /><Setter Property="BorderBrush" Value="#2EC4A0" /><Setter Property="Foreground" Value="#00201A" /></Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#5FDDBE" /><Setter Property="BorderBrush" Value="#5FDDBE" /><Setter Property="Foreground" Value="#00201A" /></Style>
     <Style Selector="Button.danger"><Setter Property="Foreground" Value="#F2545B" /></Style>
+    <Style Selector="Button.small"><Setter Property="Padding" Value="11,5" /><Setter Property="FontSize" Value="13" /></Style>
     <Style Selector="Button.icon"><Setter Property="Padding" Value="7" /></Style>
     <Style Selector="Button.icon"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="#8798A5" /></Style>
     <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#1C2934" /><Setter Property="Foreground" Value="#F2F6F8" /></Style>

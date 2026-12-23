@@ -53,7 +53,7 @@ public sealed record Rewind(DateTimeOffset From, DateTimeOffset To, List<Past> E
 public sealed record Past(string Key, string Kind, string Name, string? Host, List<Was> Was);
 /// <summary>How something was from At on, until the next one.</summary>
 public sealed record Was(long At, string Level, string? Note, bool Gone);
-/// <summary>Kind is restart, update, worse, better, asleep or awake.</summary>
+/// <summary>Kind is restart, update, worse, better, fix, unfixed, asleep or awake.</summary>
 public sealed record Happening(long At, string Key, string Kind, string Level, string Name, string? Host, string Text)
 {
     [JsonIgnore] public string Title => string.IsNullOrEmpty(Host) || Host == Name ? Name : $"{Name} on {Host}";
@@ -61,7 +61,7 @@ public sealed record Happening(long At, string Key, string Kind, string Level, s
     [JsonIgnore] public string Says => Kind == "better" && !char.IsDigit(Text.FirstOrDefault()) ? Text + " again" : Text;
 
     /// <summary>The colour that goes with it.</summary>
-    [JsonIgnore] public IBrush Colour => Kind switch { "worse" or "better" => Palette.ForLevel(Level), "restart" or "update" => Palette.Sky, _ => Palette.InkTertiary };
+    [JsonIgnore] public IBrush Colour => Kind switch { "worse" or "better" => Palette.ForLevel(Level), "restart" or "update" => Palette.Sky, "fix" => Palette.Green, "unfixed" => Palette.Red, _ => Palette.InkTertiary };
 }
 public sealed record Span(long From, long To);
 /// <summary>One of 144 parts of the time. Load is that of the busiest machine.</summary>

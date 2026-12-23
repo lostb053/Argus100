@@ -1,5 +1,6 @@
 using Argus.Desktop.Controls;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -25,6 +26,7 @@ public sealed class Overview : Page
     readonly HappeningRow[] rows;
     readonly StackPanel happenings;
     readonly StackPanel problems = new() { Spacing = 8 };
+    readonly List<(Problem What, int At)> staying = []; // what was just started again says for a moment how it went
     readonly Keyed<Problem, ProblemRow> problemRows;
     readonly Keyed<Machine, MachineCard> machineCards;
     readonly Keyed<Service, ServiceChip> chips;
@@ -40,7 +42,7 @@ public sealed class Overview : Page
 
     public Overview(Session session, MainWindow window) : base(session)
     {
-        problemRows = new(problems, p => p.Key + p.Host + p.Text, p => new ProblemRow(p, () => Go(window, p)), (_, _) => { });
+        problemRows = new(problems, p => p.Key, p => new ProblemRow(p, p => Go(window, p), r => _ = Start(r)), (v, p) => v.Show(p, Session.Status!.Problems.Contains(p)));
         var machines = new Tiles { MinTile = 380 };
         machineCards = new(machines, m => m.Name, m => new MachineCard(m.Name, () => window.OpenMachine(m.Name)), (v, m) => v.Show(m, past?.History));
         var services = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
@@ -145,12 +147,35 @@ public sealed class Overview : Page
         tail.Show(eyes);
         for (var i = 0; i < counters.Length; i++) counters[i].Show([.. eyes.Where(e => e.Side == i)]);
         counters[0].Call(eyes.Exists(e => e.IsCheck) ? "Services and checks" : "Services");
-        problems.IsVisible = s.Problems.Count > 0;
-        problemRows.Show(s.Problems);
+        List<Problem> now = [.. s.Problems];
+        foreach (var (what, at) in staying) if (!now.Exists(p => p.Key == what.Key)) now.Insert(Math.Min(at, now.Count), what);
+        problems.IsVisible = now.Count > 0;
+        problemRows.Show(now);
+        tail.Wake(s.Problems.Find(p => p.Fix == "busy")?.Key ?? staying.Find(x => problemRows.Views[x.What.Key].Asked).What?.Key);
         machineCards.Show(s.Hosts);
         chips.Show(c.Services);
         servicesPart.IsVisible = c.Services.Count > 0;
         welcome.IsVisible = s.Hosts.Count < 2 && c.Services.Count == 0;
+    }
+
+    // Has the agent start it again. The row says how that goes.
+    async Task Start(ProblemRow row)
+    {
+        var what = row.Problem;
+        staying.Add((what, problems.Children.IndexOf(row)));
+        row.Ask();
+        tail.Wake(what.Key);
+        try
+        {
+            var done = await Session.Client.Do(HttpMethod.Post, "/v1/fix", new FixThis(what.Key), Json.Default.FixThis, Json.Default.Fixed);
+            await Session.Refresh();
+            row.Rejoice(done.Text);
+            await Task.Delay(TimeSpan.FromSeconds(4.5));
+            await row.Leave();
+        }
+        catch (Exception e) when (Sheet.Expected(e)) { row.Regret(Sheet.Explain(e)); }
+        staying.RemoveAll(x => x.What.Key == what.Key);
+        Refresh();
     }
 
     async Task Read()
@@ -294,15 +319,89 @@ sealed class HappeningRow : Border
     public void Mark(IReadOnlyList<Happening> all) => Background = shown is not null && all.Contains(shown) ? Palette.Surface3 : Brushes.Transparent;
 }
 
+/// <summary>What is wrong, and a button for what the agent can start again.</summary>
 sealed class ProblemRow : Card
 {
-    public ProblemRow(Problem p, Action open)
+    readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.Red);
+    readonly Pulse pulse = new();
+    readonly TextBlock text = Ui.Label("", "", Palette.Ink), host = Ui.Label("", "muted"), why = Ui.Label("", "small", Palette.InkMuted, wrap: true), going = Ui.Label("Starting…", "muted small");
+    readonly Button start;
+    string? said;
+
+    public Problem Problem { get; private set; }
+
+    /// <summary>Whether it is being started because of a click here.</summary>
+    public bool Asked { get; private set; }
+
+    public ProblemRow(Problem p, Action<Problem> open, Action<ProblemRow> startIt)
     {
-        var bad = p.Level is "crit" or "down";
-        Padding = new Thickness(14, 10);
-        Ui.Clickable(this, p.Text, open);
-        Background = bad ? Palette.RedTint : Palette.AmberTint;
-        Child = Ui.Row(12, Ui.Dot(Palette.ForLevel(p.Level)), Ui.Label(p.Text, "", Palette.Ink), string.IsNullOrEmpty(p.Host) || p.Text.Contains(p.Host, StringComparison.Ordinal) ? null : Ui.Label(p.Host, "muted"));
+        Problem = p;
+        (Padding, MinHeight) = (new Thickness(14, 6), 46);
+        Ui.Clickable(this, p.Text, () => open(Problem));
+        start = Ui.Button("", () => startIt(this), "small");
+        start.Tapped += (_, e) => e.Handled = true; // not a tap on the row
+        why.IsVisible = false;
+        var words = Ui.Column(1, Ui.Row(12, text, host), why);
+        words.VerticalAlignment = VerticalAlignment.Center;
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
+        var end = Ui.Row(12, pulse, going, start);
+        end.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(words, 1);
+        Grid.SetColumn(end, 2);
+        g.Children.AddRange([dot, words, end]);
+        Child = g;
+    }
+
+    /// <param name="still">Whether it is still a problem, and not only here to say how it went.</param>
+    public void Show(Problem p, bool still)
+    {
+        if (still) (Problem, said) = (p, null);
+        Dress();
+    }
+
+    public void Ask()
+    {
+        (Asked, why.IsVisible) = (true, false);
+        Dress();
+    }
+
+    public void Rejoice(string how)
+    {
+        (Asked, said) = (false, how);
+        Dress();
+    }
+
+    public void Regret(string reason)
+    {
+        (Asked, why.IsVisible, why.Text) = (false, true, reason);
+        Dress();
+    }
+
+    public async Task Leave()
+    {
+        if (said is null || !Motion.Allowed) return;
+        Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(220) }];
+        Opacity = 0;
+        await Task.Delay(240);
+        (Transitions, Opacity) = (null, 1);
+    }
+
+    void Dress()
+    {
+        var (p, well) = (Problem, said is not null);
+        var waking = !well && (Asked || p.Fix == "busy");
+        Background = well ? Palette.GreenTint : p.Level is "crit" or "down" ? Palette.RedTint : Palette.AmberTint;
+        text.Text = said ?? p.Text;
+        AutomationProperties.SetName(this, text.Text);
+        (host.IsVisible, host.Text) = (!well && !string.IsNullOrEmpty(p.Host) && !p.Text.Contains(p.Host, StringComparison.Ordinal), p.Host);
+        pulse.IsVisible = well || waking || p.Fix is "start" or "restart";
+        dot.Fill = Palette.ForLevel(well ? "ok" : p.Level);
+        pulse.Show(p.Level, well ? Beat.Well : waking ? Beat.Waking : Beat.None);
+        going.IsVisible = waking;
+        start.IsVisible = !well && !waking && p.Fix is "start" or "restart";
+        var name = why.IsVisible ? "Try again" : p.Fix == "start" ? "Start again" : "Restart";
+        start.Content = name;
+        AutomationProperties.SetName(start, name);
     }
 }
 

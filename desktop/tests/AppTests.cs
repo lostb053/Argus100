@@ -34,10 +34,10 @@ public sealed class AppTests
         return window;
     }
 
-    static async Task Until(Func<bool> done)
+    static async Task Until(Func<bool> done, int seconds = 5)
     {
-        for (var i = 0; i < 200 && !done(); i++) await Task.Delay(25);
-        Assert.True(done(), "it did not happen in 5 seconds");
+        for (var i = 0; i < 40 * seconds && !done(); i++) await Task.Delay(25);
+        Assert.True(done(), $"it did not happen in {seconds} seconds");
     }
 
     static T Named<T>(MainWindow w, string name) where T : Control =>
@@ -98,6 +98,71 @@ public sealed class AppTests
         Assert.True(Says(w, "2 things need your attention"));
         Assert.True(Says(w, "/media is 94% full"));
         await Picture(w, "trouble");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task What_is_down_is_started_again_with_one_click()
+    {
+        var going = new TaskCompletionSource();
+        using var agent = new FakeAgent { Trouble = true, Mends = true, Mending = going.Task };
+        var w = await Open(agent);
+        await Until(() => Says(w, "2 things need your attention"));
+        await Picture(w, "fix");
+        Click(w, "Start again");
+        await Until(() => Says(w, "Starting…"));
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fix"));
+        Assert.Equal("service:s5", Body(agent, "POST /v1/fix").GetProperty("key").GetString());
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        await Picture(w, "fix-going");
+        going.SetResult();
+        await Until(() => Says(w, "Navidrome answers again after 12 seconds"));
+        Assert.True(Says(w, "1 thing needs your attention"));
+        Assert.False(w.Sheets.IsVisible);
+        await Picture(w, "fix-done");
+        await Until(() => !Says(w, "Navidrome answers again"), 10);
+        Assert.True(Says(w, "/media is 94% full"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_fix_that_fails_says_why()
+    {
+        using var agent = new FakeAgent { Trouble = true, Mends = true };
+        var w = await Open(agent);
+        await Until(() => Says(w, "Navidrome is down"));
+        agent.Refuse = "Navidrome was started, but isn't well after a minute. Its own log may say why";
+        Click(w, "Start again");
+        await Until(() => Says(w, "Its own log may say why."));
+        Assert.True(Says(w, "Navidrome is down"));
+        await Picture(w, "fix-failed");
+        Click(w, "Try again");
+        await Until(() => Says(w, "Navidrome answers again after 12 seconds"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Fixes_are_switched_on_first()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var w = await Open(agent);
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        w.Open("Settings");
+        await Until(() => Says(w, "Start again what stopped"));
+        Assert.False(Says(w, "What it can start"));
+        Named<ToggleSwitch>(w, "Start again what stopped").IsChecked = true;
+        await Until(() => Says(w, "5 of 7 things, and 1 more once you allow it"));
+        await Picture(w, "fixes");
+        Click(w, "Show");
+        await Until(() => Says(w, "docker restart navidrome"));
+        Assert.True(Says(w, "server has to allow it once"));
+        Assert.True(Says(w, "Nothing was found that Argus could start"));
+        await Task.Delay(200);
+        await Picture(w, "fixes-list");
+        Click(w, "Look again");
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fixes/find"));
+        w.Open("Overview");
+        await Until(() => Named<Button>(w, "Start again") is not null);
         w.Close();
     }
 
