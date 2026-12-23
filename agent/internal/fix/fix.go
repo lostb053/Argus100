@@ -66,6 +66,11 @@ type Machine struct {
 	Look func(ctx context.Context)
 }
 
+// inReach reports whether something can be run there right now.
+func (m *Machine) inReach(snaps []collect.Snapshot) bool {
+	return m != nil && (m.Local || slices.ContainsFunc(snaps, func(s collect.Snapshot) bool { return s.Name == m.Name && s.OK }))
+}
+
 // Services are the watched ones.
 type Services interface {
 	Now() *services.List
@@ -209,14 +214,16 @@ func (f *Fixer) things() []thing {
 	}
 	for _, s := range snaps {
 		m := f.machine(s.Name)
+		known := m.inReach(snaps) // or else this is how they were
 		for _, u := range s.Units {
 			if !u.Watched || m == nil {
 				continue
 			}
-			t := thing{key: unitKey(s.Name, u), name: u.Name, machine: m, host: s.Name, up: u.Up}
-			if u.Kind == collect.UnitDocker {
+			t := thing{key: unitKey(s.Name, u), name: u.Name, machine: m, host: s.Name, up: u.Up && known}
+			switch {
+			case u.Kind == collect.UnitDocker:
 				t.container = u.Name
-			} else {
+			case known:
 				t.unit = u.Name
 			}
 			out = append(out, t)
@@ -475,7 +482,7 @@ func (f *Fixer) Mark(problems []health.Problem, snaps []collect.Snapshot) {
 		p := &problems[i]
 		if f.busy[p.Key] {
 			p.Fix = Busy
-		} else if k, ok := f.way(p.Key, snaps); ok && !k.Way.Denied {
+		} else if k, ok := f.way(p.Key, snaps); ok && !k.Way.Denied && f.machine(k.Machine).inReach(snaps) {
 			p.Fix = whatFor(k, snaps)
 		}
 	}

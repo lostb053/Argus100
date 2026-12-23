@@ -238,6 +238,31 @@ func TestFindingOut(t *testing.T) {
 	}
 }
 
+// Nothing can be done about what is on a machine that nobody reaches.
+func TestOutOfReach(t *testing.T) {
+	h, db := newHome(), open(t)
+	f := h.fixer(t, db)
+	if err := f.Switch(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	h.snaps = slices.Clone(h.snaps)
+	h.snaps[1].OK, h.askedFor = false, nil
+	h.set("video", false)
+	h.set("chat", false)
+	keys := []string{"service:films", "service:video", "server:unit:backup"}
+	if got, want := f.marks(keys...), map[string]string{keys[0]: Start, keys[1]: "", keys[2]: ""}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	f.Find(t.Context())
+	if !slices.Equal(h.askedFor, []string{"7878"}) {
+		t.Errorf("asked for %v", h.askedFor)
+	}
+	h.snaps[1].OK = true
+	if got := f.marks(keys...); got[keys[1]] != Restart || got[keys[2]] != Restart {
+		t.Errorf("it is back, but got %v", got)
+	}
+}
+
 func TestFix(t *testing.T) {
 	h, db := newHome(), open(t)
 	f := h.fixer(t, db)
