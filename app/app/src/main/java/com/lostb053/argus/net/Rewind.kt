@@ -15,8 +15,6 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
 
 
 
-    /** The last day's CPU and memory by machine, if that is what this is about. */
-    val lastDay: Map<String, LoadHistory>? get() = load.takeIf { it.isNotEmpty() && to - from <= DAY + 60 }
 
 
 
@@ -32,4 +30,4 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
     }
 }
 
-// lint part 1798063081
+// lint part 1798063115
