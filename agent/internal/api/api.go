@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
+	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/web"
 )
 
@@ -34,6 +36,8 @@ type Status struct {
 	Hosts []Host    `json:"hosts"`
 	// Problems is everything worth attention, so clients need no rules of their own.
 	Problems []health.Problem `json:"problems"`
+	// Eyes is everything that is watched, for a picture of all of it at once.
+	Eyes []eyes.Eye `json:"eyes"`
 }
 
 // Host is a snapshot with its verdict.
@@ -42,8 +46,14 @@ type Host struct {
 	Level health.Level `json:"level"`
 }
 
-func newStatus(agent AgentInfo, snaps []collect.Snapshot) Status {
+func newStatus(agent AgentInfo, snaps []collect.Snapshot, mon *services.Monitor) Status {
 	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: health.Problems(snaps)}
+	var list *services.List
+	if mon != nil {
+		st.Problems = append(st.Problems, mon.Problems()...)
+		list = mon.Now()
+	}
+	st.Eyes = eyes.Look(snaps, list)
 	for i, s := range snaps {
 		st.Hosts[i] = Host{Snapshot: s, Level: health.HostLevel(s)}
 	}
@@ -73,11 +83,7 @@ func Handler(src SnapshotSource, rel ReliabilitySource, svc Services, token, ver
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version})
 	})
 	mux.Handle("GET /v1/status", requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		st := newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots())
-		if svc.Monitor != nil {
-			st.Problems = append(st.Problems, svc.Monitor.Problems()...)
-		}
-		writeJSON(w, http.StatusOK, st)
+		writeJSON(w, http.StatusOK, newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots(), svc.Monitor))
 	})))
 	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(rel, func(r *http.Request) (any, error) { return rel.Report(r.Context()) })))
 	mux.Handle("GET /v1/history", requireToken(token, logHandler(rel, func(r *http.Request) (any, error) {

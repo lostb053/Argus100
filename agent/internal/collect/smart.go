@@ -2,6 +2,8 @@ package collect
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +13,12 @@ import (
 // Drive is the SMART health of one physical drive.
 type Drive struct {
 	Device string `json:"device"` // e.g. "sda" or "nvme0n1"
-	Model  string `json:"model,omitempty"`
-	Type   string `json:"type,omitempty"` // "NVMe", "SSD" or "HDD"
-	Size   uint64 `json:"size,omitempty"` // in bytes
+	// ID stays the same when the device name does not. It is made from the
+	// serial number, without giving it away.
+	ID    string `json:"id,omitempty"`
+	Model string `json:"model,omitempty"`
+	Type  string `json:"type,omitempty"` // "NVMe", "SSD" or "HDD"
+	Size  uint64 `json:"size,omitempty"` // in bytes
 	// Passed is the drive's own verdict. Missing when it could not be read.
 	Passed       *bool `json:"passed,omitempty"`
 	TempC        int   `json:"tempC,omitempty"`
@@ -23,6 +28,8 @@ type Drive struct {
 	WearPercent *int `json:"wearPercent,omitempty"`
 	// Reallocated counts bad sectors already replaced with spares.
 	Reallocated int64 `json:"reallocated,omitempty"`
+	// NewlyBad is how many of them were added lately; see package trend.
+	NewlyBad int64 `json:"newlyBad,omitempty"`
 	// Pending counts unreadable sectors waiting to be replaced.
 	Pending int64 `json:"pending,omitempty"`
 	// Uncorrectable counts data errors the drive could not repair.
@@ -91,6 +98,7 @@ type smartJSON struct {
 		Protocol string `json:"protocol"`
 	} `json:"device"`
 	ModelName    string `json:"model_name"`
+	SerialNumber string `json:"serial_number"`
 	RotationRate int    `json:"rotation_rate"`
 	UserCapacity struct {
 		Bytes uint64 `json:"bytes"`
@@ -148,6 +156,7 @@ func parseSmart(device string, raw []byte) Drive {
 		return d
 	}
 	d.Model = j.ModelName
+	d.ID = driveID(j.ModelName, j.SerialNumber)
 	d.Size = j.UserCapacity.Bytes
 	switch {
 	case j.Device.Protocol == "NVMe":
@@ -175,6 +184,14 @@ func parseSmart(device string, raw []byte) Drive {
 		d.WearPercent = &j.EnduranceUsed.CurrentPercent
 	}
 	return d
+}
+
+func driveID(model, serial string) string {
+	if serial == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(model + "\x00" + serial))
+	return hex.EncodeToString(sum[:8])
 }
 
 // setUnread says why there is no verdict.

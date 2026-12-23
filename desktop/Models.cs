@@ -5,9 +5,19 @@ namespace Argus.Desktop;
 
 // What the agent answers. Fields the window doesn't show are left out.
 
-public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems);
+public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes);
 public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
 public sealed record Problem(string Key, string Host, string Level, string Text);
+
+/// <summary>One thing that is watched, for the hundred eyes. Level is unknown when it can't be seen or is switched off.</summary>
+public sealed record Watched(string Key, string Kind, string Name, string? Host, string Level, string Note)
+{
+    /// <summary>Services lie on the left of the tail, machines and their disks in the middle, containers on the right.</summary>
+    [JsonIgnore] public int Side => Kind switch { "machine" or "disk" or "drive" => 1, "container" or "unit" => 2, _ => 0 };
+
+    /// <summary>A disk's name alone says nothing.</summary>
+    [JsonIgnore] public string Title => string.IsNullOrEmpty(Host) || Host == Name ? Name : $"{Name} on {Host}";
+}
 
 public sealed record Machine(
     string Name, string Source, bool Ok, string? Error, string Level, DateTimeOffset CollectedAt, DateTimeOffset? LastOkAt, long DurationMs,

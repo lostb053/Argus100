@@ -5,6 +5,7 @@ package health
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
@@ -70,8 +71,12 @@ func Problems(snaps []collect.Snapshot) []Problem {
 			add("mem", Crit, "memory %.0f%%", s.Memory.UsedPercent)
 		}
 		for _, d := range s.Disks {
-			if d.UsedPercent >= CritPercent {
-				add("disk:"+d.Mount, Crit, "%s %.0f%% full", d.Mount, d.UsedPercent)
+			switch l, why := DiskLevel(d); {
+			case l == Crit:
+				add("disk:"+d.Mount, l, "%s %s", d.Mount, why)
+			case fillsSoon(d):
+				// Its own key, so that being full is news again.
+				add("disk:"+d.Mount+":soon", l, "%s %s", d.Mount, why)
 			}
 		}
 		for _, u := range s.Units {
@@ -81,11 +86,57 @@ func Problems(snaps []collect.Snapshot) []Problem {
 		}
 		for _, d := range s.Drives {
 			if l, why := DriveLevel(d); l > OK {
-				add("drive:"+d.Device, l, "drive %s %s", driveName(d), why)
+				add("drive:"+d.Device, l, "drive %s %s", DriveName(d), why)
 			}
 		}
 	}
 	return out
+}
+
+// SoonDays is how close a disk must be to full, at the rate it grows, to be a
+// problem already.
+const SoonDays = 7
+
+func fillsSoon(d collect.Disk) bool { return d.FullInDays != nil && *d.FullInDays <= SoonDays }
+
+// DiskLevel judges how full a disk is and will soon be, and says so.
+func DiskLevel(d collect.Disk) (Level, string) {
+	full := fmt.Sprintf("%.0f%% full", d.UsedPercent)
+	l := PercentLevel(d.UsedPercent)
+	if !fillsSoon(d) {
+		return l, full
+	}
+	when := in(*d.FullInDays)
+	if l == Crit {
+		return l, full + ", and completely " + when
+	}
+	return Warn, "will be full " + when
+}
+
+// in says about when something happens.
+func in(days float64) string {
+	n, unit := math.Round(days), "day"
+	if days < 1.5 {
+		n, unit = math.Round(days*24), "hour"
+	}
+	switch {
+	case n < 1:
+		return "within the hour"
+	case n == 1:
+		return "in about 1 " + unit
+	}
+	return fmt.Sprintf("in about %.0f %ss", n, unit)
+}
+
+// PercentLevel judges how much of something is used.
+func PercentLevel(p float64) Level {
+	switch {
+	case p >= CritPercent:
+		return Crit
+	case p >= WarnPercent:
+		return Warn
+	}
+	return OK
 }
 
 // UnitLevel judges a container or service and says what is wrong. Only watched
@@ -103,7 +154,8 @@ func UnitLevel(u collect.Unit) (Level, string) {
 	return OK, ""
 }
 
-func driveName(d collect.Drive) string {
+// DriveName is what people call it.
+func DriveName(d collect.Drive) string {
 	if d.Model == "" {
 		return d.Device
 	}
@@ -113,8 +165,8 @@ func driveName(d collect.Drive) string {
 // WearWarnPercent is the used-up write endurance from which a drive is a problem.
 const WearWarnPercent = 90
 
-// DriveLevel judges one drive and says what is wrong. Replaced sectors alone
-// are not a problem; unreadable ones are.
+// DriveLevel judges one drive and says what is wrong. Sectors replaced long ago
+// are not a problem; unreadable ones are, and so are more and more replaced ones.
 func DriveLevel(d collect.Drive) (Level, string) {
 	switch {
 	case d.Passed == nil:
@@ -125,6 +177,8 @@ func DriveLevel(d collect.Drive) (Level, string) {
 		return Warn, fmt.Sprintf("has %d unreadable sectors", d.Pending)
 	case d.Uncorrectable > 0:
 		return Warn, fmt.Sprintf("had %d uncorrectable errors", d.Uncorrectable)
+	case d.NewlyBad > 0:
+		return Warn, fmt.Sprintf("is going bad: %d more bad sectors within a month, %d in all", d.NewlyBad, d.Reallocated)
 	case d.WearPercent != nil && *d.WearPercent >= WearWarnPercent:
 		return Warn, fmt.Sprintf("has used %d%% of its write endurance", *d.WearPercent)
 	}
@@ -151,19 +205,12 @@ func HostLevel(s collect.Snapshot) Level {
 		return Down
 	}
 	worst := OK
-	consider := func(p float64) {
-		switch {
-		case p >= CritPercent:
-			worst = max(worst, Crit)
-		case p >= WarnPercent:
-			worst = max(worst, Warn)
-		}
-	}
 	if s.Memory != nil {
-		consider(s.Memory.UsedPercent)
+		worst = PercentLevel(s.Memory.UsedPercent)
 	}
 	for _, d := range s.Disks {
-		consider(d.UsedPercent)
+		l, _ := DiskLevel(d)
+		worst = max(worst, l)
 	}
 	for _, u := range s.Units {
 		l, _ := UnitLevel(u)

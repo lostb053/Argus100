@@ -294,6 +294,17 @@ func (m *Monitor) List(ctx context.Context) (*List, error) {
 	if err != nil {
 		return nil, err
 	}
+	l := m.Now()
+	for i := range l.Services {
+		if u, ok := up[l.Services[i].ID]; ok {
+			l.Services[i].Uptime = &u
+		}
+	}
+	return l, nil
+}
+
+// Now is List without the uptime, which takes a look through the history.
+func (m *Monitor) Now() *List {
 	d := m.store.snapshot()
 	l := &List{Hosts: d.Hosts, Services: make([]Public, len(d.Services)), KeysShared: d.ShareKeys}
 	if l.Hosts == nil {
@@ -307,12 +318,9 @@ func (m *Monitor) List(ctx context.Context) (*List, error) {
 		if st, ok := m.status[s.ID]; ok {
 			p.Status = &st
 		}
-		if u, ok := up[s.ID]; ok {
-			p.Uptime = &u
-		}
 		l.Services[i] = p
 	}
-	return l, nil
+	return l
 }
 
 // Problems lists the services that are down.

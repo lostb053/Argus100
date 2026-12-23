@@ -9,8 +9,9 @@ namespace Argus.Desktop.Pages;
 /// <summary>How everything is, at a glance.</summary>
 public sealed class Overview : Page
 {
-    readonly Eye eye = new() { Width = 104, Height = 104 };
-    readonly TextBlock headline = Ui.Label("Looking around…", "hero"), about = Ui.Label("", "muted", wrap: true);
+    readonly Tail tail = new();
+    readonly TextBlock headline = Ui.Label("Looking around…", "hero", wrap: true), about = Ui.Label("", "muted", wrap: true);
+    readonly Counter[] counters = [new("Services"), new("Machines and disks"), new("Containers")];
     readonly StackPanel problems = new() { Spacing = 8 };
     readonly Keyed<Problem, ProblemRow> problemRows;
     readonly Keyed<Machine, MachineCard> machineCards;
@@ -29,13 +30,16 @@ public sealed class Overview : Page
         servicesPart = Ui.Column(12, servicesTitle, services);
         welcome = Welcome(window);
 
-        var hero = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 22, Margin = new Thickness(0, 4, 0, 4) };
-        hero.Children.Add(eye);
-        var words = Ui.Column(6, headline, about);
+        tail.Open = w =>
+        {
+            if (w.Kind == "service") ((Services)window.Open("Services")).Edit(w.Key["service:".Length..]);
+            else if (w.Host is { } host) window.OpenMachine(host);
+        };
+        var words = Ui.Column(8, headline, about, Ui.Fill(new Tiles { MinTile = 110, Gap = 8 }, counters));
         words.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(words, 1);
-        hero.Children.Add(words);
-        Show(Ui.Column(22, hero, problems, welcome, machines, servicesPart));
+        var hero = Ui.Card(Ui.Fill(new Tiles { MinTile = 380, Gap = 24, RowGap = 16 }, tail, words));
+        hero.Padding = new Thickness(18, 14);
+        Show(Ui.Column(14, hero, problems, welcome, machines, servicesPart));
     }
 
     static void Go(MainWindow window, Problem p)
@@ -55,7 +59,7 @@ public sealed class Overview : Page
 
     public override void Refresh()
     {
-        eye.Level = Session.Level;
+        tail.Level = Session.Level;
         if (Session.Status is not { } s || Session.Catalog is not { } c)
         {
             if (Session.Lost is not null) (headline.Text, about.Text) = ("Can't see anything", "The agent on this computer is not answering.");
@@ -71,6 +75,9 @@ public sealed class Overview : Page
             c.Services.Count > 0 ? $"{up} of {Text.Count(c.Services.Count, "service")} up" : null,
             s.Hosts.Count > 0 ? "checked " + Text.Ago(s.Hosts.Max(h => h.CollectedAt), DateTimeOffset.Now) : null,
         }.Where(x => x is not null));
+        var eyes = s.Eyes ?? [];
+        tail.Show(eyes);
+        for (var i = 0; i < counters.Length; i++) counters[i].Show([.. eyes.Where(e => e.Side == i)]);
         problems.IsVisible = s.Problems.Count > 0;
         problemRows.Show(s.Problems);
         machineCards.Show(s.Hosts);
@@ -78,6 +85,26 @@ public sealed class Overview : Page
         servicesTitle.Text = "Services";
         servicesPart.IsVisible = c.Services.Count > 0;
         welcome.IsVisible = s.Hosts.Count < 2 && c.Services.Count == 0;
+    }
+}
+
+/// <summary>How many of one kind there are, and whether they are fine.</summary>
+sealed class Counter : UserControl
+{
+    readonly TextBlock number = Ui.Label("", "big");
+    readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 6);
+
+    public Counter(string name)
+    {
+        Margin = new Thickness(0, 12, 0, 0);
+        Content = Ui.Column(0, number, Ui.Row(6, dot, Ui.Label(name, "muted small")));
+    }
+
+    public void Show(List<Watched> watched)
+    {
+        number.Text = Text.Plain(watched.Count);
+        number.Foreground = watched.Count > 0 ? Palette.Ink : Palette.InkTertiary;
+        dot.Fill = watched.Exists(w => w.Level is "crit" or "down") ? Palette.Red : watched.Exists(w => w.Level == "warn") ? Palette.Amber : watched.Exists(w => w.Level == "ok") ? Palette.Green : Palette.InkTertiary;
     }
 }
 

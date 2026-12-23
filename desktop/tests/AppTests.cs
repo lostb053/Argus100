@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Argus.Desktop.Controls;
 using Argus.Desktop.Pages;
 using Argus.Desktop.Tests;
 using Avalonia;
@@ -96,6 +97,27 @@ public sealed class AppTests
         Assert.True(Says(w, "2 things need your attention"));
         Assert.True(Says(w, "/media is 94% full"));
         await Picture(w, "trouble");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Every_feather_says_what_it_is_and_opens_it()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var w = await Open(agent);
+        await Task.Delay(1000); // the tail unfolds
+        var tail = w.GetVisualDescendants().OfType<Tail>().Single();
+        // The one that is down lies among the services, on the left.
+        var from = tail.TranslatePoint(new(0, 0), w)!.Value;
+        for (var x = 0.0; x < tail.Bounds.Width / 2 && !Says(w, "Down: connection refused"); x += 6)
+            for (var y = 0.0; y < tail.Bounds.Height && !Says(w, "Down: connection refused"); y += 6)
+                w.MouseMove(from + new Vector(x, y));
+        Assert.True(Says(w, "Navidrome on Server"));
+        await Picture(w, "feather");
+        w.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetName(c) == "23 things watched, 2 in trouble").Focus();
+        w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => w.Sheets.IsVisible);
+        Assert.Equal("Navidrome", Named<TextBox>(w, "Name").Text);
         w.Close();
     }
 
@@ -269,6 +291,27 @@ public sealed class LicenceTests
             if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue; // Linux only; .NET itself
             Assert.Contains($"\n{name.Split('.')[0]} (", text, StringComparison.Ordinal);
         }
+    }
+}
+
+public sealed class PlumageTests
+{
+    [Fact]
+    public void There_are_a_hundred_places_and_more_when_needed()
+    {
+        Assert.Equal(100, Plumage.Places(0).Count);
+        Assert.Equal(100, Plumage.Places(100).Count);
+        Assert.Equal(136, Plumage.Places(101).Count);
+        Assert.Equal(300, Plumage.Taken(Plumage.Places(300), 300).Distinct().Count());
+    }
+
+    [Fact]
+    public void They_fill_from_the_inside_and_lie_from_left_to_right()
+    {
+        var taken = Plumage.Taken(Plumage.Places(0), 12);
+        Assert.Equal(9, taken.Count(p => p.Radius == Plumage.Places(0)[0].Radius));
+        Assert.Equal(taken.OrderBy(p => p.Angle), taken);
+        Assert.True(taken[0].At().X < 0 && taken[^1].At().X > 0 && taken.All(p => p.At().Y < 0));
     }
 }
 

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Kinds of units.
@@ -30,7 +32,11 @@ type Unit struct {
 
 	// The rest is for containers only.
 
+	// ID changes when it is made again, for example for an update.
+	ID    string `json:"id,omitempty"`
 	Image string `json:"image,omitempty"`
+	// Version is that of the program inside, if its image says so.
+	Version string `json:"version,omitempty"`
 	// Project is the Compose project it belongs to.
 	Project string `json:"project,omitempty"`
 	// Ports are the ones reachable from outside, e.g. "8080→80/tcp".
@@ -105,7 +111,7 @@ func parseDocker(ps, stats string, watch []string) ([]Unit, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		var c struct{ Names, Image, State, Status, Ports, Labels string }
+		var c struct{ ID, Names, Image, State, Status, Ports, Labels string }
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			return nil, &ParseError{"docker", err}
 		}
@@ -114,11 +120,12 @@ func parseDocker(ps, stats string, watch []string) ([]Unit, error) {
 			use = usage[c.Names]
 		}
 		units = append(units, Unit{
-			Kind: UnitDocker, Name: c.Names, State: c.State, Detail: c.Status, Image: c.Image,
+			Kind: UnitDocker, Name: c.Names, State: c.State, Detail: c.Status, ID: c.ID, Image: c.Image,
 			Up:      c.State == "running",
 			Trouble: c.State == "restarting" || c.State == "dead" || strings.Contains(c.Status, "(unhealthy)"),
 			Watched: slices.Contains(watch, c.Names),
-			Project: composeProject(c.Labels), Ports: publishedPorts(c.Ports),
+			Project: label(c.Labels, "com.docker.compose.project"), Version: label(c.Labels, "org.opencontainers.image.version"),
+			Ports:      publishedPorts(c.Ports),
 			CPUPercent: use.cpu, Memory: use.memory,
 		})
 	}
@@ -166,14 +173,35 @@ func dockerBytes(s string) uint64 {
 	return 0
 }
 
-// composeProject finds the project in Docker's list of labels.
-func composeProject(labels string) string {
+// label finds one in Docker's list of labels, such as "a=b,c=d".
+func label(labels, name string) string {
 	for _, l := range strings.Split(labels, ",") {
-		if p, ok := strings.CutPrefix(l, "com.docker.compose.project="); ok {
-			return p
+		if v, ok := strings.CutPrefix(l, name+"="); ok {
+			return v
 		}
 	}
 	return ""
+}
+
+var upFor = regexp.MustCompile(`^Up (Less than a|About an?|\d+) (second|minute|hour|day|week|month|year)s?\b`)
+
+var dockerUnits = map[string]time.Duration{
+	"second": time.Second, "minute": time.Minute, "hour": time.Hour, "day": 24 * time.Hour,
+	"week": 7 * 24 * time.Hour, "month": 30 * 24 * time.Hour, "year": 365 * 24 * time.Hour,
+}
+
+// UpAtMost is the longest a container can have been up, going by Docker's
+// rounded "Up 3 days". ok is false when it is not up.
+func (u Unit) UpAtMost() (d time.Duration, ok bool) {
+	m := upFor.FindStringSubmatch(u.Detail)
+	if u.Kind != UnitDocker || m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		n = 1 // "About a minute"
+	}
+	return time.Duration(n+1) * dockerUnits[m[2]], true
 }
 
 // publishedPorts shortens "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 443/tcp" to

@@ -111,7 +111,7 @@ public sealed class Eye : Control
         if (still && mix >= 1 && DateTime.UtcNow - blinkAt > BlinkFor) frames.Stop();
     }
 
-    static Color Blend(Color a, Color b, double t) => Color.FromRgb(
+    internal static Color Blend(Color a, Color b, double t) => Color.FromRgb(
         (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
     public override void Render(DrawingContext c)

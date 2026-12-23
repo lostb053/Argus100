@@ -131,7 +131,27 @@ public sealed class FakeAgent : IDisposable
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
         var problems = Trouble ? new object[] { new { key = "disk", host = "server", level = "crit", text = "/media is 94% full" }, new { key = "service", host = "", level = "down", text = "Navidrome is down: connection refused" } } : [];
-        return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems };
+        return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems, eyes = Eyes() };
+    }
+
+    IEnumerable<object> Eyes()
+    {
+        object Eye(string key, string kind, string name, string host, string note, string level = "ok") => new { key, kind, name, host, level, note };
+        if (!Empty)
+            foreach (var (id, name) in new[] { ("s1", "Jellyfin"), ("s2", "Sonarr"), ("s3", "Radarr"), ("s4", "Vaultwarden"), ("s5", "Navidrome"), ("s6", "Home Assistant"), ("s7", "Paperless"), ("s8", "Website") })
+                yield return Trouble && id == "s5" ? Eye("service:" + id, "service", name, "Server", "down: connection refused", "crit") : Eye("service:" + id, "service", name, "Server", "up");
+        yield return Eye("desktop:machine", "machine", "desktop", "desktop", "reporting");
+        yield return Eye("desktop:disk:C:", "disk", "C:", "desktop", "61% full");
+        yield return Eye("desktop:disk:D:", "disk", "D:", "desktop", "38% full");
+        yield return Eye("desktop:drive:nvme0", "drive", "Samsung SSD 990 PRO", "desktop", "healthy");
+        if (Empty) yield break;
+        yield return Eye("server:machine", "machine", "server", "server", "reporting");
+        yield return Eye("server:disk:/", "disk", "/", "server", "34% full");
+        yield return Eye("server:disk:/media", "disk", "/media", "server", Trouble ? "94% full" : Filling ? "83% full" : "71% full", Trouble ? "crit" : Filling ? "warn" : "ok");
+        yield return Eye("server:drive:sda", "drive", "WDC WD40EFPX", "server", "healthy");
+        yield return Eye("server:drive:nvme0n1", "drive", "Crucial P3", "server", "healthy");
+        foreach (var name in new[] { "caddy", "jellyfin", "navidrome", "radarr", "sonarr", "vaultwarden" })
+            yield return Trouble && name == "navidrome" ? Eye("server:unit:" + name, "container", name, "server", "not running (exited)", "unknown") : Eye("server:unit:" + name, "container", name, "server", "running");
     }
 
     object Services()
