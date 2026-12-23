@@ -39,8 +39,8 @@ class AwayTest {
             Host("cloud", "Cloud", listOf(Address("", "example.com", 1))),
         ),
         services = listOf(
-            Service("music", "Music", ServiceType.GENERIC, "pc", port = 4533),
-            Service("agent", "Agent", ServiceType.AGENT, "pc", port = 7780),
+            Service(MUSIC, "Music", ServiceType.GENERIC, "pc", port = 4533),
+            Service(AGENT, "Agent", ServiceType.AGENT, "pc", port = 7780),
             Service("site", "Site", ServiceType.GENERIC, "cloud", scheme = "https", port = 443),
         ),
         ssh = emptyList(),
@@ -48,18 +48,23 @@ class AwayTest {
     private val down = ServiceStatus(false, error = "Connect")
 
     @Test fun aPublicSiteSaysNothingAboutHome() {
-        val st = mapOf("music" to down, "agent" to down, "site" to ServiceStatus(true))
+        val st = mapOf(MUSIC to down, AGENT to down, "site" to ServiceStatus(true))
         assertFalse(Away.answered(cfg, st))
-        assertTrue(Away.answered(cfg, st + ("agent" to ServiceStatus(true))))
+        assertTrue(Away.answered(cfg, st + (AGENT to ServiceStatus(true))))
         assertTrue("nothing at home to miss", Away.answered(cfg.copy(services = cfg.services.takeLast(1)), mapOf("site" to down)))
     }
 
     @Test fun hidesOnlyWhatIsAtHome() {
-        val st = mapOf("music" to down, "agent" to down, "site" to down)
+        val st = mapOf(MUSIC to down, AGENT to down, "site" to down)
         val seen = Away.hide(Away.VPN_OFF, cfg, st)
-        assertEquals(mapOf("music" to true, "agent" to true, "site" to false), seen.mapValues { it.value.hidden })
-        assertNull(seen.getValue("music").error)
+        assertEquals(mapOf(MUSIC to true, AGENT to true, "site" to false), seen.mapValues { it.value.hidden })
+        assertNull(seen.getValue(MUSIC).error)
         assertTrue("offline, nothing can be told", Away.hide(Away.OFFLINE, cfg, st).values.all { it.hidden })
         assertEquals(st, Away.hide(null, cfg, st))
+    }
+
+    private companion object {
+        const val MUSIC = "music"
+        const val AGENT = "agent"
     }
 }

@@ -42,13 +42,14 @@ object WifiInfo {
         val here = networkId(cm, ssid)
         val answered = Away.answered(cfg, st)
         if (answered && !vpn && here != null) store.addHome(here)
-        if (answered && vpn && !store.vpnWorked) {
-            val address = cfg.services.firstOrNull { st[it.id]?.online == true && Away.isPrivate(st[it.id]?.url.orEmpty()) }?.let { st[it.id]?.url }
-            if (address != null && throughVpn(cm, address)) store.vpnWorked = true
-        }
+        if (answered && vpn && !store.vpnWorked && homeAddress(cfg, st)?.let { throughVpn(cm, it) } == true) store.vpnWorked = true
         val home = here != null && here in store.homes || cfg.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() && it.ssid.equals(ssid, true) } }
         return Away.judge(answered, online = cm.activeNetwork != null, vpn = vpn, home = home, vpnWorked = store.vpnWorked || cfg.vpnTunnel.isNotBlank())
     }
+
+    /** An address at home that answered. */
+    private fun homeAddress(cfg: Config, st: Map<String, ServiceStatus>): String? =
+        cfg.services.mapNotNull { st[it.id] }.filter { it.online }.mapNotNull { it.url }.firstOrNull(Away::isPrivate)
 
     /** What tells the current network from others: the Wi-Fi's name if it can be read, or else its routers. Null on mobile data. */
     private fun networkId(cm: ConnectivityManager, ssid: String?): String? {

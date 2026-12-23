@@ -36,7 +36,20 @@ data class HostHealth(
 }
 
 @androidx.compose.runtime.Immutable
-data class DiskHealth(val mount: String, val used: Long, val total: Long, val percent: Double)
+data class DiskHealth(
+    val mount: String,
+    val used: Long,
+    val total: Long,
+    val percent: Double,
+    /** At the rate it has been filling up. Null when it isn't, or nobody can say yet. */
+    val fullInDays: Double? = null,
+) {
+    /** When it will be full, such as "full in about 5 days", unless that is more than a month away. */
+    val soon: String? get() = fullInDays?.takeIf { it <= 30 }?.let { days ->
+        val (n, unit) = if (days < 1.5) Math.round(days * 24) to "hour" else Math.round(days) to "day"
+        if (n < 1) "full within the hour" else "full in about $n $unit${if (n == 1L) "" else "s"}"
+    }
+}
 
 /** A physical drive's SMART verdict. [ok] is null when it can't be read; [facts] then says why. */
 @androidx.compose.runtime.Immutable
@@ -70,6 +83,7 @@ object Agent {
     private const val ERROR = "error"
     private const val PENDING = "pending"
     private const val UNCORRECTABLE = "uncorrectable"
+    private const val NEWLY_BAD = "newlyBad"
     private const val WEAR = "wearPercent"
 
     /** At or above this, a disk or memory bar turns amber. */
@@ -131,7 +145,7 @@ object Agent {
 
     private fun drive(d: JSONObject) = DriveHealth(
         name = d.optString("model").ifBlank { d.optString("device") },
-        ok = if (d.has(PASSED)) d.optBoolean(PASSED) && d.optInt(PENDING) == 0 && d.optInt(UNCORRECTABLE) == 0 else null,
+        ok = if (d.has(PASSED)) d.optBoolean(PASSED) && d.optInt(PENDING) == 0 && d.optInt(UNCORRECTABLE) == 0 && d.optInt(NEWLY_BAD) == 0 else null,
         facts = d.optString(ERROR).ifBlank {
             listOfNotNull(
                 if (d.has(PASSED) && !d.optBoolean(PASSED)) "FAILING" else null,
@@ -139,6 +153,7 @@ object Agent {
                 if (d.has(WEAR)) "${d.optInt(WEAR)}% worn" else null,
                 d.optInt(PENDING).takeIf { it > 0 }?.let { "$it unreadable sectors" },
                 d.optInt(UNCORRECTABLE).takeIf { it > 0 }?.let { "$it uncorrectable errors" },
+                d.optInt(NEWLY_BAD).takeIf { it > 0 }?.let { "$it newly bad sectors" },
             ).joinToString(" · ")
         },
     )
@@ -183,7 +198,7 @@ object Agent {
                 memTotal = mem?.optLong("total") ?: 0,
                 memPercent = mem?.optDouble("usedPercent")?.takeUnless { it.isNaN() },
                 disks = h.optJSONArray("disks").objects().map { d ->
-                    DiskHealth(d.optString("mount"), d.optLong("used"), d.optLong("total"), d.optDouble("usedPercent", 0.0))
+                    DiskHealth(d.optString("mount"), d.optLong("used"), d.optLong("total"), d.optDouble("usedPercent", 0.0), d.optDouble("fullInDays").takeUnless { it.isNaN() })
                 },
                 drives = h.optJSONArray("drives").objects().map(::drive),
                 units = h.optJSONArray("units").objects().map(::unit),

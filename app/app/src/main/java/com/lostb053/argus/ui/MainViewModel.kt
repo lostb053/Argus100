@@ -29,6 +29,7 @@ import com.lostb053.argus.net.QuickAction
 import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.Store
 import com.lostb053.argus.net.Resolver
+import com.lostb053.argus.net.Rewind
 import com.lostb053.argus.net.ServiceStatus
 import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.WifiInfo
@@ -96,7 +97,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _vpnStep = MutableStateFlow(VpnStep.IDLE)
     internal val vpnStep: StateFlow<VpnStep> = _vpnStep
 
-    /** The last day's CPU and memory by agent, and when it was read: the agent adds a point every ten minutes. */
+    /** How many days the overview can look back. */
+    private val _days = MutableStateFlow(1)
+    val days: StateFlow<Int> = _days
+
+    /** What the agents remember of them, or null when none of them does. */
+    private val _rewind = MutableStateFlow<Rewind?>(null)
+    val rewind: StateFlow<Rewind?> = _rewind
+
+    /** What each agent remembers, and when it was read: there is something new every ten minutes. Null from one that is too old. */
+    private val pasts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Rewind?>>()
+
+    /** The same for the last day's CPU and memory, for as long as that isn't among it. */
     private val loads = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Map<String, LoadHistory>>>()
 
     private val picks = java.util.concurrent.ConcurrentHashMap<String, com.lostb053.argus.data.Address>()
@@ -305,9 +317,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Reads every online Argus Agent service that has a token. Of the others only what they watch is kept. */
     private suspend fun fetchReports(cfg: Config, st: Map<String, ServiceStatus>, everything: Boolean): Map<String, Report> = withContext(Dispatchers.IO) {
         val before = _reports.value
-        val now = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.mapNotNull { s ->
+        val agents = agentsOf(cfg)
+        val now = agents.mapNotNull { s ->
             val fresh = st[s.id]?.takeIf { it.online }?.url?.let { base ->
-                val load = loadOf(base, s, everything)
+                val load = pastOf(base, s, everything)?.lastDay ?: loadOf(base, s, everything)
                 Agent.attempt("reading the status") { Agent.fetchWithReliability(base, s.apiKey) }
                     ?.let { r -> r.copy(hosts = r.hosts.map { it.copy(load = load[it.name]) }) }
             }
@@ -315,7 +328,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.toMap()
         fun keys(reports: Map<String, Report>) = reports.mapValues { (_, r) -> r.eyes.map { it.key } }
         if (keys(now) != keys(before)) store.eyesCache = Eyes.toCache(now)
+        _rewind.value = Rewind.merge(agents.mapNotNull { pasts[it.id]?.second })
         now
+    }
+
+    private fun agentsOf(cfg: Config) = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }
+
+    /** Has the overview look back over the last so many [days]. */
+    fun lookBack(days: Int) {
+        if (days == _days.value) return
+        _days.value = days
+        pasts.clear()
+        viewModelScope.launch(Dispatchers.IO) {
+            val agents = agentsOf(_view.value)
+            agents.forEach { a -> _status.value[a.id]?.takeIf { it.online }?.url?.let { pastOf(it, a, true) } }
+            if (days == _days.value) _rewind.value = Rewind.merge(agents.mapNotNull { pasts[it.id]?.second })
+        }
+    }
+
+    private fun pastOf(base: String, agent: Service, again: Boolean): Rewind? {
+        val now = System.currentTimeMillis()
+        val old = pasts[agent.id]
+        if (old != null && !again && now - old.first < LOAD_MILLIS) return old.second
+        val days = _days.value
+        val mine = catalogs[agent.id]?.let { AgentServices.twins(_config.value, it) }.orEmpty().entries.associate { (mine, theirs) -> theirs to mine }
+        val read = Rewind.fetch(base, agent.apiKey, days * 24) { mine[it] ?: "${agent.id}:$it" } ?: old?.second
+        if (days == _days.value) pasts[agent.id] = now to read
+        return read
     }
 
     private fun loadOf(base: String, agent: Service, again: Boolean): Map<String, LoadHistory> {

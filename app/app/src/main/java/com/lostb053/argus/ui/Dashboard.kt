@@ -298,36 +298,42 @@ private fun SshCard(t: SshTarget, reachable: Boolean?, gestures: Modifier, onCli
 
 private fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.online -> Online; else -> Offline }
 
+private fun stateOf(st: ServiceStatus?): String = when { st == null -> "checking"; st.hidden -> "out of sight"; st.online -> "online"; else -> "offline" }
+
+/** What there is to say about a service: what's wrong, or else its own facts, or else what it is. */
+private fun lineOf(st: ServiceStatus?, type: String): String = when {
+    st == null -> Eyes.CHECKING
+    st.hidden -> Eyes.HIDDEN
+    !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { stateOf(st) }
+    st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
+        .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
+    else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
+}
+
 @Composable
 private fun ServiceCard(name: String, type: String, st: ServiceStatus?, up: History.Summary?, gestures: Modifier, onClick: () -> Unit) {
     val accent = colorOf(st)
-    val state = when { st == null -> "checking"; st.hidden -> "out of sight"; st.online -> "online"; else -> "offline" }
-    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = state }, onClick = onClick, padding = 10.dp, accent = accent, gestures = gestures) {
+    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = stateOf(st) }, onClick = onClick, padding = 10.dp, accent = accent, gestures = gestures) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(accent, 7)
             Spacer(Modifier.width(8.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             st?.latencyMs?.let { Text("${it}ms", style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary) }
         }
-        val line = when {
-            st == null -> Eyes.CHECKING
-            st.hidden -> Eyes.HIDDEN
-            !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { "offline" }
-            st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
-                .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
-            else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
-        }
-        Text(line, style = MaterialTheme.typography.labelSmall, color = if (accent == Offline) Offline else Tok.InkSubtle,
+        Text(lineOf(st, type), style = MaterialTheme.typography.labelSmall, color = if (accent == Offline) Offline else Tok.InkSubtle,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 15.dp, top = 3.dp))
-        if (up != null && up.buckets.count { it != null } >= 2) {
-            Row(Modifier.padding(start = 15.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                UptimeBar(up.buckets, Modifier.weight(1f).height(4.dp), gap = 1.dp)
-                up.day?.let {
-                    Spacer(Modifier.width(6.dp))
-                    Text(pct(it), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono, fontSize = 10.sp),
-                        color = if (it >= 0.99f) Tok.InkTertiary else if (it >= 0.9f) Tok.Warning else Offline)
-                }
-            }
+        if (up != null && up.buckets.count { it != null } >= 2) UptimeLine(up)
+    }
+}
+
+@Composable
+private fun UptimeLine(up: History.Summary) {
+    Row(Modifier.padding(start = 15.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        UptimeBar(up.buckets, Modifier.weight(1f).height(4.dp), gap = 1.dp)
+        up.day?.let {
+            Spacer(Modifier.width(6.dp))
+            Text(pct(it), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono, fontSize = 10.sp),
+                color = if (it >= 0.99f) Tok.InkTertiary else if (it >= 0.9f) Tok.Warning else Offline)
         }
     }
 }

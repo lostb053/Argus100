@@ -168,7 +168,13 @@ private fun HealthMeters(h: HostHealth) {
     Column(Modifier.padding(start = 15.dp, top = 10.dp)) {
         h.cpuPercent?.let { Meter("CPU", if (h.cores > 0) "${h.cores} cores" else "", it, stale) }
         h.memPercent?.let { Meter("RAM", "${humanBytes(h.memUsed)} / ${humanBytes(h.memTotal)}", it, stale) }
-        h.disks.forEach { d -> Meter(d.mount, "${humanBytes(d.used)} / ${humanBytes(d.total)}", d.percent, stale) }
+        h.disks.forEach { d ->
+            Meter(d.mount, "${humanBytes(d.used)} / ${humanBytes(d.total)}", d.percent, stale)
+            // Sooner than the agent warns, which is a week ahead.
+            d.soon?.takeIf { !stale }?.let { soon ->
+                Text(soon.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = if ((d.fullInDays ?: 0.0) <= 7) Tok.Warning else Tok.InkSubtle, modifier = Modifier.padding(bottom = 8.dp))
+            }
+        }
     }
 }
 

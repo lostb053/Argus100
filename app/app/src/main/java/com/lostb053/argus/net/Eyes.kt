@@ -8,7 +8,10 @@ import org.json.JSONObject
 
 /** How a thing is. The agent sends these names in lower case. */
 enum class Level {
-    OK, WARN, CRIT, DOWN, UNKNOWN;
+    OK, WARN, CRIT, DOWN, UNKNOWN,
+
+    /** It wasn't watched at the time that is looked back at. */
+    NONE;
 
     val bad: Boolean get() = this == WARN || this == CRIT || this == DOWN
 
@@ -31,6 +34,9 @@ data class Eye(
     val note: String,
 ) {
     val title: String get() = if (host.isEmpty() || host == name) name else "$name on $host"
+
+    /** Whether it is in trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is. */
+    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN || level == Level.WARN && (side == 2 || kind == "drive" || note.startsWith("will "))
 
     /** The part of the tail it is in: what runs on the left, machines and disks in the middle, containers on the right. */
     val side: Int get() = when (kind) {

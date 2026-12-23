@@ -32,6 +32,8 @@ internal fun Overview(eyes: List<Eye>, away: Away?, vm: MainViewModel, onOpen: (
     val status by vm.status.collectAsState()
     val step by vm.vpnStep.collectAsState()
     val cfg by vm.config.collectAsState()
+    val rewind by vm.rewind.collectAsState()
+    val days by vm.days.collectAsState()
     val ctx = LocalContext.current
     var setUp by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -44,7 +46,7 @@ internal fun Overview(eyes: List<Eye>, away: Away?, vm: MainViewModel, onOpen: (
         !WireGuard.allowed(ctx) -> permission.launch(WireGuard.PERMISSION)
         else -> vm.turnOnVpn()
     }
-    OverviewCard(eyes, headline(eyes, away), subline(eyes, away), asleep = away != null || status.isEmpty(), onOpen) {
+    OverviewCard(eyes, headline(eyes, away), subline(eyes, away), asleep = away != null || status.isEmpty(), onOpen, Looking(rewind, days, vm::lookBack)) {
         if (away == Away.VPN_OFF || away == Away.ELSEWHERE && cfg.vpnTunnel.isNotBlank()) VpnSwitch(step, { turnOn(cfg.vpnTunnel) }, { setUp = true })
     }
     if (setUp) TunnelDialog(cfg.vpnTunnel, "Turn on", onDismiss = { setUp = false }) { name ->
