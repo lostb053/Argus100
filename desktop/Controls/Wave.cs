@@ -109,7 +109,7 @@ public sealed class Wave : Control
         Stop();
         Playing = true;
         Played?.Invoke();
-        if (knob >= 1) Move(0, 0.6, Next);
+        if (At is null) Move(0, 0.6, Next);
         else Next();
     }
 

@@ -141,7 +141,8 @@ internal fun Tail(
     var unfolded by rememberSaveable { mutableStateOf(false) }
     val tail = remember { Moving(fan, unfolded, asleep) }
     LaunchedEffect(Unit) { unfolded = true; tail.run() }
-    LaunchedEffect(Unit) { while (true) { delay(9_000 + Random.nextLong(9_000)); tail.blink() } }
+    // Without a frame to draw nobody is looking.
+    LaunchedEffect(Unit) { while (true) { delay(9_000 + Random.nextLong(9_000)); withFrameNanos { tail.blink() } } }
     LaunchedEffect(fan, asleep) { tail.show(fan, asleep, news = past() == null) }
     LaunchedEffect(picked, fan.keys) { tail.pick(picked) }
     LaunchedEffect(waking, fan.keys) { tail.wake(waking) }

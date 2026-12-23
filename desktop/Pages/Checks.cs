@@ -15,7 +15,6 @@ public sealed class Checks : Page
 
     readonly Tiles tiles = new() { MinTile = 380 }, ways = new() { MinTile = 300, IsVisible = false };
     readonly Keyed<Check, CheckCard> cards;
-    CheckList? list;
     DateTime readAt;
 
     public Checks(Session session) : base(session)
@@ -44,7 +43,7 @@ public sealed class Checks : Page
 
     void Take(CheckList now)
     {
-        (list, readAt) = (now, DateTime.UtcNow);
+        readAt = DateTime.UtcNow;
         cards.Show(now.Checks);
         tiles.IsVisible = now.Checks.Count > 0;
         ways.IsVisible = now.Checks.Count == 0;
@@ -58,7 +57,8 @@ public sealed class Checks : Page
         if (known.Checks.Find(c => c.Id == id) is { } c) CheckDialog.Open(this, Session, known, c, c.Kind, Take);
     });
 
-    async Task<CheckList> Known() => list ?? await Session.Client.Get("/v1/checks", Json.Default.CheckList);
+    // As it is right now: the command line can change it, too.
+    Task<CheckList> Known() => Session.Client.Get("/v1/checks", Json.Default.CheckList);
 
     void Look(string id, CheckCard card) => Try(async () =>
     {

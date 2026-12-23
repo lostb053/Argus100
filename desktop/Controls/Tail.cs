@@ -321,6 +321,7 @@ public sealed class Tail : Panel
 
         public void Watch(Avalonia.Point? at)
         {
+            if (!Motion.Allowed) return;
             (set, wanted) = (at, at);
             frames.Start();
         }
@@ -485,7 +486,7 @@ public sealed class Tail : Panel
             {
                 Key.Left => picked <= 0 ? watched.Count - 1 : picked - 1,
                 Key.Right => (picked + 1) % watched.Count,
-                Key.Escape => -1,
+                Key.Escape when picked >= 0 => -1, // or else it is for the page
                 _ => -2,
             };
             if (to > -2) Pick(to);

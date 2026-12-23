@@ -233,7 +233,11 @@ public sealed class Overview : Page
         page.MinHeight = back ? page.Bounds.Height : 0;
         looking = this.back.IsVisible = happenings.IsVisible = back;
         counts.IsVisible = !back;
-        if (back) problems.IsVisible = welcome.IsVisible = false;
+        if (back)
+        {
+            problems.IsVisible = welcome.IsVisible = false;
+            tail.Wake(null);
+        }
         // On one line, so that nothing moves while time goes by.
         (headline.TextWrapping, headline.TextTrimming) = back ? (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis) : (TextWrapping.Wrap, TextTrimming.None);
         if (back) return;

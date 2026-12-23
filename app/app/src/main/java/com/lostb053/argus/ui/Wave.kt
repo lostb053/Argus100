@@ -150,7 +150,7 @@ internal class LookBack(private val scope: CoroutineScope) {
     fun play() = move {
         val r = past ?: return@move
         playing = true
-        if (knob >= 1f) glide(0f, 600)
+        if (at == null) glide(0f, 600)
         while (true) {
             val now = at ?: break
             val next = r.moments.firstOrNull { it[0].at > now }?.get(0)?.at
