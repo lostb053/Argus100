@@ -29,8 +29,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -63,11 +69,6 @@ import androidx.compose.ui.unit.sp
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.History
 import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.Away
-import com.lostb053.argus.net.Check
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Eyes
-import com.lostb053.argus.net.HostHealth
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.NowItem
 import com.lostb053.argus.data.SshTarget
@@ -106,15 +107,10 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val network by vm.network.collectAsState()
     val now by vm.now.collectAsState()
     val uptime by vm.uptime.collectAsState()
-    val reports by vm.reports.collectAsState()
-    val away by vm.away.collectAsState()
+    val health by vm.health.collectAsState()
     val ctx = LocalContext.current
     var askPassword by remember { mutableStateOf<SshTarget?>(null) }
     var sheetFor by remember { mutableStateOf<Service?>(null) }
-    var eyeFor by remember { mutableStateOf<Eye?>(null) }
-    val eyes = remember(cfg, status, reports) { Eyes.all(cfg, status, reports.values.map { it.eyes }) }
-    val hosts = remember(cfg, reports) { agentHosts(cfg, reports) }
-    val checks = remember(reports) { reports.values.flatMap { it.checks }.distinctBy { it.key } }
     val own by vm.config.collectAsState()
     val edit = remember { SettingsUi() }
     val arrange = rememberArranging { key, target -> vm.move(key, target) }
@@ -125,7 +121,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
         containerColor = Tok.Canvas,
         topBar = {
             DashboardBar(openDrawer, onRefresh = { vm.refresh() }) {
-                if (cfg.services.isNotEmpty()) OnlineBadge(cfg, status, away)
+                if (cfg.services.isNotEmpty()) OnlineBadge(cfg.services.count { status[it.id]?.online == true }, cfg.services.size, checked = status.isNotEmpty())
                 if (network.isNotBlank()) Badge(network, color = Tok.InkSubtle)
             }
         },
@@ -139,15 +135,11 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 state = arrange.grid,
                 modifier = Modifier.fillMaxSize().then(arrange.watchFinger()),
             ) {
-                if (eyes.isNotEmpty()) wide("overview") {
-                    Overview(eyes, away, vm) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
-                }
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
-                healthSection(hosts) { title, count -> SectionTitle(title, count) }
-                checkSection(checks, { title, count -> SectionTitle(title, count) }) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
+                healthSection(cfg, health) { title, count -> SectionTitle(title, count) }
                 terminalSection(cfg.ssh) { t ->
                     Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
-                        SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
+                        SshCard(t, sshUp[t.id], drag) {
                             if (t.opensWithoutAsking) { vm.openTerminal(t, t.password, t.savePassword); onTerminals() } else askPassword = t
                         }
                     }
@@ -164,17 +156,11 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     EditDialogs(vm, own, edit) {}
 
-    fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     sheetFor?.let { s ->
         ServiceSheet(s, status[s.id], uptime[s.id], onDismiss = { sheetFor = null },
             onOpen = { url -> sheetFor = null; onOpenInTab(url) },
-            onOpenExternal = ::openOutside,
+            onOpenExternal = { url -> ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
             onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } })
-    }
-
-    eyeFor?.let { e ->
-        val check = remember(e, checks) { checks.firstOrNull { it.key == e.key } }
-        AboutEye(e, check, hosts, onDismiss = { eyeFor = null }, onOpen = { url -> eyeFor = null; onOpenInTab(url) }, onOpenExternal = ::openOutside)
     }
 
     askPassword?.let { t ->
@@ -183,13 +169,6 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
             vm.openTerminal(t, pw, remember); onTerminals()
         }
     }
-}
-
-/** What is known about something that isn't a service. */
-@Composable
-private fun AboutEye(e: Eye, check: Check?, hosts: List<Pair<String, HostHealth>>, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit) {
-    if (check != null) CheckSheet(check, onDismiss, onOpen, onOpenExternal)
-    else EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second, onDismiss)
 }
 
 @Composable
@@ -206,17 +185,10 @@ private fun DashboardBar(openDrawer: () -> Unit, onRefresh: () -> Unit, badges: 
 }
 
 @Composable
-private fun OnlineBadge(cfg: Config, status: Map<String, ServiceStatus>, away: Away?) {
-    val total = cfg.services.size
-    val up = cfg.services.count { status[it.id]?.online == true }
-    when {
-        status.isEmpty() -> Badge("Checking…", color = Tok.InkSubtle)
-        away == Away.OFFLINE -> Badge("Offline", color = Tok.InkSubtle)
-        away == Away.VPN_OFF -> Badge("VPN off", color = Tok.InkSubtle)
-        away == Away.ELSEWHERE -> Badge("Out of sight", color = Tok.InkSubtle)
-        up == total -> Badge("All $total online", color = Online)
-        else -> Badge("${total - up} down · $up/$total", color = Offline)
-    }
+private fun OnlineBadge(up: Int, total: Int, checked: Boolean) = when {
+    !checked -> Badge("Checking…", color = Tok.InkSubtle)
+    up == total -> Badge("All $total online", color = Online)
+    else -> Badge("${total - up} down · $up/$total", color = Offline)
 }
 
 /** One item over the whole width. */
@@ -245,8 +217,7 @@ private fun LazyGridScope.serviceSections(cfg: Config, status: Map<String, Servi
     cfg.hosts.forEach { h ->
         val list = groups[h.id] ?: return@forEach
         val up = list.count { status[it.id]?.online == true }
-        val seen = list.any { status[it.id]?.hidden == false }
-        wide("h-" + h.id) { SectionTitle(h.name, if (seen) "$up/${list.size}" else null) }
+        wide("h-" + h.id) { SectionTitle(h.name, if (status.isEmpty()) null else "$up/${list.size}") }
         items(list, key = { it.orderKey }) { card(it) }
     }
     val orphans = cfg.services.filter { cfg.host(it.hostId) == null }
@@ -287,6 +258,31 @@ private fun SectionTitle(text: String, count: String?) {
 }
 
 @Composable
+private fun SummaryCard(up: Int, total: Int, checked: Boolean) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (checked) "$up / $total online" else "Checking…", fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(
+                    when {
+                        !checked -> "Contacting your services"
+                        up == total -> "Everything is up"
+                        else -> "${total - up} service(s) need attention"
+                    },
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Dot(if (!checked) Unknown else if (up == total) Online else Offline, 16)
+        }
+    }
+}
+
+@Composable
 private fun Dot(color: Color, size: Int = 10) {
     Box(Modifier.size(size.dp).background(color, CircleShape))
 }
@@ -307,44 +303,35 @@ private fun SshCard(t: SshTarget, reachable: Boolean?, gestures: Modifier, onCli
     }
 }
 
-private fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.online -> Online; else -> Offline }
-
-private fun stateOf(st: ServiceStatus?): String = when { st == null -> "checking"; st.hidden -> "out of sight"; st.online -> "online"; else -> "offline" }
-
-/** What there is to say about a service: what's wrong, or else its own facts, or else what it is. */
-private fun lineOf(st: ServiceStatus?, type: String): String = when {
-    st == null -> Eyes.CHECKING
-    st.hidden -> Eyes.HIDDEN
-    !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { stateOf(st) }
-    st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
-        .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
-    else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
-}
-
 @Composable
 private fun ServiceCard(name: String, type: String, st: ServiceStatus?, up: History.Summary?, gestures: Modifier, onClick: () -> Unit) {
-    val accent = colorOf(st)
-    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = stateOf(st) }, onClick = onClick, padding = 10.dp, accent = accent, gestures = gestures) {
+    val accent = when (st?.online) { true -> Online; false -> Offline; null -> Unknown }
+    val state = when (st?.online) { true -> "online"; false -> "offline"; null -> "checking" }
+    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = state }, onClick = onClick, padding = 10.dp, accent = accent, gestures = gestures) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(accent, 7)
+            Dot(when (st?.online) { true -> Online; false -> Offline; null -> Unknown }, 7)
             Spacer(Modifier.width(8.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             st?.latencyMs?.let { Text("${it}ms", style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary) }
         }
-        Text(lineOf(st, type), style = MaterialTheme.typography.labelSmall, color = if (accent == Offline) Offline else Tok.InkSubtle,
+        val line = when {
+            st == null -> "checking…"
+            !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { "offline" }
+            st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
+                .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
+            else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
+        }
+        Text(line, style = MaterialTheme.typography.labelSmall, color = if (st?.online == false) Offline else Tok.InkSubtle,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 15.dp, top = 3.dp))
-        if (up != null && up.buckets.count { it != null } >= 2) UptimeLine(up)
-    }
-}
-
-@Composable
-private fun UptimeLine(up: History.Summary) {
-    Row(Modifier.padding(start = 15.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        UptimeBar(up.buckets, Modifier.weight(1f).height(4.dp), gap = 1.dp)
-        up.day?.let {
-            Spacer(Modifier.width(6.dp))
-            Text(pct(it), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono, fontSize = 10.sp),
-                color = if (it >= 0.99f) Tok.InkTertiary else if (it >= 0.9f) Tok.Warning else Offline)
+        if (up != null && up.buckets.count { it != null } >= 2) {
+            Row(Modifier.padding(start = 15.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                UptimeBar(up.buckets, Modifier.weight(1f).height(4.dp), gap = 1.dp)
+                up.day?.let {
+                    Spacer(Modifier.width(6.dp))
+                    Text(pct(it), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono, fontSize = 10.sp),
+                        color = if (it >= 0.99f) Tok.InkTertiary else if (it >= 0.9f) Tok.Warning else Offline)
+                }
+            }
         }
     }
 }
@@ -437,62 +424,41 @@ internal fun PasswordDialog(t: SshTarget, onDismiss: () -> Unit, onConnect: (Str
     )
 }
 
-/** What a service is, the way it answered and what's wrong with it, in one line. */
-private fun aboutOf(s: Service, st: ServiceStatus?): String = listOfNotNull(
-    s.type.label,
-    st?.via?.let { "via $it" },
-    st?.latencyMs?.let { "$it ms" },
-    st?.httpCode?.let { "HTTP $it" },
-    if (st?.hidden == true) Eyes.HIDDEN else if (st?.online == false) st.error else null,
-).joinToString(" · ")
-
-@Composable
-private fun UptimePart(up: History.Summary) {
-    Spacer(Modifier.height(14.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("UPTIME", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
-        Text(listOfNotNull(up.day?.let { "24h ${pct(it)}" }, up.week?.let { "7d ${pct(it)}" }).joinToString("  ·  "),
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = Tok.InkMuted)
-    }
-    Spacer(Modifier.height(6.dp))
-    UptimeBar(up.buckets, Modifier.fillMaxWidth().height(14.dp))
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        Text("24h ago", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary, modifier = Modifier.weight(1f))
-        Text("now", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ActionsPart(s: Service, online: Boolean, onAction: (QuickAction) -> Unit) {
-    val actions = Actions.forService(s)
-    if (actions.isEmpty()) return
-    Spacer(Modifier.height(16.dp))
-    Text("ACTIONS", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
-    Spacer(Modifier.height(6.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        actions.forEach { a ->
-            FilledTonalButton(onClick = { onAction(a) }, enabled = online) { Text(a.label) }
-        }
-    }
-    if (actions.any { it.needsKey } && s.apiKey.isBlank()) {
-        Text("Add the ${s.type.keyHint.ifBlank { "API key" }} in Settings to use these.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit, onAction: (QuickAction) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Surface1) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(colorOf(st), 12)
+                Dot(when (st?.online) { true -> Online; false -> Offline; null -> Unknown }, 12)
                 Spacer(Modifier.width(10.dp))
                 Text(s.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
-            Text(aboutOf(s, st), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                listOfNotNull(
+                    s.type.label,
+                    st?.via?.let { "via $it" },
+                    st?.latencyMs?.let { "$it ms" },
+                    st?.httpCode?.let { "HTTP $it" },
+                    if (st?.online == false) st.error else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             st?.url?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline) }
-            if (up != null && (up.day != null || up.week != null)) UptimePart(up)
+            if (up != null && (up.day != null || up.week != null)) {
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("UPTIME", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
+                    Text(listOfNotNull(up.day?.let { "24h ${pct(it)}" }, up.week?.let { "7d ${pct(it)}" }).joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = Tok.InkMuted)
+                }
+                Spacer(Modifier.height(6.dp))
+                UptimeBar(up.buckets, Modifier.fillMaxWidth().height(14.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                    Text("24h ago", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary, modifier = Modifier.weight(1f))
+                    Text("now", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             st?.details?.forEach { (k, v) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -500,7 +466,20 @@ private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, o
                     Text(v, fontWeight = FontWeight.Medium)
                 }
             }
-            ActionsPart(s, st?.online == true, onAction)
+            val actions = Actions.forService(s)
+            if (actions.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("ACTIONS", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actions.forEach { a ->
+                        FilledTonalButton(onClick = { onAction(a) }, enabled = st?.online == true) { Text(a.label) }
+                    }
+                }
+                if (actions.any { it.needsKey } && s.apiKey.isBlank()) {
+                    Text("Add the ${s.type.keyHint.ifBlank { "API key" }} in Settings to use these.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { st?.url?.let(onOpen) }, enabled = st?.url != null, modifier = Modifier.weight(1f)) { Text("Open in tab") }

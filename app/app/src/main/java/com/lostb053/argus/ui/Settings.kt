@@ -4,8 +4,8 @@ import androidx.compose.material.icons.filled.Menu
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -49,10 +48,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +70,7 @@ import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.newId
 import com.lostb053.argus.data.orderKey
 import com.lostb053.argus.data.orderNeighbour
+import java.io.IOException
 
 private const val CANCEL = "Cancel"
 
@@ -85,6 +85,7 @@ internal class SettingsUi {
     var confirmReset by mutableStateOf(false)
     var fetchKeys by mutableStateOf(false)
     var editSnippets by mutableStateOf(false)
+    var editTunnel by mutableStateOf(false)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,9 +99,9 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
     val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }
+            runCatching { ctx.readText(uri) }
                 .onSuccess { ui.restoreText = it }
-                .onFailure { Toast.makeText(ctx, "Couldn't read: ${it.message}", Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(ctx, "Couldn't read: ${why(it)}", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -131,6 +132,7 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
     BackupDialogs(vm, ui)
     if (ui.fetchKeys) FetchKeysDialog(vm) { ui.fetchKeys = false }
     if (ui.editSnippets) SnippetsDialog(vm, cfg) { ui.editSnippets = false }
+    if (ui.editTunnel) TunnelDialog(cfg.vpnTunnel, "Save", onDismiss = { ui.editTunnel = false }) { vm.update(cfg.copy(vpnTunnel = it)); ui.editTunnel = false }
     if (ui.confirmReset) ResetDialog(vm) { ui.confirmReset = false }
 }
 
@@ -192,6 +194,10 @@ private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, alert
         }
     }
     item {
+        Header("VPN", "When nothing at home answers because the VPN is off, the dashboard says so and can turn on a WireGuard tunnel.", null)
+        Row2("WireGuard tunnel", cfg.vpnTunnel.ifBlank { "Not set" }) { ui.editTunnel = true }
+    }
+    item {
         Header("Terminal snippets", "Shown under Snippets in the terminal. One command per line.") { ui.editSnippets = true }
         Row2("${cfg.snippets.size} snippets", cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
     }
@@ -238,6 +244,16 @@ internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedW
     }
 }
 
+private fun Context.readText(uri: Uri): String =
+    contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: throw IOException(CANT_OPEN)
+
+private fun Context.writeText(uri: Uri, text: String) =
+    contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: throw IOException(CANT_OPEN)
+
+private const val CANT_OPEN = "the file can't be opened"
+
+private fun why(e: Throwable): String = e.message ?: e.javaClass.simpleName
+
 @Composable
 private fun BackupDialogs(vm: MainViewModel, ui: SettingsUi) {
     val ctx = LocalContext.current
@@ -246,11 +262,11 @@ private fun BackupDialogs(vm: MainViewModel, ui: SettingsUi) {
         val text = ui.pendingExport; ui.pendingExport = null
         if (uri != null && text != null) {
             runCatching {
-                ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                ctx.writeText(uri, text)
                 // Read it back to make sure the file isn't truncated.
-                val back = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                val back = ctx.readText(uri)
                 Toast.makeText(ctx, if (back == text) "Backup saved and verified" else "Backup saved, but verification failed: try another location", Toast.LENGTH_LONG).show()
-            }.onFailure { Toast.makeText(ctx, "Couldn't save: ${it.message}", Toast.LENGTH_LONG).show() }
+            }.onFailure { Toast.makeText(ctx, "Couldn't save: ${why(it)}", Toast.LENGTH_LONG).show() }
         }
     }
     if (ui.exportAsk) PasswordPrompt("Encrypt backup", "Choose a password. You'll need it to restore; it can't be recovered.", confirm = true,
@@ -387,7 +403,7 @@ private fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) 
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
         OutlinedTextField(
-            value = selected?.let(text) ?: "", onValueChange = {}, readOnly = true, label = { Text(label) },
+            value = selected?.let(text).orEmpty(), onValueChange = {}, readOnly = true, label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
         )
@@ -400,7 +416,7 @@ private fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) 
 @Composable
 private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Host) -> Unit) {
     var name by remember { mutableStateOf(h.name) }
-    val addrs = remember { mutableStateListOf(*h.addresses.toTypedArray()) }
+    val addrs = remember { h.addresses.toMutableStateList() }
     EditDialog("Host", onDismiss, onDelete, onSave = { onSave(h.copy(name = name.trim(), addresses = addrs.filter { it.address.isNotBlank() })) }) {
         Field("Name", name) { name = it }
         addrs.forEachIndexed { i, a ->
