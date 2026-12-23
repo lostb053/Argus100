@@ -113,7 +113,7 @@ The agent checks your services once a minute and keeps 30 days of history, so th
 The agent notes every change and keeps it for 90 days: what went down or came back and why, restarts of machines, services and containers, and updates, which it sees by their version. The window and Argus draw the last day, week or month as a waveform. Its colour is the worst that was wrong at that time, and its height is how busy the machines were. Drag it, play it, or use the arrow keys to step from one change to the next: feathers, machines and services then show how they were at that moment.
 
 - The first start of version 1.2 learns the last month from the logs that were there already.
-- Whatever lasted less than a minute is left out.
+- Everything that counted as down is there, from its first failed check on. A single failed check is left out, so a blip of a minute or two may be missing.
 - While the agent wasn't running there is nothing to show, and it says so.
 
 ## Logins and backups

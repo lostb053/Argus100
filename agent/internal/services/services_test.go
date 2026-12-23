@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +187,55 @@ func TestMonitorDownAndUptime(t *testing.T) {
 	if u := l.Services[0].Uptime; u.Day != nil || u.Week == nil {
 		t.Errorf("two days later: %+v", u)
 	}
+}
+
+func TestMonitorTellsChanges(t *testing.T) {
+	s, m, _ := openTest(t)
+	var broken atomic.Bool
+	v, _ := serve(t, s, "generic", "", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		if broken.Load() {
+			panic(http.ErrAbortHandler) // no answer
+		}
+	}))
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	told := func() bool {
+		select {
+		case <-m.Changed():
+			return true
+		default:
+			return false
+		}
+	}
+	check := func(want bool) {
+		t.Helper()
+		now = now.Add(time.Minute)
+		if m.CheckAll(t.Context()); told() != want {
+			t.Errorf("told of a change: %v, want %v; %+v", !want, want, m.status[v.ID])
+		}
+	}
+	check(false)
+	broken.Store(true)
+	check(false) // one failure may be a lost packet
+	first := now
+	check(true)
+	check(false)
+	if st := m.status[v.ID]; !st.Down || !st.FailedAt.Equal(first) {
+		t.Errorf("down since %v, want %v: %+v", st.FailedAt, first, st)
+	}
+	if m.Check(t.Context(), v.ID); told() {
+		t.Error("it is still down")
+	}
+	broken.Store(false)
+	check(true)
+	broken.Store(true)
+	check(false)
+	check(true)
+	broken.Store(false)
+	if m.Check(t.Context(), v.ID); !told() { // started again
+		t.Error("its return was not told")
+	}
+	check(false)
 }
 
 func TestListHidesKeys(t *testing.T) {

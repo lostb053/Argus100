@@ -20,6 +20,9 @@ type film struct {
 	log   *Log
 	now   time.Time
 	scene Scene
+
+	broken bool             // Jellyfin doesn't answer
+	status *services.Status // what is known about it
 }
 
 func newFilm(t *testing.T) *film {
@@ -29,12 +32,12 @@ func newFilm(t *testing.T) *film {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f := &film{t: t, now: t0}
+	f := &film{t: t, now: t0, status: &services.Status{Online: true}}
 	f.restart(db)
 	f.scene = Scene{
 		Snaps: []collect.Snapshot{{Name: "server", OK: true, Disks: []collect.Disk{{Mount: "/", UsedPercent: 70}}}},
 		Services: &services.List{Services: []services.Public{
-			{Service: services.Service{ID: "a", Name: "Jellyfin"}, Status: &services.Status{Online: true}},
+			{Service: services.Service{ID: "a", Name: "Jellyfin"}, Status: f.status},
 		}},
 	}
 	return f
@@ -51,16 +54,31 @@ func (f *film) run(minutes int) {
 	f.t.Helper()
 	for range minutes {
 		f.now = f.now.Add(time.Minute)
-		if err := f.log.Note(f.t.Context(), f.scene); err != nil {
-			f.t.Fatal(err)
-		}
+		f.check()
+		f.look()
 	}
 }
 
-func (f *film) jellyfin(up bool) {
-	st := &services.Status{Online: up, Down: !up, Error: "timeout"}
-	f.scene.Services.Services[0].Status = st
+// check asks Jellyfin for an answer, as the monitor does.
+func (f *film) check() {
+	st := services.Status{Online: !f.broken}
+	if f.broken {
+		st.Error, st.FailedAt = "timeout", f.now
+		if !f.status.Online { // not the first time
+			st.Down, st.FailedAt = true, f.status.FailedAt
+		}
+	}
+	*f.status = st
 }
+
+func (f *film) look() {
+	f.t.Helper()
+	if err := f.log.Note(f.t.Context(), f.scene); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *film) jellyfin(up bool) { f.broken = !up }
 
 func (f *film) rewind(period time.Duration) *Rewind {
 	f.t.Helper()
@@ -118,6 +136,45 @@ func TestLogKeepsWhatLasted(t *testing.T) {
 	if err := f.log.db.QueryRow(`SELECT COUNT(*) FROM eye_log WHERE key = 'service:a'`).Scan(&n); err != nil || n != 3 {
 		t.Errorf("%d rows were saved, want 3 (%v)", n, err)
 	}
+}
+
+// Whatever counts as down is remembered, however soon somebody starts it again.
+func TestLogKeepsShortOutages(t *testing.T) {
+	f := newFilm(t)
+	f.run(10)
+	f.jellyfin(false)
+	f.run(2)
+	f.jellyfin(true)
+	f.run(1)
+	was, happened := "1 ok up, 11 crit down: timeout, 13 ok up", `11 worse service:a: Jellyfin down: timeout
+13 better service:a: Jellyfin up`
+	for range 2 {
+		f.want("service:a", was)
+		if got := f.rewind(time.Hour).happened(); got != happened {
+			t.Errorf("it says\n%s\nwant\n%s", got, happened)
+		}
+		f.run(20)
+	}
+}
+
+// A check can take so long that the first failure is seen twice.
+func TestLogSlowChecks(t *testing.T) {
+	f := newFilm(t)
+	f.run(10)
+	f.jellyfin(false)
+	f.now = f.now.Add(57 * time.Second)
+	f.check()
+	f.now = f.now.Add(3 * time.Second)
+	f.look()
+	f.now = f.now.Add(time.Minute)
+	f.look()
+	f.want("service:a", "1 ok up, 11 warn did not answer: timeout")
+	f.check()
+	f.look()
+	f.want("service:a", "1 ok up, 11 crit down: timeout")
+	f.restart(f.log.db)
+	f.run(1)
+	f.want("service:a", "1 ok up, 11 crit down: timeout")
 }
 
 func TestLogNotes(t *testing.T) {

@@ -36,8 +36,9 @@ type Status struct {
 	LatencyMs int64     `json:"latencyMs,omitempty"`
 	Via       string    `json:"via,omitempty"` // the address label it answered on
 	Error     string    `json:"error,omitempty"`
-	failures  int
-	failedAt  time.Time // the first of them
+	// FailedAt is when the first of the failed checks in a row was.
+	FailedAt time.Time `json:"-"`
+	failures int
 }
 
 // Uptime is the share of checks that succeeded, from 0 to 1. The fields match
@@ -64,6 +65,7 @@ type Monitor struct {
 	pruned time.Time
 
 	refresh chan struct{}
+	changed chan struct{}
 }
 
 // NewMonitor returns a monitor that keeps its history in db.
@@ -71,7 +73,8 @@ func NewMonitor(store *Store, db *data.DB, log *slog.Logger) *Monitor {
 	client := newClient(nil)
 	// An answer is an answer: following a redirect could test another server.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, about: map[string]About{}, client: client, refresh: make(chan struct{}, 1)}
+	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, about: map[string]About{}, client: client,
+		refresh: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 }
 
 func newClient(jar http.CookieJar) *http.Client {
@@ -104,9 +107,14 @@ func (m *Monitor) Run(ctx context.Context) {
 }
 
 // Refresh has every service checked soon, for example after a change.
-func (m *Monitor) Refresh() {
+func (m *Monitor) Refresh() { signal(m.refresh) }
+
+// Changed gets a value whenever a service went down or came back.
+func (m *Monitor) Changed() <-chan struct{} { return m.changed }
+
+func signal(c chan<- struct{}) {
 	select {
-	case m.refresh <- struct{}{}:
+	case c <- struct{}{}:
 	default: // already due
 	}
 }
@@ -185,6 +193,9 @@ func (m *Monitor) Check(ctx context.Context, id string) (online bool) {
 	if st.Online {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		if m.status[id].Down {
+			signal(m.changed)
+		}
 		m.status[id] = st
 	}
 	return st.Online
@@ -197,13 +208,14 @@ func (m *Monitor) record(list []Service, results []Status) {
 	for i, s := range list {
 		st, prev := results[i], m.status[s.ID]
 		if !st.Online {
-			st.failures, st.failedAt = prev.failures+1, prev.failedAt
+			st.failures, st.FailedAt = prev.failures+1, prev.FailedAt
 			if prev.failures == 0 {
-				st.failedAt = st.CheckedAt
+				st.FailedAt = st.CheckedAt
 			}
-			st.Down = st.failures >= downAfter && st.CheckedAt.Sub(st.failedAt) >= downFor
+			st.Down = st.failures >= downAfter && st.CheckedAt.Sub(st.FailedAt) >= downFor
 		}
 		if st.Down != prev.Down {
+			signal(m.changed)
 			m.log.Info("service changed", "service", s.Name, "down", st.Down, "err", st.Error)
 		}
 		next[s.ID] = st

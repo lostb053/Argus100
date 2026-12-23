@@ -17,4 +17,6 @@ Measured on 22 December 2026 with a build of 1.1 on a Windows 11 PC with 12 thre
 - **A server read over SSH** spends about 13 ms of processor time every 30 seconds on it, which is 0.04% of a core, and about 40 ms once a minute for the list of failed units. Listing its containers comes on top and was not measured.
 - **Not measured:** network traffic, a Linux agent over a long time, and memory after days of running.
 
+Version 1.2 needs about the same. On 23 December 2026 it ran on that PC next to 1.1, with the same settings and fixes switched on. Over the same two minutes it took 0.29% of a core itself, against 0.46%, and had 101 MB in use, against 99 MB. It had been running for only eight minutes and showed no icon.
+
 Every CI run prints what a fresh agent uses on Linux and Windows, in the jobs "agent installs (Linux)" and "installer".

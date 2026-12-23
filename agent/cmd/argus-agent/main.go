@@ -349,7 +349,8 @@ func (a *agent) machines() []string {
 	return names
 }
 
-// lookEvery is how often it is noted how everything is.
+// lookEvery is how often it is noted how everything is. A service that goes down
+// or comes back is noted right away.
 const lookEvery = time.Minute
 
 // remember notes how everything is, for looking back at it.
@@ -358,6 +359,10 @@ func (a *agent) remember(ctx context.Context, l *eyes.Log, svc api.Services) {
 		s := eyes.Scene{Snaps: a.poller.Snapshots(), Agent: version}
 		svc.Look(&s)
 		return s
+	}
+	var changed <-chan struct{} // without services there is nothing to hear
+	if svc.Monitor != nil {
+		changed = svc.Monitor.Changed()
 	}
 	err := l.Learn(ctx, scene().Services, a.machines())
 	ticker := time.NewTicker(lookEvery)
@@ -371,8 +376,9 @@ func (a *agent) remember(ctx context.Context, l *eyes.Log, svc api.Services) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			err = l.Note(ctx, scene())
+		case <-changed:
 		}
+		err = l.Note(ctx, scene())
 	}
 }
 

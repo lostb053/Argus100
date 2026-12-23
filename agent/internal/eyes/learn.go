@@ -70,7 +70,7 @@ func (l *Log) replay(ctx context.Context, e Eye, query string, args ...any) (wri
 		if ok {
 			cur.Eye = well
 		}
-		if t.look(cur, at) {
+		if t.look(cur, 0, at) {
 			t.save()
 			writes = append(writes, saving(e.Key, t))
 		}

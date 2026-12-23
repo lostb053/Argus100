@@ -67,7 +67,7 @@ func saving(key string, t *track) write {
 }
 
 // Note compares the scene with how things were and saves what is new. Call it
-// about once a minute.
+// about once a minute, and when a service went down or came back.
 func (l *Log) Note(ctx context.Context, s Scene) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -77,7 +77,7 @@ func (l *Log) Note(ctx context.Context, s Scene) error {
 		}
 	}
 	now := l.now()
-	writes := append(l.awake(now.Unix()), l.lookAt(Look(s.Snaps, s.Services, s.Checks), now.Unix())...)
+	writes := append(l.awake(now.Unix()), l.lookAt(s, now.Unix())...)
 	more, err := l.happened(s, now)
 	if err != nil {
 		return err
@@ -120,28 +120,29 @@ func (l *Log) awake(now int64) []write {
 	return []write{{`INSERT INTO awake (since, until) VALUES (?, ?) ON CONFLICT DO UPDATE SET until = excluded.until`, []any{l.since, now}}}
 }
 
-func (l *Log) lookAt(eyes []Eye, now int64) []write {
+func (l *Log) lookAt(s Scene, now int64) []write {
 	var writes []write
-	look := func(key string, cur state) {
+	look := func(key string, cur state, since int64) {
 		t := l.tracks[key]
 		if t == nil {
 			t = &track{}
 			l.tracks[key] = t
 		}
-		if t.look(cur, now) {
+		if t.look(cur, since, now) {
 			t.save()
 			writes = append(writes, saving(key, t))
 		}
 	}
+	down := s.downSince(l.since)
 	seen, silent := map[string]bool{}, map[string]bool{}
-	for _, e := range eyes {
+	for _, e := range Look(s.Snaps, s.Services, s.Checks) {
 		seen[e.Key] = true
 		if e.Kind == KindMachine && e.Level == health.Down {
 			silent[e.Host] = true
 		}
 		// What is on a silent machine stays as it was; see Rewind.
 		if e.Note != noNews {
-			look(e.Key, state{e, true})
+			look(e.Key, state{e, true}, down[e.Key])
 		}
 	}
 	for key, t := range l.tracks {
@@ -150,9 +151,24 @@ func (l *Log) lookAt(eyes []Eye, now int64) []write {
 		}
 		cur := t.saved
 		cur.watched, cur.Level, cur.Note = false, health.Unknown, ""
-		look(key, cur)
+		look(key, cur, 0)
 	}
 	return writes
+}
+
+// downSince returns when each service that counts as down began to fail its
+// checks, by the key of its eye. Nobody knows what was before from.
+func (s Scene) downSince(from int64) map[string]int64 {
+	out := map[string]int64{}
+	if s.Services == nil {
+		return out
+	}
+	for _, v := range s.Services.Services {
+		if v.Status != nil && v.Status.Down {
+			out[serviceKey(v.ID)] = max(from, v.Status.FailedAt.Unix())
+		}
+	}
+	return out
 }
 
 // onMachine reports whether a kind of thing is known through its machine only.

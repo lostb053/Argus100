@@ -8,7 +8,8 @@ import (
 
 const (
 	// settle is how long an eye must look different before that is noted, which
-	// takes two looks in a row: one lost packet is no history.
+	// takes two looks in a row: one lost packet is no history. A service that
+	// counts as down has failed two checks already, so it is noted at once.
 	settle = 45 * time.Second
 	// mend is the same for trouble that is over and for an eye that is gone.
 	// Both may be back in a moment.
@@ -37,8 +38,9 @@ type track struct {
 }
 
 // look takes in how the eye is now. It returns true when next has lasted long
-// enough to be saved.
-func (t *track) look(cur state, now int64) bool {
+// enough to be saved. What is certain already needs no waiting: since is when
+// that began, otherwise 0.
+func (t *track) look(cur state, since, now int64) bool {
 	if cur == t.saved {
 		t.since = 0
 		return false
@@ -54,6 +56,9 @@ func (t *track) look(cur state, now int64) bool {
 			return false
 		}
 		t.since = now
+		return true
+	case since > 0:
+		t.since = max(since, t.at) // never before what was saved last
 		return true
 	case !cur.watched, t.saved.bad() && cur.Level < t.saved.Level:
 		wait = mend
