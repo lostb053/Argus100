@@ -12,8 +12,11 @@ import com.lostb053.argus.net.Agent
 import com.lostb053.argus.net.AgentCatalog
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.Merged
+import com.lostb053.argus.net.Away
+import com.lostb053.argus.net.Eyes
+import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.PairingCode
-import com.lostb053.argus.net.HostHealth
+import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.KeyFetcher
 import com.lostb053.argus.net.LoadHistory
 import com.lostb053.argus.net.NowData
@@ -26,9 +29,11 @@ import com.lostb053.argus.net.QuickAction
 import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.Store
 import com.lostb053.argus.net.Resolver
+import com.lostb053.argus.net.Rewind
 import com.lostb053.argus.net.ServiceStatus
 import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.WifiInfo
+import com.lostb053.argus.net.WireGuard
 import com.lostb053.argus.ssh.SshSession
 import com.lostb053.argus.ssh.Sessions
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.lostb053.argus.data.orderAfterMove
 import kotlinx.coroutines.launch
-import org.json.JSONObject
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -50,9 +55,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _config = MutableStateFlow(store.load())
     val config: StateFlow<Config> = _config
 
-    // skipcq: KT-W1070 - null unless something went wrong, so it really is nullable.
-    /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. */
-    val storageProblem: String? = store.problem
+    /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. Mostly there is none. */
+    val storageProblem = store.problem
 
     /** What each Argus Agent watches, by the agent's service id. Starts with the last known list. */
     private var catalogs: Map<String, AgentCatalog> = AgentServices.fromCache(store.agentCache)
@@ -80,11 +84,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _uptime = MutableStateFlow<Map<String, History.Summary>>(emptyMap())
     val uptime: StateFlow<Map<String, History.Summary>> = _uptime
 
-    /** Hosts reported by each Argus Agent service, by service id. */
-    private val _health = MutableStateFlow<Map<String, List<HostHealth>>>(emptyMap())
-    val health: StateFlow<Map<String, List<HostHealth>>> = _health
+    /** What each Argus Agent reports, by service id. Starts with what they were last seen to watch. */
+    private val _reports = MutableStateFlow(Eyes.fromCache(store.eyesCache))
+    val reports: StateFlow<Map<String, Report>> = _reports
 
-    /** The last day's CPU and memory by agent, and when it was read: the agent adds a point every ten minutes. */
+    /** Why nothing can be seen from here, or null when the results say how things are. */
+    private val _away = MutableStateFlow<Away?>(null)
+    val away: StateFlow<Away?> = _away
+
+    private val _vpnStep = MutableStateFlow(VpnStep.IDLE)
+    internal val vpnStep: StateFlow<VpnStep> = _vpnStep
+
+    /** How many days the overview can look back. */
+    private val _days = MutableStateFlow(1)
+    val days: StateFlow<Int> = _days
+
+    /** What the agents remember of them, or null when none of them does. */
+    private val _rewind = MutableStateFlow<Rewind?>(null)
+    val rewind: StateFlow<Rewind?> = _rewind
+
+    /** What each agent remembers, and when it was read: there is something new every ten minutes. Null from one that is too old. */
+    private val pasts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Rewind?>>()
+
+    /** The same for the last day's CPU and memory, for as long as that isn't among it. */
     private val loads = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Map<String, LoadHistory>>>()
 
     private val picks = java.util.concurrent.ConcurrentHashMap<String, com.lostb053.argus.data.Address>()
@@ -92,22 +114,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var autoJob: Job? = null
     private var refreshJob: Job? = null
+    private var stopWatching: (() -> Unit)? = null
 
     init { scheduleBackground() }
 
     private fun scheduleBackground() =
         AlertWorker.schedule(getApplication(), backgroundMinutes(_config.value, store.alertsEnabled, store.updateCheck))
 
-    /** Everything once, then once a minute what an agent doesn't already know. */
+    /** Everything once and whenever the network changes, then once a minute what an agent doesn't already know. */
     fun startAutoRefresh() {
         if (autoJob?.isActive == true) return
         autoJob = viewModelScope.launch {
             refresh()
             while (true) { delay(60_000); refresh(everything = false) }
         }
+        stopWatching = WifiInfo.watch(getApplication()) {
+            viewModelScope.launch {
+                delay(SETTLE_MILLIS)
+                refreshJob?.join() // it may have asked through the old network
+                refresh()
+            }
+        }
     }
 
-    fun stopAutoRefresh() { autoJob?.cancel(); autoJob = null }
+    fun stopAutoRefresh() {
+        autoJob?.cancel(); autoJob = null
+        stopWatching?.invoke(); stopWatching = null
+    }
+
+    /** Turns on the WireGuard tunnel from the settings and waits for it. What it leads to is then looked at again. */
+    fun turnOnVpn() {
+        if (_vpnStep.value == VpnStep.WAITING) return
+        viewModelScope.launch {
+            _vpnStep.value = VpnStep.WAITING
+            val ctx = getApplication<Application>()
+            WireGuard.turnOn(ctx, _config.value.vpnTunnel)
+            val on = withTimeoutOrNull(VPN_MILLIS) { while (!WifiInfo.onVpn(ctx)) delay(250); true } != null
+            // It is on before the other end has answered, so the first look may come too early.
+            var looks = 0
+            while (on && (looks == 0 || looks < 3 && !Away.answered(_view.value, _status.value))) {
+                looks++
+                delay(SETTLE_MILLIS)
+                refreshJob?.join()
+                refresh()
+                refreshJob?.join()
+            }
+            _vpnStep.value = if (on) VpnStep.IDLE else VpnStep.FAILED
+        }
+    }
 
     /** Checks the services. Unless [everything] is asked for, those an agent has just checked are taken from it. */
     fun refresh(everything: Boolean = true) {
@@ -144,12 +198,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val st = agents + direct.mapValues { (id, s) -> if (s.online) s else seenByAgent(id, s) } +
                 skipped.associate { it.id to AgentServices.withoutAsking(known.getValue(it.id), last[it.id], urlOf(it, full, ssid)) }
             forgetDeadAddresses(full, st)
-            _status.value = st
+            val away = withContext(Dispatchers.IO) { WifiInfo.lookAround(ctx, store, full, st) }
+            val seen = Away.hide(away, full, st)
+            _away.value = away
+            if (away == null && _vpnStep.value == VpnStep.FAILED) _vpnStep.value = VpnStep.IDLE
+            _status.value = seen
             _sshReachable.value = ssh.awaitAll().toMap()
             _refreshing.value = false
-            _uptime.value = recordUptime(st)
-            _health.value = fetchHealth(full, st, everything)
-            _now.value = Activity.fetch(full, st)
+            _uptime.value = recordUptime(seen)
+            _reports.value = fetchReports(full, seen, everything)
+            _now.value = Activity.fetch(full, seen)
         }
     }
 
@@ -190,11 +248,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun seenByAgent(id: String, direct: ServiceStatus): ServiceStatus =
         merged.status[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
 
-    /** Adds this round to the phone's own history. Everything down usually means the phone is offline or off VPN, so that isn't counted. */
+    /** Adds this round to the phone's own history. What can't be seen from here isn't counted, and neither is everything being down. */
     private suspend fun recordUptime(st: Map<String, ServiceStatus>): Map<String, History.Summary> = withContext(Dispatchers.IO) {
         val ctx = getApplication<Application>()
         val own = _config.value.services.map { it.id }.toSet()
-        if (st.values.any { it.online }) History.record(ctx, st.filterKeys { it in own }.mapValues { it.value.online })
+        if (st.values.any { it.online }) History.record(ctx, st.filter { (id, s) -> id in own && !s.hidden }.mapValues { it.value.online })
         History.all(ctx, own) + merged.uptime
     }
 
@@ -254,13 +312,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    /** Reads every online Argus Agent service that has a token. */
-    private suspend fun fetchHealth(cfg: Config, st: Map<String, ServiceStatus>, everything: Boolean): Map<String, List<HostHealth>> = withContext(Dispatchers.IO) {
-        cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.mapNotNull { s ->
-            val base = st[s.id]?.takeIf { it.online }?.url ?: return@mapNotNull null
-            val load = loadOf(base, s, everything)
-            Agent.fetchWithReliability(base, s.apiKey)?.let { hosts -> s.id to hosts.map { it.copy(load = load[it.name]) } }
+    /** Reads every online Argus Agent service that has a token. Of the others only what they watch is kept. */
+    private suspend fun fetchReports(cfg: Config, st: Map<String, ServiceStatus>, everything: Boolean): Map<String, Report> = withContext(Dispatchers.IO) {
+        val before = _reports.value
+        val agents = agentsOf(cfg)
+        val now = agents.mapNotNull { s ->
+            val fresh = st[s.id]?.takeIf { it.online }?.url?.let { base ->
+                val load = pastOf(base, s, everything)?.lastDay ?: loadOf(base, s, everything)
+                Agent.attempt("reading the status") { Agent.fetchWithReliability(base, s.apiKey) }
+                    ?.let { r -> r.copy(hosts = r.hosts.map { it.copy(load = load[it.name]) }) }
+            }
+            (fresh ?: before[s.id]?.let { r -> Report(emptyList(), r.eyes.map { it.copy(level = Level.UNKNOWN, note = "no news") }) })?.let { s.id to it }
         }.toMap()
+        fun keys(reports: Map<String, Report>) = reports.mapValues { (_, r) -> r.eyes.map { it.key } }
+        if (keys(now) != keys(before)) store.eyesCache = Eyes.toCache(now)
+        _rewind.value = Rewind.merge(agents.mapNotNull { pasts[it.id]?.second })
+        now
+    }
+
+    private fun agentsOf(cfg: Config) = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }
+
+    /** Has the overview look back over the last so many [days]. */
+    fun lookBack(days: Int) {
+        if (days == _days.value) return
+        _days.value = days
+        pasts.clear()
+        viewModelScope.launch(Dispatchers.IO) {
+            val agents = agentsOf(_view.value)
+            agents.forEach { a -> _status.value[a.id]?.takeIf { it.online }?.url?.let { pastOf(it, a, true) } }
+            if (days == _days.value) _rewind.value = Rewind.merge(agents.mapNotNull { pasts[it.id]?.second })
+        }
+    }
+
+    private fun pastOf(base: String, agent: Service, again: Boolean): Rewind? {
+        val now = System.currentTimeMillis()
+        val old = pasts[agent.id]
+        if (old != null && !again && now - old.first < LOAD_MILLIS) return old.second
+        val days = _days.value
+        val mine = catalogs[agent.id]?.let { AgentServices.twins(_config.value, it) }.orEmpty().entries.associate { (mine, theirs) -> theirs to mine }
+        val read = Rewind.fetch(base, agent.apiKey, days * 24) { mine[it] ?: "${agent.id}:$it" } ?: old?.second
+        if (days == _days.value) pasts[agent.id] = now to read
+        return read
     }
 
     private fun loadOf(base: String, agent: Service, again: Boolean): Map<String, LoadHistory> {
@@ -315,32 +407,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val cfg = _config.value
             val st = _status.value
             val targets = cfg.services.filter { it.type in KeyFetcher.supported && (!onlyMissing || !KeyFetcher.usable(it.apiKey)) }
-            val results = targets.map { s ->
+            val read = targets.map { s ->
                 async {
                     val base = st[s.id]?.takeIf { it.online }?.url
                     if (base == null) KeyFetcher.Result(s, null, "offline right now") else KeyFetcher.fetch(s, base, user.trim(), pass)
                 }
             }.awaitAll()
-            val found = results.filter { it.key != null }.associate { it.service.id to it.key!! }.toMutableMap()
-            // Fallback: Prowlarr knows the keys of the Sonarr/Radarr instances it syncs to.
-            val missing = results.filter { it.key == null && it.service.type in setOf(ServiceType.SONARR, ServiceType.RADARR) }
-            var final = results
-            if (missing.isNotEmpty()) {
-                val prowlarr = cfg.services.firstOrNull { it.type == ServiceType.PROWLARR && KeyFetcher.usable(found[it.id] ?: it.apiKey) && st[it.id]?.online == true }
-                val viaProwlarr = prowlarr?.let { p ->
-                    withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(st[p.id]!!.url!!, found[p.id] ?: p.apiKey) }.getOrDefault(emptyMap()) }
-                }.orEmpty()
-                final = results.map { r ->
-                    val k = if (r in missing) viaProwlarr[KeyFetcher.matchKey(r.service)] else null
-                    if (k != null) { found[r.service.id] = k; r.copy(key = k, message = "key saved (from Prowlarr)") } else r
-                }
-            }
+            val results = askProwlarr(cfg, st, read)
+            val found = results.mapNotNull { r -> r.key?.let { r.service.id to it } }.toMap()
             if (found.isNotEmpty()) {
                 val c = _config.value
                 update(c.copy(services = c.services.map { s -> found[s.id]?.let { s.copy(apiKey = it) } ?: s }))
                 refresh()
             }
-            onDone(final)
+            onDone(results)
+        }
+    }
+
+    /** Fills in the keys that are still missing: Prowlarr knows those of the Sonarr and Radarr instances it syncs to. */
+    private suspend fun askProwlarr(cfg: Config, st: Map<String, ServiceStatus>, results: List<KeyFetcher.Result>): List<KeyFetcher.Result> {
+        val missing = results.filter { it.key == null && it.service.type in setOf(ServiceType.SONARR, ServiceType.RADARR) }
+        if (missing.isEmpty()) return results
+        val fresh = results.associate { it.service.id to it.key }
+        val prowlarr = cfg.services.firstOrNull { it.type == ServiceType.PROWLARR && KeyFetcher.usable(fresh[it.id] ?: it.apiKey) && st[it.id]?.online == true }
+        val base = prowlarr?.let { st[it.id]?.url } ?: return results
+        val known = withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(base, fresh[prowlarr.id] ?: prowlarr.apiKey) }.getOrDefault(emptyMap()) }
+        return results.map { r ->
+            val key = if (r in missing) known[KeyFetcher.matchKey(r.service)] else null
+            if (key == null) r else r.copy(key = key, message = "key saved (from Prowlarr)")
         }
     }
 
@@ -349,9 +443,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importBackup(text: String, password: String): String? = try {
         update(Backup.import(text, password))
         refresh(); null
-    } catch (e: Exception) { e.message ?: "Couldn't read the backup" }
+    } catch (e: Exception) { // A wrong password and a damaged file come as many types. skipcq: KT-W1009
+        e.message ?: "Couldn't read the backup"
+    }
 
-    fun eraseSetup() { update(Config.empty()); refresh() }
+    fun eraseSetup() { store.forgetNetworks(); update(Config.empty()); refresh() }
 
     /** Open an SSH shell. [password] overrides the saved one; when [remember] is true it is saved. */
     fun openTerminal(target: SshTarget, password: String, remember: Boolean) {
@@ -368,7 +464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val address = host?.let { Resolver.pick(it, target.port, WifiInfo.currentSsid(app)).first }
             val pinned = cfg.ssh.firstOrNull { it.id == target.id }?.hostKey.orEmpty()
             val s = SshSession(
-                Resolver.stripHost(address?.address ?: ""), target.port, target.username, password, target.privateKey,
+                Resolver.stripHost(address?.address.orEmpty()), target.port, target.username, password, target.privateKey,
                 pinnedKey = pinned,
                 onPinKey = { key ->
                     viewModelScope.launch {
@@ -384,5 +480,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val LOAD_MILLIS = 10 * 60_000L
+
+        /** A network that has just come up doesn't carry anything at once. */
+        const val SETTLE_MILLIS = 800L
+        const val VPN_MILLIS = 8_000L
     }
 }
