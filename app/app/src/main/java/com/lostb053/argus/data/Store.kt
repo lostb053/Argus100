@@ -9,8 +9,8 @@ import org.json.JSONObject
 
 /** Keeps the whole config (including API keys and saved passwords) in encrypted storage. */
 class Store(context: Context) {
-    /** Null when the Keystore can't be opened, not even at the second try. */
-    private val encrypted = openEncrypted(context) ?: openEncrypted(context)
+    // skipcq: KT-W1070 - null when the Keystore can't be opened (one retry), so it really is nullable.
+    private val encrypted: SharedPreferences? = openEncrypted(context) ?: openEncrypted(context)
     private val plain: SharedPreferences = context.getSharedPreferences("argus_fallback", Context.MODE_PRIVATE)
 
     /** False when the Keystore can't be used: then secrets are kept in memory only and never written in plain text. */
@@ -37,7 +37,7 @@ class Store(context: Context) {
         val raw = prefs.getString(KEY_CONFIG, null) ?: return Config.empty()
         return try {
             Config.fromJson(JSONObject(raw))
-        } catch (e: Exception) { // Whatever is wrong with it: the setup must not be lost. skipcq: KT-W1009
+        } catch (e: Exception) {
             // Keep the unreadable copy instead of letting the next save overwrite it.
             prefs.edit().putString("config_unreadable", raw).remove(KEY_CONFIG).commit()
             problem = "Your saved settings couldn't be read (${e.message ?: e.javaClass.simpleName}), so Argus started empty. " +
@@ -83,7 +83,7 @@ class Store(context: Context) {
 
     /** Host health problems already notified (see Agent.problems), so each is announced once. */
     fun lastHealth(): Set<String> =
-        prefs.getStringSet("last_health", null)?.toSet().orEmpty()
+        prefs.getStringSet("last_health", null)?.toSet() ?: emptySet()
 
     fun saveHealth(keys: Set<String>) {
         prefs.edit().putStringSet("last_health", keys).apply()
@@ -94,34 +94,12 @@ class Store(context: Context) {
         get() = encrypted?.getString("agent_cache", null)
         set(v) { encrypted?.edit()?.putString("agent_cache", v)?.apply() }
 
-    /** What the agents were last seen to watch (see Eyes.toCache), so the dashboard starts with it. */
-    var eyesCache: String?
-        get() = encrypted?.getString("eyes_cache", null)
-        set(v) { encrypted?.edit()?.putString("eyes_cache", v)?.apply() }
-
-    /** Networks the services were reached from without a VPN. */
-    val homes: Set<String> get() = prefs.getStringSet(KEY_HOMES, null)?.toSet().orEmpty()
-
-    fun addHome(network: String) {
-        val known = homes
-        if (network !in known) prefs.edit().putStringSet(KEY_HOMES, known + network).apply()
-    }
-
-    /** The services were reached through a VPN before. */
-    var vpnWorked: Boolean
-        get() = prefs.getBoolean(KEY_VPN_WORKED, false)
-        set(v) { prefs.edit().putBoolean(KEY_VPN_WORKED, v).apply() }
-
-    fun forgetNetworks() = prefs.edit().remove(KEY_HOMES).remove(KEY_VPN_WORKED).apply()
-
     fun save(config: Config) {
         prefs.edit().putString(KEY_CONFIG, config.toJson(includeSecrets = isEncrypted).toString()).apply()
     }
 
     private companion object {
         const val KEY_CONFIG = "config"
-        const val KEY_HOMES = "homes"
-        const val KEY_VPN_WORKED = "vpn_worked"
 
         // Keystore failures come as many unrelated types (GeneralSecurityException, IOException, ProviderException,
         // vendor RuntimeExceptions), so any of them means "no secure storage" rather than a crash.
