@@ -85,49 +85,12 @@ data class Config(
     fun host(id: String) = hosts.firstOrNull { it.id == id }
 
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject().apply {
-        put("hosts", JSONArray().apply {
-            hosts.forEach { h ->
-                put(JSONObject().apply {
-                    put("id", h.id); put("name", h.name)
-                    put("addresses", JSONArray().apply {
-                        h.addresses.forEach { a ->
-                            put(JSONObject().apply {
-                                put("label", a.label); put("address", a.address)
-                                put("priority", a.priority); put("ssid", a.ssid)
-                            })
-                        }
-                    })
-                })
-            }
-        })
-        put("services", JSONArray().apply {
-            services.forEach { s ->
-                put(JSONObject().apply {
-                    put("id", s.id); put("name", s.name); put("type", s.type.name.lowercase())
-                    put("host", s.hostId); put("scheme", s.scheme); put("port", s.port); put("path", s.path)
-                    if (includeSecrets) {
-                        put("apiKey", s.apiKey)
-                        if (s.pairing.isNotBlank()) put("pairing", s.pairing)
-                    }
-                })
-            }
-        })
-        put("snippets", JSONArray().apply { snippets.forEach { put(it) } })
+        put("hosts", hosts.jsonArray { it.toJson() })
+        put("services", services.jsonArray { it.toJson(includeSecrets) })
+        put("snippets", JSONArray(snippets))
         if (order.isNotEmpty()) put("order", JSONArray(order))
         if (vpnTunnel.isNotBlank()) put("vpnTunnel", vpnTunnel)
-        put("ssh", JSONArray().apply {
-            ssh.forEach { t ->
-                put(JSONObject().apply {
-                    put("id", t.id); put("name", t.name); put("host", t.hostId); put("port", t.port)
-                    put("username", t.username); put("savePassword", t.savePassword)
-                    if (t.hostKey.isNotBlank()) put("hostKey", t.hostKey)
-                    if (includeSecrets) {
-                        put("password", if (t.savePassword) t.password else "")
-                        put("privateKey", t.privateKey)
-                    }
-                })
-            }
-        })
+        put("ssh", ssh.jsonArray { it.toJson(includeSecrets) })
     }
 
     companion object {
@@ -181,4 +144,26 @@ data class Config(
         /** What a new installation starts with. */
         fun empty() = Config(emptyList(), emptyList(), emptyList())
     }
+}
+
+private fun <T> List<T>.jsonArray(json: (T) -> JSONObject): JSONArray = JSONArray().also { a -> forEach { a.put(json(it)) } }
+
+private fun Host.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("addresses", addresses.jsonArray { a ->
+    JSONObject().put("label", a.label).put("address", a.address).put("priority", a.priority).put("ssid", a.ssid)
+})
+
+private fun Service.toJson(includeSecrets: Boolean): JSONObject = JSONObject().also { o ->
+    o.put("id", id).put("name", name).put("type", type.name.lowercase())
+    o.put("host", hostId).put("scheme", scheme).put("port", port).put("path", path)
+    if (includeSecrets) {
+        o.put("apiKey", apiKey)
+        if (pairing.isNotBlank()) o.put("pairing", pairing)
+    }
+}
+
+private fun SshTarget.toJson(includeSecrets: Boolean): JSONObject = JSONObject().also { o ->
+    o.put("id", id).put("name", name).put("host", hostId).put("port", port)
+    o.put("username", username).put("savePassword", savePassword)
+    if (hostKey.isNotBlank()) o.put("hostKey", hostKey)
+    if (includeSecrets) o.put("password", if (savePassword) password else "").put("privateKey", privateKey)
 }

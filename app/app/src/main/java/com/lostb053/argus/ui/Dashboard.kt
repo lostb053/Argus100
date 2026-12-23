@@ -426,7 +426,50 @@ internal fun PasswordDialog(t: SshTarget, onDismiss: () -> Unit, onConnect: (Str
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** What a service is, the way it answered and what's wrong with it, in one line. */
+private fun aboutOf(s: Service, st: ServiceStatus?): String = listOfNotNull(
+    s.type.label,
+    st?.via?.let { "via $it" },
+    st?.latencyMs?.let { "$it ms" },
+    st?.httpCode?.let { "HTTP $it" },
+    if (st?.hidden == true) Eyes.HIDDEN else if (st?.online == false) st.error else null,
+).joinToString(" · ")
+
+@Composable
+private fun UptimePart(up: History.Summary) {
+    Spacer(Modifier.height(14.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("UPTIME", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
+        Text(listOfNotNull(up.day?.let { "24h ${pct(it)}" }, up.week?.let { "7d ${pct(it)}" }).joinToString("  ·  "),
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = Tok.InkMuted)
+    }
+    Spacer(Modifier.height(6.dp))
+    UptimeBar(up.buckets, Modifier.fillMaxWidth().height(14.dp))
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        Text("24h ago", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary, modifier = Modifier.weight(1f))
+        Text("now", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActionsPart(s: Service, online: Boolean, onAction: (QuickAction) -> Unit) {
+    val actions = Actions.forService(s)
+    if (actions.isEmpty()) return
+    Spacer(Modifier.height(16.dp))
+    Text("ACTIONS", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
+    Spacer(Modifier.height(6.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        actions.forEach { a ->
+            FilledTonalButton(onClick = { onAction(a) }, enabled = online) { Text(a.label) }
+        }
+    }
+    if (actions.any { it.needsKey } && s.apiKey.isBlank()) {
+        Text("Add the ${s.type.keyHint.ifBlank { "API key" }} in Settings to use these.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit, onAction: (QuickAction) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Surface1) {
@@ -436,31 +479,9 @@ private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, o
                 Spacer(Modifier.width(10.dp))
                 Text(s.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
-            Text(
-                listOfNotNull(
-                    s.type.label,
-                    st?.via?.let { "via $it" },
-                    st?.latencyMs?.let { "$it ms" },
-                    st?.httpCode?.let { "HTTP $it" },
-                    if (st?.hidden == true) Eyes.HIDDEN else if (st?.online == false) st.error else null,
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(aboutOf(s, st), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             st?.url?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline) }
-            if (up != null && (up.day != null || up.week != null)) {
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("UPTIME", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
-                    Text(listOfNotNull(up.day?.let { "24h ${pct(it)}" }, up.week?.let { "7d ${pct(it)}" }).joinToString("  ·  "),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = Tok.InkMuted)
-                }
-                Spacer(Modifier.height(6.dp))
-                UptimeBar(up.buckets, Modifier.fillMaxWidth().height(14.dp))
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                    Text("24h ago", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary, modifier = Modifier.weight(1f))
-                    Text("now", style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary)
-                }
-            }
+            if (up != null && (up.day != null || up.week != null)) UptimePart(up)
             Spacer(Modifier.height(12.dp))
             st?.details?.forEach { (k, v) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -468,20 +489,7 @@ private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, o
                     Text(v, fontWeight = FontWeight.Medium)
                 }
             }
-            val actions = Actions.forService(s)
-            if (actions.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text("ACTIONS", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    actions.forEach { a ->
-                        FilledTonalButton(onClick = { onAction(a) }, enabled = st?.online == true) { Text(a.label) }
-                    }
-                }
-                if (actions.any { it.needsKey } && s.apiKey.isBlank()) {
-                    Text("Add the ${s.type.keyHint.ifBlank { "API key" }} in Settings to use these.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            ActionsPart(s, st?.online == true, onAction)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { st?.url?.let(onOpen) }, enabled = st?.url != null, modifier = Modifier.weight(1f)) { Text("Open in tab") }
