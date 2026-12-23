@@ -59,7 +59,7 @@ object Actions {
         if (action.needsKey && key.isBlank()) return@withContext "Add the API key in Settings first"
         try {
             action.run(base, key.trim())
-        } catch (e: Exception) { // skipcq: KT-W1009 - no connection, or an answer that isn't what it should be: both are shown.
+        } catch (e: Exception) { // No connection, or an answer that isn't what it should be: both are shown. skipcq: KT-W1009
             "Failed: ${e.message ?: e.javaClass.simpleName}"
         }
     }

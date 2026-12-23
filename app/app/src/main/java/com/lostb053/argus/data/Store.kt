@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /** Keeps the whole config (including API keys and saved passwords) in encrypted storage. */
 class Store(context: Context) {
-    // skipcq: KT-W1070 - null when the Keystore can't be opened (one retry), so it really is nullable.
+    // Null when the Keystore can't be opened (one retry), so it really is nullable. skipcq: KT-W1070
     private val encrypted: SharedPreferences? = openEncrypted(context) ?: openEncrypted(context)
     private val plain: SharedPreferences = context.getSharedPreferences("argus_fallback", Context.MODE_PRIVATE)
 
@@ -37,7 +37,7 @@ class Store(context: Context) {
         val raw = prefs.getString(KEY_CONFIG, null) ?: return Config.empty()
         return try {
             Config.fromJson(JSONObject(raw))
-        } catch (e: Exception) { // skipcq: KT-W1009 - whatever is wrong with it, the setup must not be lost.
+        } catch (e: Exception) { // Whatever is wrong with it: the setup must not be lost. skipcq: KT-W1009
             // Keep the unreadable copy instead of letting the next save overwrite it.
             prefs.edit().putString("config_unreadable", raw).remove(KEY_CONFIG).commit()
             problem = "Your saved settings couldn't be read (${e.message ?: e.javaClass.simpleName}), so Argus started empty. " +

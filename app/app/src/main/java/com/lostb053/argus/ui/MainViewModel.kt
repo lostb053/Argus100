@@ -55,7 +55,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _config = MutableStateFlow(store.load())
     val config: StateFlow<Config> = _config
 
-    // skipcq: KT-W1070 - null unless something went wrong, so it really is nullable.
+    // Null unless something went wrong, so it really is nullable. skipcq: KT-W1070
     /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. */
     val storageProblem: String? = store.problem
 
@@ -444,7 +444,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importBackup(text: String, password: String): String? = try {
         update(Backup.import(text, password))
         refresh(); null
-    } catch (e: Exception) { // skipcq: KT-W1009 - a wrong password and a damaged file come as many types.
+    } catch (e: Exception) { // A wrong password and a damaged file come as many types. skipcq: KT-W1009
         e.message ?: "Couldn't read the backup"
     }
 

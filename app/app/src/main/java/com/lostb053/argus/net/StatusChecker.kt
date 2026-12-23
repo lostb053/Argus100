@@ -68,7 +68,7 @@ object StatusChecker {
                 val details = if (withDetails) detailsOrWhy(service, base) else emptyList()
                 ServiceStatus(true, r.code, ms, base, addr.label.ifBlank { addr.address }, details)
             }
-        } catch (e: Exception) { // skipcq: KT-W1009 - an address that can't be used is as bad as no answer.
+        } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
             ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
         }
     }
@@ -87,7 +87,7 @@ object StatusChecker {
 
     private fun detailsOrWhy(s: Service, base: String): List<Pair<String, String>> = try {
         details(s, base)
-    } catch (e: Exception) { // skipcq: KT-W1009 - it is up, even if what it says about itself makes no sense.
+    } catch (e: Exception) { // It is up, even if what it says about itself makes no sense. skipcq: KT-W1009
         listOf("info" to (e.message ?: "unavailable"))
     }
 
