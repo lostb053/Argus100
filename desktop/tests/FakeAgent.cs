@@ -143,7 +143,7 @@ public sealed class FakeAgent : IDisposable
                 Fix("s5", "Navidrome", "server", "docker", "docker restart navidrome"), Fix("s6", "Home Assistant", "server", "systemd", "systemctl restart home-assistant.service", true),
                 Fix("s7", "Paperless", "desktop", "program", @"C:\Tools\Paperless\paperless.exe"), Fix("s8", "Website", "Server", "", "", note: "Nothing was found that Argus could start"),
             },
-            allow = new object[] { new { host = "server", command = @"printf '%s\n' 'argus ALL=(root) NOPASSWD: /usr/bin/systemctl restart home-assistant.service' | sudo tee /etc/sudoers.d/argus-agent" } },
+            allow = new object[] { new { host = "server", command = @"printf '%s\n' 'argus ALL=(root) NOPASSWD: /usr/bin/systemctl restart home-assistant.service' | sudo sh -c 'f=/etc/sudoers.d/argus-agent-fixes; cat >$f.new && chmod 440 $f.new && visudo -cf $f.new && mv $f.new $f'" } },
         };
     }
 

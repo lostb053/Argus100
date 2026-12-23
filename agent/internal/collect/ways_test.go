@@ -160,7 +160,7 @@ func TestStartScripts(t *testing.T) {
 
 func TestAllowing(t *testing.T) {
 	got, err := allowCommand("me\n/usr/bin/systemctl\n", []string{"a.service", `dev-b\x2dc:1.service`})
-	want := `printf '%s\n' 'me ALL=(root) NOPASSWD: /usr/bin/systemctl restart a.service, /usr/bin/systemctl restart dev-b\\x2dc\:1.service' | sudo tee /etc/sudoers.d/argus-agent`
+	want := `printf '%s\n' 'me ALL=(root) NOPASSWD: /usr/bin/systemctl restart a.service, /usr/bin/systemctl restart dev-b\\x2dc\:1.service' | sudo sh -c 'f=/etc/sudoers.d/argus-agent-fixes; cat >$f.new && chmod 440 $f.new && visudo -cf $f.new && mv $f.new $f'`
 	if err != nil || got != want {
 		t.Errorf("got %s, %v", got, err)
 	}
