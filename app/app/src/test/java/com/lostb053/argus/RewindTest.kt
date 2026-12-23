@@ -95,7 +95,8 @@ class RewindTest {
         mapOf(
             SICK to "was unhealthy", "is failing (SMART)" to "was failing (SMART)", "has 8 unreadable sectors" to "had 8 unreadable sectors", "had 3 uncorrectable errors" to "had 3 uncorrectable errors",
             "did not answer: timeout" to "did not answer", "not reporting" to "was not reporting", "memory 93% full" to "was short of memory", "94% full, and completely in about 5 days" to "was 94% full",
-            "will be full in about 5 days" to "was filling up",
+            "will be full in about 5 days" to "was filling up", "is open to everyone, without a login" to "was open to everyone", "has not changed for 3 days" to "had not changed for 3 days",
+            "can't be checked: no news" to "couldn't be checked",
         ).forEach { (now, then) -> assertEquals(then, was(now)) }
         assertEquals(listOf("Unhealthy", "8 unreadable sectors", "Down: timeout"), listOf(SICK, "has 8 unreadable sectors", "down: timeout").map(::noted))
     }

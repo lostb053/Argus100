@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,6 +94,7 @@ internal fun was(note: String): String {
     val short = note.substringBefore(':').substringBefore(',')
     return when (short.substringBefore(' ')) {
         "is" -> "was" + short.removePrefix("is")
+        "can't" -> "couldn't" + short.removePrefix("can't")
         "has" -> "had" + short.removePrefix("has")
         "had", "did" -> short
         "will" -> "was filling up"
@@ -273,11 +276,13 @@ private fun Words(first: String, second: String, color: Color, modifier: Modifie
 internal fun worst(eyes: List<Eye>): Level = eyes.map { it.level }.filter { it.bad }.maxOrNull() ?: if (eyes.any { it.level == Level.OK }) Level.OK else Level.UNKNOWN
 
 /** How many of each kind there are, in the order their feathers lie, and whether they are fine. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Legend(eyes: List<Eye>) {
-    val sides = listOf("services", "machines, disks", "containers").mapIndexed { i, name -> name to eyes.filter { it.side == i } }.filter { it.second.isNotEmpty() }
+    val left = if (eyes.none { it.checked }) "services" else if (eyes.none { it.kind == Eye.SERVICE }) "checks" else "services, checks"
+    val sides = listOf(left, "machines, disks", "containers").mapIndexed { i, name -> name to eyes.filter { it.side == i } }.filter { it.second.isNotEmpty() }
     if (sides.size < 2) return
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         sides.forEach { (name, those) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(colorOf(worst(those)), CircleShape))

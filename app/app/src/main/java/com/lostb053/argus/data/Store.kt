@@ -9,8 +9,8 @@ import org.json.JSONObject
 
 /** Keeps the whole config (including API keys and saved passwords) in encrypted storage. */
 class Store(context: Context) {
-    // Null when the Keystore can't be opened (one retry), so it really is nullable. skipcq: KT-W1070
-    private val encrypted: SharedPreferences? = openEncrypted(context) ?: openEncrypted(context)
+    /** Null when the Keystore can't be opened, not even at the second try. */
+    private val encrypted = openEncrypted(context) ?: openEncrypted(context)
     private val plain: SharedPreferences = context.getSharedPreferences("argus_fallback", Context.MODE_PRIVATE)
 
     /** False when the Keystore can't be used: then secrets are kept in memory only and never written in plain text. */

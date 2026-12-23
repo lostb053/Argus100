@@ -20,7 +20,7 @@ enum class Level {
     }
 }
 
-/** One thing that is watched, such as a service, a disk or a container. */
+/** One thing that is watched, such as a service, a disk or a backup. */
 @androidx.compose.runtime.Immutable
 data class Eye(
     /** Stays the same as long as it is watched. */
@@ -36,7 +36,10 @@ data class Eye(
     val title: String get() = if (host.isEmpty() || host == name) name else "$name on $host"
 
     /** Whether it is in trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is. */
-    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN || level == Level.WARN && (side == 2 || kind == "drive" || note.startsWith("will "))
+    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN || level == Level.WARN && (side == 2 || kind == "drive" || checked || note.startsWith("will "))
+
+    /** Whether it is a [Check]. */
+    val checked: Boolean get() = kind == LOGIN || kind == BACKUP
 
     /** The part of the tail it is in: what runs on the left, machines and disks in the middle, containers on the right. */
     val side: Int get() = when (kind) {
@@ -48,6 +51,8 @@ data class Eye(
     companion object {
         const val SERVICE = "service"
         const val MACHINE = "machine"
+        const val LOGIN = "login"
+        const val BACKUP = "backup"
     }
 }
 

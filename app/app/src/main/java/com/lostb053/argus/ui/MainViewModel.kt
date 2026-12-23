@@ -55,9 +55,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _config = MutableStateFlow(store.load())
     val config: StateFlow<Config> = _config
 
-    // Null unless something went wrong, so it really is nullable. skipcq: KT-W1070
-    /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. */
-    val storageProblem: String? = store.problem
+    /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. Mostly there is none. */
+    val storageProblem = store.problem
 
     /** What each Argus Agent watches, by the agent's service id. Starts with the last known list. */
     private var catalogs: Map<String, AgentCatalog> = AgentServices.fromCache(store.agentCache)

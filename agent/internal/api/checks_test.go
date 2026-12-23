@@ -25,7 +25,8 @@ func TestChecks(t *testing.T) {
 		}
 		return st
 	}
-	if st := status(); len(st.Problems) != 0 || len(st.Eyes) != 1 || st.Eyes[0].Key != "check:p1" || st.Eyes[0].Note != "behind a login" {
+	if st := status(); len(st.Problems) != 0 || len(st.Eyes) != 1 || st.Eyes[0].Key != "check:p1" || st.Eyes[0].Note != "behind a login" ||
+		len(st.Checks) != 1 || st.Checks[0].URL != site.URL || st.Checks[0].CheckedAt.IsZero() {
 		t.Errorf("got %+v", st)
 	}
 	code = http.StatusOK

@@ -55,6 +55,7 @@ class EyesTest {
         val bad = fine + service(Level.CRIT)
         assertEquals("1 thing needs your attention" to "1 machine · 2 of 3 services up", headline(bad) to subline(bad))
         assertEquals("Worth a look", headline(fine + machine.copy(key = "d", kind = "disk", level = Level.WARN)))
+        assertEquals("1 thing needs your attention", headline(fine + machine.copy(key = "b", kind = Eye.BACKUP, level = Level.WARN)))
         assertEquals("Looking around…", headline(bad + service(Level.UNKNOWN, Eyes.CHECKING)))
         assertEquals("Nothing answers", headline(listOf(service(Level.CRIT), service(Level.CRIT, "2"), machine.copy(level = Level.UNKNOWN))))
         assertEquals("Your VPN is off", headline(fine, Away.VPN_OFF))

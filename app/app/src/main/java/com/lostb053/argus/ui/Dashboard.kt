@@ -64,8 +64,10 @@ import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.History
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.Away
+import com.lostb053.argus.net.Check
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Eyes
+import com.lostb053.argus.net.HostHealth
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.NowItem
 import com.lostb053.argus.data.SshTarget
@@ -112,6 +114,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     var eyeFor by remember { mutableStateOf<Eye?>(null) }
     val eyes = remember(cfg, status, reports) { Eyes.all(cfg, status, reports.values.map { it.eyes }) }
     val hosts = remember(cfg, reports) { agentHosts(cfg, reports) }
+    val checks = remember(reports) { reports.values.flatMap { it.checks }.distinctBy { it.key } }
     val own by vm.config.collectAsState()
     val edit = remember { SettingsUi() }
     val arrange = rememberArranging { key, target -> vm.move(key, target) }
@@ -141,6 +144,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 }
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                 healthSection(hosts) { title, count -> SectionTitle(title, count) }
+                checkSection(checks, { title, count -> SectionTitle(title, count) }) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
                 terminalSection(cfg.ssh) { t ->
                     Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
                         SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
@@ -160,14 +164,18 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     EditDialogs(vm, own, edit) {}
 
+    fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     sheetFor?.let { s ->
         ServiceSheet(s, status[s.id], uptime[s.id], onDismiss = { sheetFor = null },
             onOpen = { url -> sheetFor = null; onOpenInTab(url) },
-            onOpenExternal = { url -> ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+            onOpenExternal = ::openOutside,
             onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } })
     }
 
-    eyeFor?.let { e -> EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second) { eyeFor = null } }
+    eyeFor?.let { e ->
+        val check = remember(e, checks) { checks.firstOrNull { it.key == e.key } }
+        AboutEye(e, check, hosts, onDismiss = { eyeFor = null }, onOpen = { url -> eyeFor = null; onOpenInTab(url) }, onOpenExternal = ::openOutside)
+    }
 
     askPassword?.let { t ->
         PasswordDialog(t, onDismiss = { askPassword = null }) { pw, remember ->
@@ -175,6 +183,13 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
             vm.openTerminal(t, pw, remember); onTerminals()
         }
     }
+}
+
+/** What is known about something that isn't a service. */
+@Composable
+private fun AboutEye(e: Eye, check: Check?, hosts: List<Pair<String, HostHealth>>, onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit) {
+    if (check != null) CheckSheet(check, onDismiss, onOpen, onOpenExternal)
+    else EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second, onDismiss)
 }
 
 @Composable
