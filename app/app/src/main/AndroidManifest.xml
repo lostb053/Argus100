@@ -16,6 +16,12 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Only used to turn on a WireGuard tunnel from the dashboard. Asked for the first time that is used. -->
+    <uses-permission android:name="com.wireguard.android.permission.CONTROL_TUNNELS" />
+    <queries>
+        <package android:name="com.wireguard.android" />
+    </queries>
+
     <!-- To install a new version of Argus from its own settings. Android asks first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

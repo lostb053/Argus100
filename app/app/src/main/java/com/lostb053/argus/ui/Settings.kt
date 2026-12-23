@@ -85,6 +85,7 @@ internal class SettingsUi {
     var confirmReset by mutableStateOf(false)
     var fetchKeys by mutableStateOf(false)
     var editSnippets by mutableStateOf(false)
+    var editTunnel by mutableStateOf(false)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,6 +132,7 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
     BackupDialogs(vm, ui)
     if (ui.fetchKeys) FetchKeysDialog(vm) { ui.fetchKeys = false }
     if (ui.editSnippets) SnippetsDialog(vm, cfg) { ui.editSnippets = false }
+    if (ui.editTunnel) TunnelDialog(cfg.vpnTunnel, "Save", onDismiss = { ui.editTunnel = false }) { vm.update(cfg.copy(vpnTunnel = it)); ui.editTunnel = false }
     if (ui.confirmReset) ResetDialog(vm) { ui.confirmReset = false }
 }
 
@@ -190,6 +192,10 @@ private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, alert
                 Switch(alerts, onAlerts)
             }
         }
+    }
+    item {
+        Header("VPN", "When nothing at home answers because the VPN is off, the dashboard says so and can turn on a WireGuard tunnel.", null)
+        Row2("WireGuard tunnel", cfg.vpnTunnel.ifBlank { "Not set" }) { ui.editTunnel = true }
     }
     item {
         Header("Terminal snippets", "Shown under Snippets in the terminal. One command per line.") { ui.editSnippets = true }

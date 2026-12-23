@@ -79,6 +79,8 @@ data class Config(
     val snippets: List<String> = DEFAULT_SNIPPETS,
     /** How the user arranged things, see Order.kt. */
     val order: List<String> = emptyList(),
+    /** The WireGuard tunnel that leads home, to turn on from the dashboard. */
+    val vpnTunnel: String = "",
 ) {
     fun host(id: String) = hosts.firstOrNull { it.id == id }
 
@@ -112,6 +114,7 @@ data class Config(
         })
         put("snippets", JSONArray().apply { snippets.forEach { put(it) } })
         if (order.isNotEmpty()) put("order", JSONArray(order))
+        if (vpnTunnel.isNotBlank()) put("vpnTunnel", vpnTunnel)
         put("ssh", JSONArray().apply {
             ssh.forEach { t ->
                 put(JSONObject().apply {
@@ -167,7 +170,7 @@ data class Config(
                 )
             }
             fun strings(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
-            return Config(hosts, services, ssh, strings("snippets") ?: DEFAULT_SNIPPETS, strings("order").orEmpty())
+            return Config(hosts, services, ssh, strings("snippets") ?: DEFAULT_SNIPPETS, strings("order").orEmpty(), o.optString("vpnTunnel"))
         }
 
         val DEFAULT_SNIPPETS = listOf("uptime", "df -h", "free -h", "top", "journalctl -f")

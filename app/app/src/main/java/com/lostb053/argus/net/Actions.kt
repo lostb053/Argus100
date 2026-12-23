@@ -17,6 +17,7 @@ object Actions {
             QuickAction("Resume downloads") { b, k -> sab(b, k, "resume") },
         )
         ServiceType.ADGUARD -> listOf(
+            QuickAction("Pause 10 minutes") { b, k -> adguard(b, k, false, minutes = 10) },
             QuickAction("Protection on") { b, k -> adguard(b, k, true) },
             QuickAction("Protection off") { b, k -> adguard(b, k, false) },
         )
@@ -64,10 +65,17 @@ object Actions {
         return if (JSONObject(r).optBoolean("status")) "Done" else "SAB refused: $r"
     }
 
-    private fun adguard(base: String, userPass: String, on: Boolean): String {
+    /** With [minutes], AdGuard switches itself back on by then. */
+    private fun adguard(base: String, userPass: String, on: Boolean, minutes: Int = 0): String {
         val h = if (userPass.contains(":")) mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":"))) else emptyMap()
-        val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on}", h)
-        return if (code in 200..299) "Protection ${if (on) "on" else "off"}" else "Failed (HTTP $code)"
+        val pause = if (minutes > 0) ",\"duration\":${minutes * 60_000}" else ""
+        val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on$pause}", h)
+        return when {
+            code !in 200..299 -> "Failed (HTTP $code)"
+            on -> "Protection on"
+            minutes > 0 -> "Paused for $minutes minutes"
+            else -> "Protection off"
+        }
     }
 
     private fun arrCommand(base: String, key: String, api: String, name: String): String {

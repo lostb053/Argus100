@@ -94,6 +94,26 @@ class Store(context: Context) {
         get() = encrypted?.getString("agent_cache", null)
         set(v) { encrypted?.edit()?.putString("agent_cache", v)?.apply() }
 
+    /** What the agents were last seen to watch (see Eyes.toCache), so the dashboard starts with it. */
+    var eyesCache: String?
+        get() = encrypted?.getString("eyes_cache", null)
+        set(v) { encrypted?.edit()?.putString("eyes_cache", v)?.apply() }
+
+    /** Networks the services were reached from without a VPN. */
+    val homes: Set<String> get() = prefs.getStringSet("homes", null)?.toSet().orEmpty()
+
+    fun addHome(network: String) {
+        val known = homes
+        if (network !in known) prefs.edit().putStringSet("homes", known + network).apply()
+    }
+
+    /** The services were reached through a VPN before. */
+    var vpnWorked: Boolean
+        get() = prefs.getBoolean("vpn_worked", false)
+        set(v) { prefs.edit().putBoolean("vpn_worked", v).apply() }
+
+    fun forgetNetworks() = prefs.edit().remove("homes").remove("vpn_worked").apply()
+
     fun save(config: Config) {
         prefs.edit().putString(KEY_CONFIG, config.toJson(includeSecrets = isEncrypted).toString()).apply()
     }

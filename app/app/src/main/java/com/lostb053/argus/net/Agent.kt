@@ -57,6 +57,10 @@ data class UnitHealth(
     val origin: String = "",
 )
 
+/** What one agent reports: its machines, and an eye for each thing it watches. */
+@androidx.compose.runtime.Immutable
+data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>)
+
 /** Talks to argus-agent (https://github.com/lostb053/Argus100). */
 object Agent {
     private const val HOSTS = "hosts"
@@ -73,12 +77,12 @@ object Agent {
     /** At or above this, it turns red and (with alerts on) notifies. */
     const val CRIT_PERCENT = 90.0
 
-    /** Fetches every host the agent at [base] reports, or null when it can't be read (offline, wrong token). */
-    fun fetch(base: String, token: String): List<HostHealth>? {
+    /** Fetches what the agent at [base] reports, or null when it can't be read (offline, wrong token). */
+    fun fetch(base: String, token: String): Report? {
         if (token.isBlank()) return null
         val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
         return try {
-            parse(body)
+            Report(parse(body), Eyes.parse(body))
         } catch (e: org.json.JSONException) {
             android.util.Log.w("Argus", "argus-agent at $base sent an unreadable status", e)
             null
@@ -86,10 +90,10 @@ object Agent {
     }
 
     /** [fetch], with each route's reliability added when the agent keeps a log of it. */
-    fun fetchWithReliability(base: String, token: String): List<HostHealth>? {
-        val hosts = fetch(base, token) ?: return null
+    fun fetchWithReliability(base: String, token: String): Report? {
+        val report = fetch(base, token) ?: return null
         val routes = attempt("reliability log") { StatusChecker.get("$base/v1/reliability", auth(token))?.let(::parseReliability) }.orEmpty()
-        return hosts.map { it.copy(reliability = routes[it.name].orEmpty()) }
+        return report.copy(hosts = report.hosts.map { it.copy(reliability = routes[it.name].orEmpty()) })
     }
 
     fun auth(token: String): Map<String, String> = mapOf("Authorization" to "Bearer ${token.trim()}")

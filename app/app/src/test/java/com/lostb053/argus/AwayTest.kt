@@ -1,0 +1,65 @@
+package com.lostb053.argus
+
+import com.lostb053.argus.data.Address
+import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.Host
+import com.lostb053.argus.data.Service
+import com.lostb053.argus.data.ServiceType
+import com.lostb053.argus.net.Away
+import com.lostb053.argus.net.ServiceStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AwayTest {
+    private fun judge(answered: Boolean = false, online: Boolean = true, vpn: Boolean = false, home: Boolean = false, vpnWorked: Boolean = false) =
+        Away.judge(answered, online, vpn, home, vpnWorked)
+
+    @Test fun silenceIsOnlyAnAlarmWhereSomethingShouldAnswer() {
+        assertNull(judge(answered = true, online = true))
+        assertNull("at home", judge(home = true, vpnWorked = true))
+        assertNull("through the VPN", judge(vpn = true, vpnWorked = true))
+        assertEquals(Away.OFFLINE, judge(online = false, vpn = true))
+        assertEquals(Away.VPN_OFF, judge(vpnWorked = true))
+        assertEquals(Away.ELSEWHERE, judge())
+    }
+
+    @Test fun knowsAddressesThatOnlyWorkAtHome() {
+        listOf("192.168.1.10", "10.8.0.2", "172.16.0.1", "172.31.255.1", "100.64.0.1", "100.127.1.1", "169.254.1.1", "server", "http://nas.local:8080/", "pc.lan", "box.home.arpa", "pc.tail1234.ts.net", "[fd12:3456::1]:80", "[fe80::1]")
+            .forEach { assertTrue(it, Away.isPrivate(it)) }
+        listOf("example.com", "https://music.example.com/", "8.8.8.8", "172.32.0.1", "100.128.0.1", "192.169.0.1", "[2001:db8::1]:80", "10.example.com")
+            .forEach { assertFalse(it, Away.isPrivate(it)) }
+    }
+
+    private val cfg = Config(
+        hosts = listOf(
+            Host("pc", "PC", listOf(Address("LAN", "192.168.1.20", 1), Address("VPN", "10.8.0.2", 2))),
+            Host("cloud", "Cloud", listOf(Address("", "example.com", 1))),
+        ),
+        services = listOf(
+            Service("music", "Music", ServiceType.GENERIC, "pc", port = 4533),
+            Service("agent", "Agent", ServiceType.AGENT, "pc", port = 7780),
+            Service("site", "Site", ServiceType.GENERIC, "cloud", scheme = "https", port = 443),
+        ),
+        ssh = emptyList(),
+    )
+    private val down = ServiceStatus(false, error = "Connect")
+
+    @Test fun aPublicSiteSaysNothingAboutHome() {
+        val st = mapOf("music" to down, "agent" to down, "site" to ServiceStatus(true))
+        assertFalse(Away.answered(cfg, st))
+        assertTrue(Away.answered(cfg, st + ("agent" to ServiceStatus(true))))
+        assertTrue("nothing at home to miss", Away.answered(cfg.copy(services = cfg.services.takeLast(1)), mapOf("site" to down)))
+    }
+
+    @Test fun hidesOnlyWhatIsAtHome() {
+        val st = mapOf("music" to down, "agent" to down, "site" to down)
+        val seen = Away.hide(Away.VPN_OFF, cfg, st)
+        assertEquals(mapOf("music" to true, "agent" to true, "site" to false), seen.mapValues { it.value.hidden })
+        assertNull(seen.getValue("music").error)
+        assertTrue("offline, nothing can be told", Away.hide(Away.OFFLINE, cfg, st).values.all { it.hidden })
+        assertEquals(st, Away.hide(null, cfg, st))
+    }
+}

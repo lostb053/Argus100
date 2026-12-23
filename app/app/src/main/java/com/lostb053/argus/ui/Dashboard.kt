@@ -34,8 +34,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +67,9 @@ import androidx.compose.ui.unit.sp
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.History
 import com.lostb053.argus.net.AgentServices
+import com.lostb053.argus.net.Away
+import com.lostb053.argus.net.Eye
+import com.lostb053.argus.net.Eyes
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.NowItem
 import com.lostb053.argus.data.SshTarget
@@ -107,10 +108,14 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val network by vm.network.collectAsState()
     val now by vm.now.collectAsState()
     val uptime by vm.uptime.collectAsState()
-    val health by vm.health.collectAsState()
+    val reports by vm.reports.collectAsState()
+    val away by vm.away.collectAsState()
     val ctx = LocalContext.current
     var askPassword by remember { mutableStateOf<SshTarget?>(null) }
     var sheetFor by remember { mutableStateOf<Service?>(null) }
+    var eyeFor by remember { mutableStateOf<Eye?>(null) }
+    val eyes = remember(cfg, status, reports) { Eyes.all(cfg, status, reports.values.map { it.eyes }) }
+    val hosts = remember(cfg, reports) { agentHosts(cfg, reports) }
     val own by vm.config.collectAsState()
     val edit = remember { SettingsUi() }
     val arrange = rememberArranging { key, target -> vm.move(key, target) }
@@ -121,7 +126,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
         containerColor = Tok.Canvas,
         topBar = {
             DashboardBar(openDrawer, onRefresh = { vm.refresh() }) {
-                if (cfg.services.isNotEmpty()) OnlineBadge(cfg.services.count { status[it.id]?.online == true }, cfg.services.size, checked = status.isNotEmpty())
+                if (cfg.services.isNotEmpty()) OnlineBadge(cfg, status, away)
                 if (network.isNotBlank()) Badge(network, color = Tok.InkSubtle)
             }
         },
@@ -135,11 +140,14 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 state = arrange.grid,
                 modifier = Modifier.fillMaxSize().then(arrange.watchFinger()),
             ) {
+                if (eyes.isNotEmpty()) wide("overview") {
+                    Overview(eyes, away, vm) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                }
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
-                healthSection(cfg, health) { title, count -> SectionTitle(title, count) }
+                healthSection(hosts) { title, count -> SectionTitle(title, count) }
                 terminalSection(cfg.ssh) { t ->
                     Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
-                        SshCard(t, sshUp[t.id], drag) {
+                        SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
                             if (t.opensWithoutAsking) { vm.openTerminal(t, t.password, t.savePassword); onTerminals() } else askPassword = t
                         }
                     }
@@ -163,6 +171,8 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
             onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } })
     }
 
+    eyeFor?.let { e -> EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second) { eyeFor = null } }
+
     askPassword?.let { t ->
         PasswordDialog(t, onDismiss = { askPassword = null }) { pw, remember ->
             askPassword = null
@@ -185,10 +195,17 @@ private fun DashboardBar(openDrawer: () -> Unit, onRefresh: () -> Unit, badges: 
 }
 
 @Composable
-private fun OnlineBadge(up: Int, total: Int, checked: Boolean) = when {
-    !checked -> Badge("Checking…", color = Tok.InkSubtle)
-    up == total -> Badge("All $total online", color = Online)
-    else -> Badge("${total - up} down · $up/$total", color = Offline)
+private fun OnlineBadge(cfg: Config, status: Map<String, ServiceStatus>, away: Away?) {
+    val total = cfg.services.size
+    val up = cfg.services.count { status[it.id]?.online == true }
+    when {
+        status.isEmpty() -> Badge("Checking…", color = Tok.InkSubtle)
+        away == Away.OFFLINE -> Badge("Offline", color = Tok.InkSubtle)
+        away == Away.VPN_OFF -> Badge("VPN off", color = Tok.InkSubtle)
+        away == Away.ELSEWHERE -> Badge("Out of sight", color = Tok.InkSubtle)
+        up == total -> Badge("All $total online", color = Online)
+        else -> Badge("${total - up} down · $up/$total", color = Offline)
+    }
 }
 
 /** One item over the whole width. */
@@ -217,7 +234,8 @@ private fun LazyGridScope.serviceSections(cfg: Config, status: Map<String, Servi
     cfg.hosts.forEach { h ->
         val list = groups[h.id] ?: return@forEach
         val up = list.count { status[it.id]?.online == true }
-        wide("h-" + h.id) { SectionTitle(h.name, if (status.isEmpty()) null else "$up/${list.size}") }
+        val seen = list.any { status[it.id]?.hidden == false }
+        wide("h-" + h.id) { SectionTitle(h.name, if (seen) "$up/${list.size}" else null) }
         items(list, key = { it.orderKey }) { card(it) }
     }
     val orphans = cfg.services.filter { cfg.host(it.hostId) == null }
@@ -258,31 +276,6 @@ private fun SectionTitle(text: String, count: String?) {
 }
 
 @Composable
-private fun SummaryCard(up: Int, total: Int, checked: Boolean) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (checked) "$up / $total online" else "Checking…", fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(
-                    when {
-                        !checked -> "Contacting your services"
-                        up == total -> "Everything is up"
-                        else -> "${total - up} service(s) need attention"
-                    },
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Dot(if (!checked) Unknown else if (up == total) Online else Offline, 16)
-        }
-    }
-}
-
-@Composable
 private fun Dot(color: Color, size: Int = 10) {
     Box(Modifier.size(size.dp).background(color, CircleShape))
 }
@@ -303,25 +296,28 @@ private fun SshCard(t: SshTarget, reachable: Boolean?, gestures: Modifier, onCli
     }
 }
 
+private fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.online -> Online; else -> Offline }
+
 @Composable
 private fun ServiceCard(name: String, type: String, st: ServiceStatus?, up: History.Summary?, gestures: Modifier, onClick: () -> Unit) {
-    val accent = when (st?.online) { true -> Online; false -> Offline; null -> Unknown }
-    val state = when (st?.online) { true -> "online"; false -> "offline"; null -> "checking" }
+    val accent = colorOf(st)
+    val state = when { st == null -> "checking"; st.hidden -> "out of sight"; st.online -> "online"; else -> "offline" }
     Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = state }, onClick = onClick, padding = 10.dp, accent = accent, gestures = gestures) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(when (st?.online) { true -> Online; false -> Offline; null -> Unknown }, 7)
+            Dot(accent, 7)
             Spacer(Modifier.width(8.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             st?.latencyMs?.let { Text("${it}ms", style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary) }
         }
         val line = when {
-            st == null -> "checking…"
+            st == null -> Eyes.CHECKING
+            st.hidden -> Eyes.HIDDEN
             !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { "offline" }
             st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
                 .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
             else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
         }
-        Text(line, style = MaterialTheme.typography.labelSmall, color = if (st?.online == false) Offline else Tok.InkSubtle,
+        Text(line, style = MaterialTheme.typography.labelSmall, color = if (accent == Offline) Offline else Tok.InkSubtle,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 15.dp, top = 3.dp))
         if (up != null && up.buckets.count { it != null } >= 2) {
             Row(Modifier.padding(start = 15.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -430,7 +426,7 @@ private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, o
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Surface1) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(when (st?.online) { true -> Online; false -> Offline; null -> Unknown }, 12)
+                Dot(colorOf(st), 12)
                 Spacer(Modifier.width(10.dp))
                 Text(s.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
@@ -440,7 +436,7 @@ private fun ServiceSheet(s: Service, st: ServiceStatus?, up: History.Summary?, o
                     st?.via?.let { "via $it" },
                     st?.latencyMs?.let { "$it ms" },
                     st?.httpCode?.let { "HTTP $it" },
-                    if (st?.online == false) st.error else null,
+                    if (st?.hidden == true) Eyes.HIDDEN else if (st?.online == false) st.error else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -13,6 +13,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /** Reads a service's extra details into [out]. */
@@ -27,6 +29,8 @@ data class ServiceStatus(
     val via: String? = null,
     val details: List<Pair<String, String>> = emptyList(),
     val error: String? = null,
+    /** It could not be seen from the network the phone is on, which says nothing about how it is. See [Away]. */
+    val hidden: Boolean = false,
 )
 
 object StatusChecker {
@@ -155,7 +159,7 @@ object StatusChecker {
         get("$base/control/status", h)?.let {
             val o = JSONObject(it)
             out += VERSION to o.optString(VERSION)
-            out += "protection" to (if (o.optBoolean("protection_enabled")) "on" else "OFF")
+            out += "protection" to protection(o.optBoolean("protection_enabled"), o.optLong("protection_disabled_duration"), LocalTime.now())
         }
         get("$base/control/stats", h)?.let {
             val o = JSONObject(it)
@@ -163,6 +167,13 @@ object StatusChecker {
             out += "queries" to q.toString()
             if (q > 0) out += "blocked" to "${b * 100 / q}%"
         }
+    }
+
+    /** AdGuard's protection, which may be paused for another [pausedMillis]. */
+    internal fun protection(on: Boolean, pausedMillis: Long, now: LocalTime): String = when {
+        on -> "on"
+        pausedMillis > 0 -> "paused until " + DateTimeFormatter.ofPattern("HH:mm").format(now.plusNanos(pausedMillis * 1_000_000))
+        else -> "OFF"
     }
 
     private fun navidrome(base: String, key: String, out: MutableList<Pair<String, String>>) {
@@ -216,7 +227,7 @@ object StatusChecker {
 
     private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
         if (key.isEmpty()) { out += "token" to "not set"; return }
-        val hosts = Agent.fetch(base, key)
+        val hosts = Agent.fetch(base, key)?.hosts
         if (hosts == null) out += STATUS to "wrong token?" else out += Agent.summary(hosts)
     }
 

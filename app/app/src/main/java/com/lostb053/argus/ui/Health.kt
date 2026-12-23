@@ -36,16 +36,16 @@ import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.Agent
 import com.lostb053.argus.net.HostHealth
+import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.UnitHealth
 import com.lostb053.argus.net.StatusChecker.humanBytes
 
 /** Every host the configured agents report, as (service id, host). */
-internal fun agentHosts(cfg: Config, health: Map<String, List<HostHealth>>): List<Pair<String, HostHealth>> =
-    cfg.services.filter { it.type == ServiceType.AGENT }.flatMap { s -> health[s.id].orEmpty().map { s.id to it } }
+internal fun agentHosts(cfg: Config, reports: Map<String, Report>): List<Pair<String, HostHealth>> =
+    cfg.services.filter { it.type == ServiceType.AGENT }.flatMap { s -> reports[s.id]?.hosts.orEmpty().map { s.id to it } }
 
 /** The dashboard's "Host health" section: a title with the healthy count, then one full-width card per host. */
-internal fun LazyGridScope.healthSection(cfg: Config, health: Map<String, List<HostHealth>>, title: @Composable (String, String) -> Unit) {
-    val hosts = agentHosts(cfg, health)
+internal fun LazyGridScope.healthSection(hosts: List<Pair<String, HostHealth>>, title: @Composable (String, String) -> Unit) {
     if (hosts.isEmpty()) return
     val healthy = hosts.count { (_, h) -> h.ok && h.issues.isEmpty() }
     item(span = { GridItemSpan(maxLineSpan) }, key = "health") { title("Host health", "$healthy/${hosts.size}") }
