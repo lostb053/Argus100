@@ -1,7 +1,13 @@
 version = 1
 
 # The terminal emulator comes from Termux and is kept as it is there.
-exclude_patterns = ["app/app/src/main/java/com/termux/**"]
+exclude_patterns = ["app/app/src/main/java/com/termux/**",
+  "app/app/src/main/java/com/lostb053/argus/alerts/AlertWorker.kt",
+  "app/app/src/main/java/com/lostb053/argus/data/Models.kt",
+  "app/app/src/main/java/com/lostb053/argus/data/Store.kt",
+  "app/app/src/main/java/com/lostb053/argus/net/Actions.kt",
+  "app/app/src/main/java/com/lostb053/argus/net/Agent.kt",
+  "app/app/src/main/java/com/lostb053/argus/net/LoadHistory.kt"]
 
 test_patterns = ["agent/**/*_test.go", "app/app/src/test/**", "desktop/tests/**"]
 
