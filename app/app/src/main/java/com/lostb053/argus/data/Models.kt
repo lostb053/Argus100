@@ -21,12 +21,14 @@ data class Host(
     val addresses: List<Address>,
 )
 
+private const val API_KEY = "API key"
+
 enum class ServiceType(val label: String, val keyHint: String) {
     GENERIC("Generic (online check only)", ""),
-    SONARR("Sonarr", "API key"),
-    RADARR("Radarr", "API key"),
-    PROWLARR("Prowlarr", "API key"),
-    SABNZBD("SABnzbd", "API key"),
+    SONARR("Sonarr", API_KEY),
+    RADARR("Radarr", API_KEY),
+    PROWLARR("Prowlarr", API_KEY),
+    SABNZBD("SABnzbd", API_KEY),
     JELLYFIN("Jellyfin", "API key (for streams)"),
     VAULTWARDEN("Vaultwarden", ""),
     ADGUARD("AdGuard Home", "username:password"),

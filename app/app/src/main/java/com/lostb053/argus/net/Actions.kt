@@ -34,7 +34,7 @@ object Actions {
         ServiceType.PROWLARR -> listOf(
             QuickAction("Test all indexers") { b, k ->
                 val (code, _) = StatusChecker.post("$b/api/v1/indexer/testall", "{}", mapOf("X-Api-Key" to k))
-                if (code in 200..299) "Indexer test finished" else "Failed (HTTP $code)"
+                if (code in 200..299) "Indexer test finished" else failed(code)
             },
             QuickAction("Sync apps") { b, k -> arrCommand(b, k, "v1", "ApplicationIndexerSync") },
         )
@@ -42,7 +42,7 @@ object Actions {
             QuickAction("Sync now", needsKey = false) { b, _ ->
                 val (code, body) = StatusChecker.post("$b/api/sync", "{}", mapOf("X-Statistarr" to "sync"))
                 when {
-                    code !in 200..299 -> "Failed (HTTP $code)"
+                    code !in 200..299 -> failed(code)
                     body != null && JSONObject(body).optBoolean("started") -> "Sync started"
                     else -> "A sync is already running"
                 }
@@ -71,7 +71,7 @@ object Actions {
         val pause = if (minutes > 0) ",\"duration\":${minutes * 60_000}" else ""
         val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on$pause}", h)
         return when {
-            code !in 200..299 -> "Failed (HTTP $code)"
+            code !in 200..299 -> failed(code)
             on -> "Protection on"
             minutes > 0 -> "Paused for $minutes minutes"
             else -> "Protection off"
@@ -80,12 +80,14 @@ object Actions {
 
     private fun arrCommand(base: String, key: String, api: String, name: String): String {
         val (code, _) = StatusChecker.post("$base/api/$api/command", "{\"name\":\"$name\"}", mapOf("X-Api-Key" to key))
-        return if (code in 200..299) "Queued: $name" else "Failed (HTTP $code)"
+        return if (code in 200..299) "Queued: $name" else failed(code)
     }
 
     private fun aria(base: String, secret: String, method: String): String {
         val params = if (secret.isNotEmpty()) "[\"token:$secret\"]" else "[]"
         val (code, _) = StatusChecker.post(base, "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"$method\",\"params\":$params}")
-        return if (code == 200) "Done" else "Failed (HTTP $code)"
+        return if (code == 200) "Done" else failed(code)
     }
+
+    private fun failed(code: Int): String = "Failed (HTTP $code)"
 }

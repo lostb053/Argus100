@@ -48,7 +48,6 @@ import kotlinx.coroutines.flow.StateFlow
 import com.lostb053.argus.data.orderAfterMove
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -409,32 +408,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val cfg = _config.value
             val st = _status.value
             val targets = cfg.services.filter { it.type in KeyFetcher.supported && (!onlyMissing || !KeyFetcher.usable(it.apiKey)) }
-            val results = targets.map { s ->
+            val read = targets.map { s ->
                 async {
                     val base = st[s.id]?.takeIf { it.online }?.url
                     if (base == null) KeyFetcher.Result(s, null, "offline right now") else KeyFetcher.fetch(s, base, user.trim(), pass)
                 }
             }.awaitAll()
-            val found = results.filter { it.key != null }.associate { it.service.id to it.key!! }.toMutableMap()
-            // Fallback: Prowlarr knows the keys of the Sonarr/Radarr instances it syncs to.
-            val missing = results.filter { it.key == null && it.service.type in setOf(ServiceType.SONARR, ServiceType.RADARR) }
-            var final = results
-            if (missing.isNotEmpty()) {
-                val prowlarr = cfg.services.firstOrNull { it.type == ServiceType.PROWLARR && KeyFetcher.usable(found[it.id] ?: it.apiKey) && st[it.id]?.online == true }
-                val viaProwlarr = prowlarr?.let { p ->
-                    withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(st[p.id]!!.url!!, found[p.id] ?: p.apiKey) }.getOrDefault(emptyMap()) }
-                }.orEmpty()
-                final = results.map { r ->
-                    val k = if (r in missing) viaProwlarr[KeyFetcher.matchKey(r.service)] else null
-                    if (k != null) { found[r.service.id] = k; r.copy(key = k, message = "key saved (from Prowlarr)") } else r
-                }
-            }
+            val results = askProwlarr(cfg, st, read)
+            val found = results.filter { it.key != null }.associate { it.service.id to it.key!! }
             if (found.isNotEmpty()) {
                 val c = _config.value
                 update(c.copy(services = c.services.map { s -> found[s.id]?.let { s.copy(apiKey = it) } ?: s }))
                 refresh()
             }
-            onDone(final)
+            onDone(results)
+        }
+    }
+
+    /** Fills in the keys that are still missing: Prowlarr knows those of the Sonarr and Radarr instances it syncs to. */
+    private suspend fun askProwlarr(cfg: Config, st: Map<String, ServiceStatus>, results: List<KeyFetcher.Result>): List<KeyFetcher.Result> {
+        val missing = results.filter { it.key == null && it.service.type in setOf(ServiceType.SONARR, ServiceType.RADARR) }
+        if (missing.isEmpty()) return results
+        val fresh = results.associate { it.service.id to it.key }
+        val prowlarr = cfg.services.firstOrNull { it.type == ServiceType.PROWLARR && KeyFetcher.usable(fresh[it.id] ?: it.apiKey) && st[it.id]?.online == true }
+        val base = prowlarr?.let { st[it.id]?.url } ?: return results
+        val known = withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(base, fresh[prowlarr.id] ?: prowlarr.apiKey) }.getOrDefault(emptyMap()) }
+        return results.map { r ->
+            val key = if (r in missing) known[KeyFetcher.matchKey(r.service)] else null
+            if (key == null) r else r.copy(key = key, message = "key saved (from Prowlarr)")
         }
     }
 
