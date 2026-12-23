@@ -63,8 +63,8 @@ class RewindTest {
         assertEquals(20.0, rewind.loads(FROM + 100).getValue(PC).cpu, 0.0)
         assertEquals(60.0, rewind.loads(FROM + 900).getValue(PC).cpu, 0.0)
         assertTrue("no numbers from that time", rewind.loads(FROM + 40_000).isEmpty())
-        assertEquals("a day needs no other request", setOf(PC), rewind.lastDay?.keys)
-        assertNull(Rewind.parse(body(history = "")).lastDay)
+        assertEquals("a day needs no other request", setOf(PC), rewind.lastDay()?.keys)
+        assertNull(Rewind.parse(body(history = "")).lastDay())
     }
 
     @Test fun severalAgentsAreOne() {

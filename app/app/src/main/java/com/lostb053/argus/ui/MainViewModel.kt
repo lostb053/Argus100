@@ -318,7 +318,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val agents = agentsOf(cfg)
         val now = agents.mapNotNull { s ->
             val fresh = st[s.id]?.takeIf { it.online }?.url?.let { base ->
-                val load = pastOf(base, s, everything)?.lastDay ?: loadOf(base, s, everything)
+                val load = pastOf(base, s, everything)?.lastDay() ?: loadOf(base, s, everything)
                 Agent.attempt("reading the status") { Agent.fetchWithReliability(base, s.apiKey) }
                     ?.let { r -> r.copy(hosts = r.hosts.map { it.copy(load = load[it.name]) }) }
             }

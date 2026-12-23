@@ -56,7 +56,7 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
     }.toMap()
 
     /** The last day's CPU and memory by machine, if that is what this is about. */
-    val lastDay: Map<String, LoadHistory>? get() = load.takeIf { it.isNotEmpty() && to - from <= DAY + 60 }
+    fun lastDay(): Map<String, LoadHistory>? = if (load.isEmpty() || to - from > DAY + 60) null else load
 
     fun share(t: Long): Float = ((t - from).toFloat() / (to - from)).coerceIn(0f, 1f)
 
