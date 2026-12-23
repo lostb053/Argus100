@@ -415,7 +415,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.awaitAll()
             val results = askProwlarr(cfg, st, read)
-            val found = results.filter { it.key != null }.associate { it.service.id to it.key!! }
+            val found = results.mapNotNull { r -> r.key?.let { r.service.id to it } }.toMap()
             if (found.isNotEmpty()) {
                 val c = _config.value
                 update(c.copy(services = c.services.map { s -> found[s.id]?.let { s.copy(apiKey = it) } ?: s }))
@@ -444,7 +444,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importBackup(text: String, password: String): String? = try {
         update(Backup.import(text, password))
         refresh(); null
-    } catch (e: Exception) { e.message ?: "Couldn't read the backup" }
+    } catch (e: Exception) { // skipcq: KT-W1009 - a wrong password and a damaged file come as many types.
+        e.message ?: "Couldn't read the backup"
+    }
 
     fun eraseSetup() { store.forgetNetworks(); update(Config.empty()); refresh() }
 
@@ -463,7 +465,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val address = host?.let { Resolver.pick(it, target.port, WifiInfo.currentSsid(app)).first }
             val pinned = cfg.ssh.firstOrNull { it.id == target.id }?.hostKey.orEmpty()
             val s = SshSession(
-                Resolver.stripHost(address?.address ?: ""), target.port, target.username, password, target.privateKey,
+                Resolver.stripHost(address?.address.orEmpty()), target.port, target.username, password, target.privateKey,
                 pinnedKey = pinned,
                 onPinKey = { key ->
                     viewModelScope.launch {

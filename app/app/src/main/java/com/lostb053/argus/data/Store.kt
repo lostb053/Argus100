@@ -37,7 +37,7 @@ class Store(context: Context) {
         val raw = prefs.getString(KEY_CONFIG, null) ?: return Config.empty()
         return try {
             Config.fromJson(JSONObject(raw))
-        } catch (e: Exception) {
+        } catch (e: Exception) { // skipcq: KT-W1009 - whatever is wrong with it, the setup must not be lost.
             // Keep the unreadable copy instead of letting the next save overwrite it.
             prefs.edit().putString("config_unreadable", raw).remove(KEY_CONFIG).commit()
             problem = "Your saved settings couldn't be read (${e.message ?: e.javaClass.simpleName}), so Argus started empty. " +
@@ -83,7 +83,7 @@ class Store(context: Context) {
 
     /** Host health problems already notified (see Agent.problems), so each is announced once. */
     fun lastHealth(): Set<String> =
-        prefs.getStringSet("last_health", null)?.toSet() ?: emptySet()
+        prefs.getStringSet("last_health", null)?.toSet().orEmpty()
 
     fun saveHealth(keys: Set<String>) {
         prefs.edit().putStringSet("last_health", keys).apply()

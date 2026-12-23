@@ -65,10 +65,10 @@ object StatusChecker {
         try {
             client.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
                 val ms = (System.nanoTime() - start) / 1_000_000
-                val details = if (!withDetails) emptyList() else try { details(service, base) } catch (e: Exception) { listOf("info" to (e.message ?: "unavailable")) }
+                val details = if (withDetails) detailsOrWhy(service, base) else emptyList()
                 ServiceStatus(true, r.code, ms, base, addr.label.ifBlank { addr.address }, details)
             }
-        } catch (e: Exception) {
+        } catch (e: Exception) { // skipcq: KT-W1009 - an address that can't be used is as bad as no answer.
             ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
         }
     }
@@ -83,6 +83,12 @@ object StatusChecker {
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
         client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body?.string() else null }
+    }
+
+    private fun detailsOrWhy(s: Service, base: String): List<Pair<String, String>> = try {
+        details(s, base)
+    } catch (e: Exception) { // skipcq: KT-W1009 - it is up, even if what it says about itself makes no sense.
+        listOf("info" to (e.message ?: "unavailable"))
     }
 
     private fun details(s: Service, base: String): List<Pair<String, String>> {
@@ -151,7 +157,7 @@ object StatusChecker {
 
     private fun vaultwarden(base: String, out: MutableList<Pair<String, String>>) {
         get("$base/api/version")?.let { out += VERSION to it.trim().trim('"') }
-        get("$base/alive")?.let { out += "alive" to "yes" }
+        if (get("$base/alive") != null) out += "alive" to "yes"
     }
 
     private fun adguard(base: String, key: String, out: MutableList<Pair<String, String>>) {

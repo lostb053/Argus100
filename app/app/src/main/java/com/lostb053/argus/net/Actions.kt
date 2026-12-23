@@ -57,7 +57,11 @@ object Actions {
 
     suspend fun run(action: QuickAction, base: String, key: String): String = withContext(Dispatchers.IO) {
         if (action.needsKey && key.isBlank()) return@withContext "Add the API key in Settings first"
-        try { action.run(base, key.trim()) } catch (e: Exception) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
+        try {
+            action.run(base, key.trim())
+        } catch (e: Exception) { // skipcq: KT-W1009 - no connection, or an answer that isn't what it should be: both are shown.
+            "Failed: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     private fun sab(base: String, key: String, mode: String): String {
