@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -12,6 +13,11 @@ import (
 const (
 	EventRestart = "restart"
 	EventUpdate  = "update"
+	EventWorse   = "worse"
+	EventBetter  = "better"
+	// The agent itself stopped looking, or started again.
+	EventAsleep = "asleep"
+	EventAwake  = "awake"
 )
 
 const (
@@ -27,10 +33,17 @@ type Event struct {
 	At   int64  `json:"at"`  // Unix seconds
 	Key  string `json:"key"` // of the eye
 	Kind string `json:"kind"`
-	Name string `json:"name"`
-	Host string `json:"host,omitempty"`
-	Text string `json:"text"` // e.g. "updated to 10.11.1"
+	// Level is what it became, if that is what happened.
+	Level health.Level `json:"level"`
+	Name  string       `json:"name"`
+	Host  string       `json:"host,omitempty"`
+	Text  string       `json:"text"` // e.g. "updated to 10.11.1"
 }
+
+const (
+	agentKey  = "agent"
+	agentName = "Argus Agent"
+)
 
 // fact is what tells an update or a restart when it changes. Whatever is not
 // known is left empty.
@@ -74,7 +87,7 @@ type thing struct {
 func (s Scene) things(now time.Time) []thing {
 	var out []thing
 	if s.Agent != "" {
-		out = append(out, thing{key: "agent", name: "Argus Agent", fact: fact{Version: s.Agent}})
+		out = append(out, thing{key: agentKey, name: agentName, fact: fact{Version: s.Agent}})
 	}
 	var boots []int64
 	for _, m := range s.Snaps {

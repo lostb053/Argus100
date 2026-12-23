@@ -379,3 +379,41 @@ func TestPrune(t *testing.T) {
 		t.Errorf("%d rows are left of %s (%v)", n, list[0].Name, err)
 	}
 }
+
+func TestRewindPicture(t *testing.T) {
+	f := newFilm(t)
+	f.scene.Snaps[0].Disks = []collect.Disk{{Mount: "/full", UsedPercent: 85}, {Mount: "/data", UsedPercent: 70}}
+	f.run(200)
+	f.jellyfin(false)
+	f.run(30)
+	f.jellyfin(true)
+	f.run(370)
+	f.now = f.now.Add(100 * time.Minute) // off for a while
+	f.run(200)
+	f.scene.Snaps[0].Disks[1].UsedPercent = 82
+	f.run(100)
+	f.scene.Snaps[0].Disks[1].UsedPercent = 70
+	f.run(439)
+	r := f.rewind(24 * time.Hour)
+
+	if len(r.Steps) != Steps {
+		t.Fatalf("%d steps", len(r.Steps))
+	}
+	var picture strings.Builder
+	for _, s := range r.Steps {
+		picture.WriteByte(".-!x "[slices.Index([]string{"ok", "warn", "crit", "down", "unknown"}, s.Level.String())])
+	}
+	// One step is ten minutes. The disk that is always too full is no news.
+	want := strings.Repeat(".", 20) + "!!!!" + strings.Repeat(".", 37) + strings.Repeat(" ", 9) + strings.Repeat(".", 20) + strings.Repeat("-", 11) + strings.Repeat(".", 43)
+	if got := picture.String(); got != want {
+		t.Errorf("the picture is\n%q, want\n%q", got, want)
+	}
+	if got := r.happened(); got != `201 worse service:a: Jellyfin down: timeout
+231 better service:a: Jellyfin up
+600 asleep agent: Argus Agent stopped looking
+701 awake agent: Argus Agent is back
+901 worse server:disk:/data: /data 82% full
+1001 better server:disk:/data: /data 70% full` {
+		t.Errorf("it says\n%s", got)
+	}
+}

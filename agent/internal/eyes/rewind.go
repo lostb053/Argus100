@@ -13,6 +13,9 @@ import (
 // MaxPeriod is how far back Rewind goes at most.
 const MaxPeriod = 31 * 24 * time.Hour
 
+// Steps is how many parts the whole period is drawn in.
+const Steps = 144
+
 const (
 	// A note is left out when the next one came sooner than this part of the
 	// whole period: nobody could tell on a slider.
@@ -30,10 +33,21 @@ type Rewind struct {
 	To   time.Time `json:"to"`
 	// Eyes has those watched now in their usual order, then the others.
 	Eyes []Past `json:"eyes"`
-	// Events are updates and restarts, the oldest first.
+	// Events is what happened, the oldest first.
 	Events []Event `json:"events"`
 	// Blind is when the agent wasn't running, so nothing is known.
 	Blind []Span `json:"blind"`
+	// Steps are equal parts of the whole period, for a picture of it.
+	Steps []Step `json:"steps"`
+}
+
+// Step is one part of the period.
+type Step struct {
+	// Level is the worst there was in it, without warnings that were there most
+	// of the time. It is unknown when the agent didn't look at all.
+	Level health.Level `json:"level"`
+	// Load is how busy the busiest machine was, in percent.
+	Load *float64 `json:"load,omitempty"`
 }
 
 // Past is how one eye was over time.
@@ -73,16 +87,106 @@ func (l *Log) Rewind(ctx context.Context, period time.Duration, live []Eye) (*Re
 	if err != nil {
 		return nil, err
 	}
+	if out.Blind, err = l.blind(ctx, from.Unix(), now.Unix()); err != nil {
+		return nil, err
+	}
+	if out.Events, err = l.events(ctx, from.Unix()); err != nil {
+		return nil, err
+	}
+	out.Events = arrangeEvents(append(append(out.Events, turns(pasts)...), naps(out.Blind, from.Unix(), now.Unix())...))
 	hideSilent(pasts)
+	out.Steps = steps(pasts, out.Blind, from.Unix(), now.Unix())
 	for _, p := range pasts {
 		p.Was = thin(p.Was, int64(period.Seconds())/grain)
 	}
 	out.Eyes = arrange(pasts, live)
-	if out.Events, err = l.events(ctx, from.Unix()); err != nil {
-		return nil, err
+	return out, nil
+}
+
+// turns lists what became bad, and what became good again.
+func turns(pasts map[string]*Past) []Event {
+	var out []Event
+	for _, p := range pasts {
+		was := p.Was[0].Level
+		for _, w := range p.Was[1:] {
+			e := Event{At: w.At, Key: p.Key, Level: w.Level, Name: p.Name, Host: p.Host, Text: w.Note}
+			if p.Kind == KindMachine {
+				e.Host = ""
+			}
+			switch {
+			case w.Gone: // nobody asks any more
+			case w.Level >= health.Warn && w.Level > was:
+				e.Kind = EventWorse
+				out = append(out, e)
+			case w.Level == health.OK && was >= health.Warn:
+				e.Kind = EventBetter
+				out = append(out, e)
+			}
+			was = w.Level
+		}
 	}
-	out.Blind, err = l.blind(ctx, from.Unix(), now.Unix())
-	return out, err
+	return out
+}
+
+// naps lists when the agent stopped looking and when it started again.
+func naps(blind []Span, from, to int64) []Event {
+	var out []Event
+	for _, s := range blind {
+		e := Event{Key: agentKey, Name: agentName}
+		if s.From > from {
+			e.At, e.Kind, e.Text = s.From, EventAsleep, "stopped looking"
+			out = append(out, e)
+		}
+		if s.To < to && s.From > from {
+			e.At, e.Kind, e.Text = s.To, EventAwake, "is back"
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func arrangeEvents(events []Event) []Event {
+	slices.SortStableFunc(events, func(a, b Event) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.Key, b.Key)) })
+	return events[max(0, len(events)-maxEvents):]
+}
+
+// steps works out the worst level in each part of the period.
+func steps(pasts map[string]*Past, blind []Span, from, to int64) []Step {
+	out := make([]Step, Steps)
+	at := func(t int64) float64 { return float64(t-from) / float64(to-from) * Steps }
+	for i := range out {
+		if !slices.ContainsFunc(blind, func(s Span) bool { return at(s.From) <= float64(i) && at(s.To) >= float64(i+1) }) {
+			out[i].Level = health.OK
+		}
+	}
+	for _, p := range pasts {
+		var warned int64
+		for i, w := range p.Was {
+			if w.Level == health.Warn {
+				warned += p.until(i, to) - w.At
+			}
+		}
+		for i, w := range p.Was {
+			if w.Level < health.Warn || w.Level == health.Warn && warned > (to-from)/2 {
+				continue
+			}
+			end := at(p.until(i, to))
+			for n := int(at(w.At)); n < Steps && float64(n) < end; n++ {
+				if out[n].Level != health.Unknown {
+					out[n].Level = max(out[n].Level, w.Level)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// until is when what came i-th was over.
+func (p *Past) until(i int, now int64) int64 {
+	if i+1 < len(p.Was) {
+		return p.Was[i+1].At
+	}
+	return now
 }
 
 func (l *Log) pasts(ctx context.Context, from int64) (map[string]*Past, error) {

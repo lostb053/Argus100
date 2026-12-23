@@ -11,7 +11,7 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
-	"github.com/lostb053/Argus100/agent/internal/health"
+	"github.com/lostb053/Argus100/agent/internal/reliability"
 )
 
 type staticSource []collect.Snapshot
@@ -79,21 +79,49 @@ func (f pastFunc) Rewind(_ context.Context, period time.Duration, live []eyes.Ey
 	return f(period, live), nil
 }
 
+type fakeLog struct{ history reliability.History }
+
+func (*fakeLog) Report(context.Context) (*reliability.Report, error) {
+	return &reliability.Report{}, nil
+}
+
+func (l *fakeLog) History(context.Context, time.Duration) (*reliability.History, error) {
+	return &l.history, nil
+}
+
 func TestRewind(t *testing.T) {
 	var asked time.Duration
-	past := pastFunc(func(period time.Duration, live []eyes.Eye) *eyes.Rewind {
-		asked = period
-		return &eyes.Rewind{Eyes: []eyes.Past{{Key: live[0].Key, Was: []eyes.Was{{At: 1, Level: health.Down}, {At: 2, Gone: true}}}}}
-	})
-	h := Handler(staticSource{{Name: "server"}}, Logs{Past: past}, Services{}, token, "1", time.Unix(0, 0))
-	for query, want := range map[string]time.Duration{"": 24 * time.Hour, "?hours=168": 168 * time.Hour, "?hours=0": time.Hour, "?hours=99999": eyes.MaxPeriod} {
+	from := time.Unix(1000, 0)
+	logs := Logs{
+		Past: pastFunc(func(period time.Duration, live []eyes.Eye) *eyes.Rewind {
+			asked = period
+			return &eyes.Rewind{From: from, Eyes: []eyes.Past{{Key: live[0].Key}}, Steps: make([]eyes.Step, 4)}
+		}),
+		Reliability: &fakeLog{reliability.History{From: from, StepSec: 60, Hosts: []reliability.HostHistory{
+			{Name: "a", Points: []reliability.Point{{At: 1000, CPU: 10}, {At: 1960, CPU: 20}}},
+			{Name: "b", Points: []reliability.Point{{At: 1000, CPU: 5}, {At: 1900, CPU: 40}, {At: 9000, CPU: 99}}},
+		}}},
+	}
+	get := func(query string) (r Rewind) {
+		t.Helper()
 		req := httptest.NewRequest("GET", "/v1/rewind"+query, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if asked != want || !strings.Contains(rec.Body.String(), `"key":"server:machine"`) || !strings.Contains(rec.Body.String(), `{"at":1,"level":"down"},{"at":2,"level":"unknown","gone":true}`) {
-			t.Errorf("%q asked for %v, want %v: %s", query, asked, want, rec.Body)
+		Handler(staticSource{{Name: "server"}}, logs, Services{}, token, "1", time.Unix(0, 0)).ServeHTTP(rec, req)
+		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+			t.Fatalf("%v in %s", err, rec.Body)
 		}
+		return r
+	}
+	for query, want := range map[string]time.Duration{"": 24 * time.Hour, "?hours=168": 168 * time.Hour, "?hours=0": time.Hour, "?hours=99999": eyes.MaxPeriod} {
+		if r := get(query); asked != want || r.Eyes[0].Key != "server:machine" {
+			t.Errorf("%q asked for %v, want %v: %+v", query, asked, want, r)
+		}
+	}
+	// The busiest machine counts, in steps of 15 minutes.
+	r := get("?hours=1")
+	if r.Steps[0].Load == nil || *r.Steps[0].Load != 10 || *r.Steps[1].Load != 40 || r.Steps[2].Load != nil || len(r.History.Hosts) != 2 {
+		t.Errorf("steps %+v", r.Steps)
 	}
 }
 

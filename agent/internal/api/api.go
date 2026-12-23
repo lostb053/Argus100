@@ -100,9 +100,39 @@ func Handler(src SnapshotSource, logs Logs, svc Services, token, version string,
 	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.Report(r.Context()) })))
 	mux.Handle("GET /v1/history", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.History(r.Context(), period(r)) })))
 	mux.Handle("GET /v1/rewind", requireToken(token, logHandler(logs.Past != nil, func(r *http.Request) (any, error) {
-		return logs.Past.Rewind(r.Context(), period(r), newStatus(AgentInfo{}, src.Snapshots(), svc.Monitor).Eyes)
+		return logs.rewind(r.Context(), period(r), newStatus(AgentInfo{}, src.Snapshots(), svc.Monitor).Eyes)
 	})))
 	return mux
+}
+
+// Rewind is the body of GET /v1/rewind.
+type Rewind struct {
+	*eyes.Rewind
+	// History is that of GET /v1/history for the same period.
+	History *reliability.History `json:"history,omitempty"`
+}
+
+func (l Logs) rewind(ctx context.Context, period time.Duration, live []eyes.Eye) (*Rewind, error) {
+	past, err := l.Past.Rewind(ctx, period, live)
+	if err != nil || l.Reliability == nil {
+		return &Rewind{Rewind: past}, err
+	}
+	h, err := l.Reliability.History(ctx, period)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range h.Hosts {
+		for _, p := range m.Points {
+			i := (p.At + h.StepSec/2 - past.From.Unix()) * int64(len(past.Steps)) / int64(period.Seconds())
+			if i < 0 || i >= int64(len(past.Steps)) {
+				continue
+			}
+			if s := &past.Steps[i]; s.Load == nil || *s.Load < p.CPU {
+				s.Load = &p.CPU
+			}
+		}
+	}
+	return &Rewind{past, h}, nil
 }
 
 // period is how far back a request asks for: a day, unless it says otherwise.
