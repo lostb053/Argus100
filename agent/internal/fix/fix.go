@@ -629,7 +629,7 @@ type job struct {
 	*Fixer
 	thing thing
 	known known
-	tried bool // to start it, so that is worth remembering
+	began time.Time // when it was started; zero if there was no need
 }
 
 func (f *Fixer) begin(key string) (*job, error) {
@@ -664,8 +664,7 @@ func (j *job) run(ctx context.Context) (string, error) {
 	if j.well(ctx) {
 		return name + " is fine again already", nil
 	}
-	began := j.now()
-	j.tried = true
+	j.began = j.now()
 	err := j.thing.machine.Starter.Start(ctx, j.known.Way)
 	switch {
 	case errors.Is(err, collect.ErrRuns):
@@ -679,7 +678,7 @@ func (j *job) run(ctx context.Context) (string, error) {
 			if j.thing.port != 0 {
 				verb = "answers"
 			}
-			took := j.now().Sub(began)
+			took := j.now().Sub(j.began)
 			if j.thing.port != 0 && j.known.Way.Kind != collect.WayProgram {
 				j.thing.machine.Look(ctx) // it is in the list there, too
 			}
@@ -697,13 +696,13 @@ func (j *job) run(ctx context.Context) (string, error) {
 
 // end notes how it went.
 func (f *Fixer) end(j *job, from string, err error) {
-	if j.tried {
+	if !j.began.IsZero() {
 		kind, text := eyes.EventFix, "started again by Argus"+from
 		if err != nil {
 			kind, text = eyes.EventUnfixed, "couldn't be started again by Argus"+from
 		}
 		f.log.Info("fix", "what", j.thing.name, "host", j.thing.machine.Name, "kind", j.known.Way.Kind, "result", text, "err", err)
-		if err := eyes.Add(f.db, eyes.Event{At: f.now().Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
+		if err := eyes.Add(f.db, eyes.Event{At: j.began.Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
 			f.log.Error("remembering a fix", "err", err)
 		}
 	}

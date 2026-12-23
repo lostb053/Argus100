@@ -157,6 +157,18 @@ func TestLogKeepsShortOutages(t *testing.T) {
 	}
 }
 
+// Something new may stop before it is looked at twice.
+func TestLogNewAndBroken(t *testing.T) {
+	f := newFilm(t)
+	f.run(1)
+	f.jellyfin(false)
+	f.run(2)
+	f.want("service:a", "1 ok up, 2 crit down: timeout")
+	if got, want := f.rewind(time.Hour).happened(), "2 worse service:a: Jellyfin down: timeout"; got != want {
+		t.Errorf("it says\n%s\nwant\n%s", got, want)
+	}
+}
+
 // A check can take so long that the first failure is seen twice.
 func TestLogSlowChecks(t *testing.T) {
 	f := newFilm(t)
@@ -378,6 +390,33 @@ func TestLogEvents(t *testing.T) {
 212 update agent: Argus Agent updated to 1.2.1`
 	if got := f.rewind(24 * time.Hour).happened(); got != want {
 		t.Errorf("it says\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A restart by the agent is one event, whether the log sees it before or after
+// the agent has noted it.
+func TestLogFixIsNoRestart(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		f := newFilm(t)
+		s := &f.scene.Snaps[0]
+		look := func(run string) {
+			s.CollectedAt = f.now.Add(time.Minute)
+			s.Host = &collect.HostInfo{UptimeSec: uint64(s.CollectedAt.Sub(t0.Add(-time.Hour)).Seconds())}
+			s.Units = []collect.Unit{{Kind: collect.UnitSystemd, Name: "dns", State: "active", Up: true, Watched: true, Run: run}}
+			f.run(1)
+		}
+		look("1")
+		fix := Event{At: f.now.Unix(), Key: "server:unit:dns", Kind: EventFix, Name: "dns", Host: "server", Text: "started again by Argus"}
+		if early {
+			look("2")
+		}
+		if err := Add(f.log.db, fix); err != nil {
+			t.Fatal(err)
+		}
+		look("2")
+		if got := f.rewind(time.Hour).happened(); got != "1 fix server:unit:dns: dns started again by Argus" {
+			t.Errorf("seen early: %v, but it says\n%s", early, got)
+		}
 	}
 }
 

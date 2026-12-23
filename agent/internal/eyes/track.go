@@ -60,6 +60,8 @@ func (t *track) look(cur state, since, now int64) bool {
 	case since > 0:
 		t.since = max(since, t.at) // never before what was saved last
 		return true
+	case t.at == 0 && cur.Level == health.OK: // a new one, and it is well
+		return true
 	case !cur.watched, t.saved.bad() && cur.Level < t.saved.Level:
 		wait = mend
 	}

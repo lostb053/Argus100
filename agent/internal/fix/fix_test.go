@@ -269,6 +269,7 @@ func TestFix(t *testing.T) {
 	if err := f.Switch(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
+	var asked time.Time
 	synctest.Test(t, func(t *testing.T) {
 		try := func(key string) string {
 			t.Helper()
@@ -289,6 +290,7 @@ func TestFix(t *testing.T) {
 		h.heals = func(h *home) {
 			time.AfterFunc(11*time.Second, func() { h.mu.Lock(); defer h.mu.Unlock(); h.set("films", true) })
 		}
+		asked = time.Now()
 		if got := try("service:films"); got != "Films answers again after 12 seconds" || len(h.started) != 2 || h.started[1].Line != `Films.exe /key=secret` {
 			t.Errorf("got %q, and started %v", got, h.started)
 		}
@@ -324,6 +326,11 @@ func TestFix(t *testing.T) {
 	texts, err := data.Column(db, `SELECT kind || ': ' || name || ' ' || text FROM events ORDER BY id`)
 	if err != nil || len(texts) != 6 || texts[0] != "unfixed: Films couldn't be started again by Argus, from a phone" || texts[1] != "fix: Films started again by Argus, from a phone" {
 		t.Errorf("got %q, %v", texts, err)
+	}
+	// It was started before it answered, so that is what a look back shows.
+	at, err := data.Column(db, `SELECT at FROM events WHERE id = 2`)
+	if want := fmt.Sprint(asked.Unix()); err != nil || !slices.Equal(at, []string{want}) {
+		t.Errorf("noted at %v, want %v (%v)", at, want, err)
 	}
 }
 

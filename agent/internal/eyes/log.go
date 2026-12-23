@@ -210,8 +210,14 @@ func adding(e Event) write {
 	return write{`INSERT INTO events (at, key, kind, name, host, text) VALUES (?, ?, ?, ?, ?, ?)`, []any{e.At, e.Key, e.Kind, e.Name, e.Host, e.Text}}
 }
 
-// Add saves an event that the agent itself is the reason for.
+// Add saves an event that the agent itself is the reason for. When that is a
+// fix, the restart may have been noted a moment ago.
 func Add(q data.Queryer, e Event) error {
+	if e.Kind == EventFix {
+		if _, err := q.Exec(`DELETE FROM events WHERE key = ? AND kind = ? AND at >= ?`, e.Key, EventRestart, e.At-int64(jitter.Seconds())); err != nil {
+			return err
+		}
+	}
 	w := adding(e)
 	_, err := q.Exec(w.query, w.args...)
 	return err
