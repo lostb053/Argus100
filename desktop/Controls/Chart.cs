@@ -16,6 +16,7 @@ public sealed class Chart : Control
 
     IReadOnlyList<Point> points = [];
     long from, to, step = 1;
+    long? then; // the time that is looked back at
     double? pointed;
 
     public Chart()
@@ -28,9 +29,10 @@ public sealed class Chart : Control
         [new ImmutableGradientStop(0, Color.FromArgb(56, c.R, c.G, c.B)), new ImmutableGradientStop(1, Color.FromArgb(0, c.R, c.G, c.B))],
         startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
 
-    public void Show(History history, string host)
+    /// <param name="at">A time to mark, with everything after it dimmed.</param>
+    public void Show(History history, string host, long? at = null)
     {
-        (from, to, step) = (history.From.ToUnixTimeSeconds(), history.To.ToUnixTimeSeconds(), Math.Max(1, history.StepSec));
+        (from, to, step, then) = (history.From.ToUnixTimeSeconds(), history.To.ToUnixTimeSeconds(), Math.Max(1, history.StepSec), at);
         points = history.Hosts.FirstOrDefault(h => h.Name == host)?.Points ?? [];
         InvalidateVisual();
     }
@@ -49,7 +51,8 @@ public sealed class Chart : Control
         InvalidateVisual();
     }
 
-    double X(Point p) => Math.Clamp((p.At + step / 2.0 - from) / (to - from), 0, 1) * Bounds.Width;
+    double X(double at) => Math.Clamp((at - from) / (to - from), 0, 1) * Bounds.Width;
+    double X(Point p) => X(p.At + step / 2.0);
     double Y(double percent) => (1 - Math.Clamp(percent, 0, 100) / 100) * (Bounds.Height - 2) + 1;
 
     public override void Render(DrawingContext c)
@@ -63,9 +66,23 @@ public sealed class Chart : Control
             c.DrawText(text, new((w - text.Width) / 2, (h - text.Height) / 2));
             return;
         }
+        if (then is { } t)
+        {
+            var now = X(t);
+            using (c.PushClip(new Rect(0, 0, now, h))) Both(c);
+            using (c.PushClip(new Rect(now, 0, w - now, h)))
+            using (c.PushOpacity(0.25))
+                Both(c);
+            c.DrawLine(Marker, new(now, 0), new(now, h));
+        }
+        else Both(c);
+        if (pointed is { } x) Point(c, points.MinBy(p => Math.Abs(X(p) - x))!);
+    }
+
+    void Both(DrawingContext c)
+    {
         Series(c, p => p.Memory, MemoryPen, MemoryFill);
         Series(c, p => p.Cpu, CpuPen, CpuFill);
-        if (pointed is { } x) Point(c, points.MinBy(p => Math.Abs(X(p) - x))!);
     }
 
     void Series(DrawingContext c, Func<Point, double> value, IPen pen, IBrush fill)

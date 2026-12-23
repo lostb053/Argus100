@@ -9,7 +9,10 @@ public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> 
 public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
 public sealed record Problem(string Key, string Host, string Level, string Text);
 
-/// <summary>One thing that is watched, for the hundred eyes. Level is unknown when it can't be seen or is switched off.</summary>
+/// <summary>
+/// One thing that is watched, for the hundred eyes. Level is unknown when it can't be seen or is switched off,
+/// and "none" when looking back to a time when it was not watched.
+/// </summary>
 public sealed record Watched(string Key, string Kind, string Name, string? Host, string Level, string Note)
 {
     /// <summary>Services lie on the left of the tail, machines and their disks in the middle, containers on the right.</summary>
@@ -17,6 +20,19 @@ public sealed record Watched(string Key, string Kind, string Name, string? Host,
 
     /// <summary>A disk's name alone says nothing.</summary>
     [JsonIgnore] public string Title => string.IsNullOrEmpty(Host) || Host == Name ? Name : $"{Name} on {Host}";
+
+    [JsonIgnore] public bool Bad => Level is "warn" or "crit" or "down";
+
+    /// <summary>Whether it is trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is.</summary>
+    [JsonIgnore] public bool Trouble => Level is "crit" or "down" || Level == "warn" && (Side == 2 || Kind == "drive" || Note.StartsWith("will ", StringComparison.Ordinal));
+}
+
+/// <summary>The agent's levels.</summary>
+public static class Levels
+{
+    static readonly string[] Order = ["none", "unknown", "ok", "warn", "crit", "down"];
+
+    public static string Worst(IEnumerable<string> levels) => levels.DefaultIfEmpty("unknown").MaxBy(l => Array.IndexOf(Order, l))!;
 }
 
 public sealed record Machine(
@@ -27,10 +43,10 @@ public sealed record HostInfo(string Hostname, string Os, string Platform, strin
 public sealed record Cpu(int Cores, double Percent);
 public sealed record Memory(long Total, long Used, double UsedPercent, long SwapTotal, long SwapUsed);
 public sealed record Route(string Source, bool Ok, string? Error);
-public sealed record Disk(string Mount, string Fs, long Total, long Used, long Free, double UsedPercent);
+public sealed record Disk(string Mount, string Fs, long Total, long Used, long Free, double UsedPercent, double? FullInDays);
 public sealed record Drive(
     string Device, string? Model, string? Type, long Size, bool? Passed, int TempC, long PowerOnHours, int? WearPercent,
-    long Reallocated, long Pending, long Uncorrectable, bool Asleep, string? Error);
+    long Reallocated, long NewlyBad, long Pending, long Uncorrectable, bool Asleep, string? Error);
 public sealed record Unit(
     string Kind, string Name, string State, string? Detail, bool Up, bool Trouble, bool Watched,
     string? Image, string? Project, List<string>? Ports, double? CpuPercent, long Memory);
@@ -99,6 +115,7 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(Catalog))]
 [JsonSerializable(typeof(ServiceTypes))]
 [JsonSerializable(typeof(History))]
+[JsonSerializable(typeof(Rewind))]
 [JsonSerializable(typeof(Reliability))]
 [JsonSerializable(typeof(Setup))]
 [JsonSerializable(typeof(MachineChange))]

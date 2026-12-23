@@ -121,6 +121,83 @@ public sealed class AppTests
         w.Close();
     }
 
+    static async Task<(MainWindow Window, Wave Wave)> OpenPast(FakeAgent agent)
+    {
+        var w = await Open(agent);
+        await Until(() => w.GetVisualDescendants().OfType<Wave>().SingleOrDefault() is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
+        await Task.Delay(1000); // the tail unfolds
+        return (w, w.GetVisualDescendants().OfType<Wave>().Single());
+    }
+
+    [AvaloniaFact]
+    public async Task Dragging_the_wave_looks_back()
+    {
+        using var agent = new FakeAgent { Trouble = true };
+        var (w, wave) = await OpenPast(agent);
+        var height = w.Height;
+        Avalonia.Point At(double share) => wave.TranslatePoint(new(12 + share * (wave.Bounds.Width - 24), 26), w)!.Value;
+        w.MouseDown(At(0.9), MouseButton.Left);
+        w.MouseMove(At(0.7));
+        Assert.True(Says(w, "All was well"));
+        Assert.False(Says(w, "/media is 94% full")); // that is now
+        w.MouseMove(At(0.53));
+        Assert.True(Says(w, "3 things needed attention"));
+        Assert.True(Says(w, "ago"));
+        await Task.Delay(300);
+        await Picture(w, "rewind");
+        w.MouseMove(At(0.58));
+        Assert.True(Says(w, "2 things needed attention")); // Sonarr is back
+        w.MouseMove(At(0.33));
+        Assert.True(Says(w, "vaultwarden was unhealthy"));
+        w.MouseMove(At(0.05));
+        Assert.True(Says(w, "Argus was asleep"));
+        await Picture(w, "asleep");
+        w.MouseMove(At(1));
+        w.MouseUp(At(1), MouseButton.Left);
+        Assert.True(Says(w, "2 things need your attention"));
+        Assert.True(Says(w, "/media is 94% full"));
+        await Task.Delay(100);
+        Assert.Equal(height, w.Height);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_keyboard_steps_through_what_happened()
+    {
+        using var agent = new FakeAgent();
+        var (w, wave) = await OpenPast(agent);
+        wave.Focus();
+        void Press(PhysicalKey key) => w.KeyPressQwerty(key, RawInputModifiers.None);
+        Press(PhysicalKey.ArrowLeft);
+        await Until(() => Says(w, "Updated to 10.11.1")); // the feather says it, too
+        Press(PhysicalKey.Home);
+        await Until(() => Says(w, "Argus was asleep"));
+        Press(PhysicalKey.ArrowRight);
+        await Until(() => Says(w, "All was well"));
+        Press(PhysicalKey.Escape);
+        await Until(() => Says(w, "All is well"));
+        Assert.Null(wave.At);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task It_can_be_played()
+    {
+        using var agent = new FakeAgent();
+        var (w, wave) = await OpenPast(agent);
+        var seen = new List<string>();
+        wave.Reached += all => seen.AddRange(all.Select(e => e.Name));
+        Click(w, "Play it back");
+        await Until(() => seen.Contains("Argus Agent"));
+        Click(w, "Pause");
+        var at = wave.At;
+        await Task.Delay(300);
+        Assert.Equal(at, wave.At);
+        Click(w, "Back to now");
+        await Until(() => Says(w, "All is well"));
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task A_new_agent_says_what_to_do_first()
     {
@@ -336,6 +413,20 @@ public sealed class TextTests
     [InlineData(3700, "1h 1m")]
     [InlineData(180000, "2d 2h")]
     public void Durations(long seconds, string text) => Assert.Equal(text, Text.Duration(seconds));
+
+    [Theory]
+    [InlineData("is not running (exited)", "Not running (exited)", "was not running (exited)")]
+    [InlineData("has 8 unreadable sectors", "8 unreadable sectors", "had 8 unreadable sectors")]
+    [InlineData("down: connection refused", "Down: connection refused", "was down")]
+    [InlineData("did not answer: timeout", "Did not answer: timeout", "did not answer")]
+    [InlineData("94% full, and completely in about 2 days", "94% full, and completely in about 2 days", "was 94% full")]
+    public void Notes(string note, string now, string then) => Assert.Equal((now, then), (Text.Note(note), Text.Was(note)));
+
+    [Theory]
+    [InlineData(0.02, "within the hour")]
+    [InlineData(1.2, "in about 29 hours")]
+    [InlineData(5.4, "in about 5 days")]
+    public void Soon(double days, string text) => Assert.Equal(text, Text.Soon(days));
 
     [Fact]
     public void Sentences() => Assert.Equal("The port is taken.", Text.Sentence("the port is taken"));

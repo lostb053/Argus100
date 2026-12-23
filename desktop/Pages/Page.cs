@@ -54,6 +54,8 @@ public sealed class Keyed<TItem, TView>(Panel panel, Func<TItem, string> key, Fu
 {
     readonly Dictionary<string, TView> views = [];
 
+    public IReadOnlyDictionary<string, TView> Views => views;
+
     public void Show(IReadOnlyList<TItem> items)
     {
         var keys = items.Select(key).ToList();

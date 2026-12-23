@@ -55,7 +55,7 @@ public sealed class FakeAgent : IDisposable
         var request = $"{c.Request.HttpMethod} {c.Request.Url!.AbsolutePath}";
         var (code, body) = (200, (object?)null);
         if (c.Request.Headers["Authorization"] != "Bearer not a secret") code = 401;
-        else if (c.Request.HttpMethod == "GET") body = Get(request);
+        else if (c.Request.HttpMethod == "GET") body = Get(request, int.TryParse(c.Request.QueryString["hours"], out var hours) ? hours : 24);
         else
         {
             var text = await new StreamReader(c.Request.InputStream).ReadToEndAsync();
@@ -82,12 +82,13 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
-    object? Get(string request) => request switch
+    object? Get(string request, int hours) => request switch
     {
         "GET /v1/status" => Status(),
         "GET /v1/services" => Services(),
         "GET /v1/manage" => new { types = new object[] { new { id = "generic", label = "Website" }, new { id = "jellyfin", label = "Jellyfin", keyHint = "API key", port = 8096, fetch = true }, new { id = "sonarr", label = "Sonarr", keyHint = "API key", port = 8989, fetch = true } } },
-        "GET /v1/history" => History(),
+        "GET /v1/history" => History(hours),
+        "GET /v1/rewind" => Rewind(hours),
         "GET /v1/reliability" => Reliability(),
         "GET /v1/setup" => new
         {
@@ -134,24 +135,65 @@ public sealed class FakeAgent : IDisposable
         return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems, eyes = Eyes() };
     }
 
-    IEnumerable<object> Eyes()
+    sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");
+
+    IEnumerable<Eye> Eyes()
     {
-        object Eye(string key, string kind, string name, string host, string note, string level = "ok") => new { key, kind, name, host, level, note };
         if (!Empty)
             foreach (var (id, name) in new[] { ("s1", "Jellyfin"), ("s2", "Sonarr"), ("s3", "Radarr"), ("s4", "Vaultwarden"), ("s5", "Navidrome"), ("s6", "Home Assistant"), ("s7", "Paperless"), ("s8", "Website") })
-                yield return Trouble && id == "s5" ? Eye("service:" + id, "service", name, "Server", "down: connection refused", "crit") : Eye("service:" + id, "service", name, "Server", "up");
-        yield return Eye("desktop:machine", "machine", "desktop", "desktop", "reporting");
-        yield return Eye("desktop:disk:C:", "disk", "C:", "desktop", "61% full");
-        yield return Eye("desktop:disk:D:", "disk", "D:", "desktop", "38% full");
-        yield return Eye("desktop:drive:nvme0", "drive", "Samsung SSD 990 PRO", "desktop", "healthy");
+                yield return Trouble && id == "s5" ? new("service:" + id, "service", name, "Server", "down: connection refused", "crit") : new("service:" + id, "service", name, "Server", "up");
+        yield return new("desktop:machine", "machine", "desktop", "desktop", "reporting");
+        yield return new("desktop:disk:C:", "disk", "C:", "desktop", "61% full");
+        yield return new("desktop:disk:D:", "disk", "D:", "desktop", "38% full");
+        yield return new("desktop:drive:nvme0", "drive", "Samsung SSD 990 PRO", "desktop", "healthy");
         if (Empty) yield break;
-        yield return Eye("server:machine", "machine", "server", "server", "reporting");
-        yield return Eye("server:disk:/", "disk", "/", "server", "34% full");
-        yield return Eye("server:disk:/media", "disk", "/media", "server", Trouble ? "94% full" : Filling ? "83% full" : "71% full", Trouble ? "crit" : Filling ? "warn" : "ok");
-        yield return Eye("server:drive:sda", "drive", "WDC WD40EFPX", "server", "healthy");
-        yield return Eye("server:drive:nvme0n1", "drive", "Crucial P3", "server", "healthy");
+        yield return new("server:machine", "machine", "server", "server", "reporting");
+        yield return new("server:disk:/", "disk", "/", "server", "34% full");
+        yield return new("server:disk:/media", "disk", "/media", "server", Trouble ? "94% full" : Filling ? "83% full" : "71% full", Trouble ? "crit" : Filling ? "warn" : "ok");
+        yield return new("server:drive:sda", "drive", "WDC WD40EFPX", "server", "healthy");
+        yield return new("server:drive:nvme0n1", "drive", "Crucial P3", "server", "healthy");
         foreach (var name in new[] { "caddy", "jellyfin", "navidrome", "radarr", "sonarr", "vaultwarden" })
-            yield return Trouble && name == "navidrome" ? Eye("server:unit:" + name, "container", name, "server", "not running (exited)", "unknown") : Eye("server:unit:" + name, "container", name, "server", "running");
+            yield return Trouble && name == "navidrome" ? new("server:unit:" + name, "container", name, "server", "not running (exited)", "unknown") : new("server:unit:" + name, "container", name, "server", "running");
+    }
+
+    // A night with an update that went wrong. Paperless was added after it.
+    object Rewind(int hours)
+    {
+        var to = DateTimeOffset.Now;
+        var from = to.AddHours(-hours);
+        long At(double share) => from.ToUnixTimeSeconds() + (long)(share * hours * 3600);
+        object Was(double share, string level, string note) => new { at = At(share), level, note };
+        object Event(double share, string kind, string key, string name, string host, string text, string level = "unknown") => new { at = At(share), key, kind, level, name, host, text };
+        var eyes = Eyes().Select(e => new
+        {
+            e.Key, e.Kind, e.Name, e.Host,
+            was = e.Key switch
+            {
+                "service:s5" => new[] { Was(0, "ok", "up"), Was(0.52, "crit", "down: connection refused"), Was(0.6, "ok", "up"), Was(0.99, e.Level, e.Note) },
+                "service:s2" => [Was(0, "ok", "up"), Was(0.52, "crit", "down: no route to host"), Was(0.55, e.Level, e.Note)],
+                "service:s7" => [Was(0.75, e.Level, e.Note)],
+                "server:unit:navidrome" => [Was(0, "ok", "running"), Was(0.52, "warn", "is restarting"), Was(0.6, e.Level, e.Note)],
+                "server:disk:/media" => [Was(0, "ok", "64% full"), Was(0.3, "ok", "68% full"), Was(0.97, e.Level, e.Note)],
+                "server:unit:vaultwarden" => [Was(0, "ok", "running"), Was(0.3, "warn", "is unhealthy"), Was(0.36, e.Level, e.Note)],
+                _ => [Was(0, e.Level, e.Note)],
+            },
+        });
+        object[] events = Empty ? [Event(0.1, "awake", "agent", "Argus Agent", "", "is back")] :
+        [
+            Event(0.1, "awake", "agent", "Argus Agent", "", "is back"),
+            Event(0.3, "worse", "server:unit:vaultwarden", "vaultwarden", "server", "is unhealthy", "warn"), Event(0.36, "better", "server:unit:vaultwarden", "vaultwarden", "server", "running", "ok"),
+            Event(0.5, "update", "server:unit:navidrome", "navidrome", "server", "updated to 0.54.3"), Event(0.52, "worse", "server:unit:navidrome", "navidrome", "server", "is restarting", "warn"),
+            Event(0.52, "worse", "service:s2", "Sonarr", "Server", "down: no route to host", "crit"), Event(0.52, "worse", "service:s5", "Navidrome", "Server", "down: connection refused", "crit"),
+            Event(0.55, "better", "service:s2", "Sonarr", "Server", "up", "ok"), Event(0.6, "better", "service:s5", "Navidrome", "Server", "up", "ok"),
+            Event(0.8, "restart", "desktop:machine", "desktop", "", "restarted"), Event(0.93, "update", "server:unit:jellyfin", "jellyfin", "server", "updated to 10.11.1"),
+        ];
+        var noise = new Random(7);
+        var steps = Enumerable.Range(0, 144).Select(i => (i + 0.5) / 144).Select(at => new
+        {
+            level = at < 0.1 ? "unknown" : Empty ? "ok" : at is > 0.52 and < 0.6 ? "crit" : at is > 0.3 and < 0.36 ? "warn" : "ok",
+            load = at < 0.1 ? null : (double?)(14 + 9 * Math.Sin(at * 19) + noise.NextDouble() * 14 + (noise.NextDouble() < 0.08 ? 45 : 0)),
+        });
+        return new { from, to, eyes, events, blind = new[] { new { from = At(0), to = At(0.1) } }, steps, history = History(hours) };
     }
 
     object Services()
@@ -175,10 +217,10 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
-    object History()
+    static object History(int hours)
     {
         var to = DateTimeOffset.Now;
-        var from = to.AddDays(-1);
+        var from = to.AddHours(-hours);
         object Host(string name, double cpu, double memory, int seed)
         {
             var r = new Random(seed);
@@ -186,11 +228,11 @@ public sealed class FakeAgent : IDisposable
             {
                 name, points = Enumerable.Range(0, 144).Select(i => new
                 {
-                    at = from.ToUnixTimeSeconds() + i * 600, cpu = cpu + 6 * Math.Sin(i / 14.0 + seed) + r.NextDouble() * 6 + (r.NextDouble() < 0.05 ? 35 : 0), memory = memory + 5 * Math.Sin(i / 30.0 + seed),
+                    at = from.ToUnixTimeSeconds() + i * 25L * hours, cpu = cpu + 6 * Math.Sin(i / 14.0 + seed) + r.NextDouble() * 6 + (r.NextDouble() < 0.05 ? 35 : 0), memory = memory + 5 * Math.Sin(i / 30.0 + seed),
                 }),
             };
         }
-        return new { from, to, stepSec = 600, hosts = new[] { Host("desktop", 18, 52, 1), Host("server", 8, 38, 2) } };
+        return new { from, to, stepSec = 25 * hours, hosts = new[] { Host("desktop", 18, 52, 1), Host("server", 8, 38, 2) } };
     }
 
     static object Reliability()

@@ -18,10 +18,13 @@ public static class Plumage
 
     public readonly record struct Place(double Radius, double Angle, double Scale)
     {
-        /// <summary>Its eye, seen from where all feathers start. The tail is folded at 0 and open at 1.</summary>
-        public Avalonia.Point At(double open = 1)
+        /// <summary>Its eye, seen from where all feathers start.</summary>
+        public Avalonia.Point At() => At(Angle);
+
+        /// <summary>The same with the feather at another angle, as while the tail opens or sways.</summary>
+        public Avalonia.Point At(double angle)
         {
-            var (sin, cos) = Math.SinCos(Angle * open * Math.PI / 180);
+            var (sin, cos) = Math.SinCos(angle * Math.PI / 180);
             return new(sin * Radius * (1 - 0.045 * Math.Abs(sin)), -cos * Radius * 1.02);
         }
     }
@@ -50,17 +53,20 @@ public static class Plumage
 
 /// <summary>
 /// The hundred eyes of Argus: a feather for each thing that is watched, in the
-/// colour of how it is, and grey ones for what may still come.
+/// colour of how it is, and grey ones for what may still come. They open like a
+/// peacock's tail, look at the pointer, blink now and then, and sway when time
+/// is dragged along.
 /// </summary>
 public sealed class Tail : Panel
 {
+    readonly Ground ground = new() { IsHitTestVisible = false, CacheMode = new BitmapCache() };
     readonly Feathers feathers = new();
     readonly Eye eye = new() { IsHitTestVisible = false };
     readonly Callout callout = new() { IsHitTestVisible = false, IsVisible = false };
 
     public Tail()
     {
-        Children.AddRange([feathers, eye, callout]);
+        Children.AddRange([ground, feathers, eye, callout]);
         feathers.Picked += (w, at) =>
         {
             callout.IsVisible = w is not null;
@@ -69,6 +75,7 @@ public sealed class Tail : Panel
             callout.At = at;
             InvalidateMeasure();
         };
+        feathers.Arranged += ground.Show;
     }
 
     /// <summary>Called when a feather is chosen.</summary>
@@ -76,12 +83,32 @@ public sealed class Tail : Panel
 
     public string Level { set => eye.Level = value; }
 
-    public void Show(IReadOnlyList<Watched> watched) => feathers.Show(watched);
+    /// <summary>Whether nobody was looking.</summary>
+    public bool Asleep { set => eye.Asleep = value; }
+
+    /// <param name="news">Whether what changed has just happened, and not only in a look back.</param>
+    public void Show(IReadOnlyList<Watched> watched, bool news = true)
+    {
+        if (feathers.Show(watched, news) is { } at) eye.Glance(feathers.TranslatePoint(at, eye) ?? default);
+    }
+
+    /// <summary>Points at the feather that something happened to, or at none.</summary>
+    public void Tell(Happening? news)
+    {
+        if (feathers.Tell(news) is { } at) eye.Glance(feathers.TranslatePoint(at, eye) ?? default);
+    }
+
+    /// <summary>Has all eyes look at something else than the pointer, or no longer.</summary>
+    public void Watch(Avalonia.Point? at) => feathers.Watch(at);
+
+    /// <summary>Makes the feathers sway, as time rushes past.</summary>
+    public void Push(double wind) => feathers.Push(wind);
 
     protected override Size MeasureOverride(Size available)
     {
         feathers.Measure(available);
         var size = feathers.DesiredSize;
+        ground.Measure(size);
         eye.Measure(size);
         callout.Measure(new Size(Math.Min(300, size.Width), double.PositiveInfinity));
         return size;
@@ -90,6 +117,7 @@ public sealed class Tail : Panel
     protected override Size ArrangeOverride(Size size)
     {
         feathers.Arrange(new Rect(size));
+        ground.Arrange(new Rect(size));
         var side = feathers.Unit * 112;
         var root = feathers.Root;
         eye.Arrange(new Rect(root.X - side / 2, root.Y - side * 0.72, side, side));
@@ -117,27 +145,105 @@ public sealed class Tail : Panel
         public void Show(Watched w)
         {
             name.Text = w.Title;
-            note.Text = Text.Capital(w.Note);
-            note.Foreground = w.Level is "ok" or "unknown" ? Palette.InkSubtle : Palette.ForLevel(w.Level);
+            note.Text = Text.Note(w.Note);
+            note.Foreground = w.Bad ? Palette.ForLevel(w.Level) : Palette.InkSubtle;
         }
+    }
+
+    // The launcher icon's shapes, in its own coordinates.
+    static readonly Geometry Shape = Geometry.Parse("M54,26C72,40 76,56 70,68C65,78 43,78 38,68C32,56 36,40 54,26Z");
+    static readonly Geometry Inner = Geometry.Parse("M54,40C64,49 66,58 62,66C59,72 49,72 46,66C42,58 44,49 54,40Z");
+    static readonly Geometry Lid = Geometry.Parse("M48,59C50,64 58,64 60,59");
+    static readonly Avalonia.Point Heart = new(54, 56);
+
+    static Matrix Lay(Plumage.Place p, double angle, double scale, Avalonia.Point at) => Matrix.CreateTranslation(-Heart.X, -Heart.Y) * Matrix.CreateScale(scale, scale) *
+        Matrix.CreateRotation(angle * Math.PI / 180) * Matrix.CreateTranslation(at.X, at.Y);
+
+    /// <summary>The free places. They never move, so they are drawn once.</summary>
+    sealed class Ground : Control
+    {
+        List<Plumage.Place> free = [];
+        double unit;
+        Avalonia.Point root;
+
+        public void Show(List<Plumage.Place> places, double scale, Avalonia.Point start)
+        {
+            if (scale == unit && start == root && places.SequenceEqual(free)) return;
+            (free, unit, root) = (places, scale, start);
+            InvalidateVisual();
+        }
+
+        public override void Render(DrawingContext c)
+        {
+            foreach (var p in free) Draw(c, p, p.Angle, unit, root);
+        }
+
+        public static void Draw(DrawingContext c, Plumage.Place p, double angle, double unit, Avalonia.Point root)
+        {
+            using var _ = c.PushTransform(Lay(p, angle, p.Scale * unit, root + p.At(angle) * unit));
+            c.DrawGeometry(Palette.Surface3, null, Shape);
+            c.DrawGeometry(Palette.Surface1, null, Inner);
+        }
+    }
+
+    /// <summary>What belongs to a level. Made once, so drawing leaves nothing to clean up.</summary>
+    sealed class Skin
+    {
+        static readonly Dictionary<string, Skin> All = [];
+
+        public readonly bool Bad, Shut;
+        public readonly IImmutableBrush Fan, Core, Iris;
+        public readonly IPen Halo, Stem;
+        public readonly Color Color;
+
+        Skin(string level)
+        {
+            (Bad, Shut, Color) = (level is "warn" or "crit" or "down", level == "unknown", Palette.ColorFor(level));
+            var tip = level == "ok" ? Palette.SkyColor : Eye.Blend(Color, Colors.White, 0.25);
+            Fan = new ImmutableLinearGradientBrush([new ImmutableGradientStop(0, tip), new ImmutableGradientStop(1, Color)],
+                startPoint: new RelativePoint(0.5, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0.5, 1, RelativeUnit.Relative));
+            Core = new ImmutableSolidColorBrush(Eye.Blend(Color, Palette.CanvasColor, 0.78));
+            Iris = new ImmutableSolidColorBrush(tip);
+            Halo = new ImmutablePen(new ImmutableSolidColorBrush(Color, 0.35), 7);
+            Stem = new ImmutablePen(new ImmutableSolidColorBrush(Color, Bad ? 0.5 : 0.18), 1);
+        }
+
+        /// <summary>Null for a place nobody uses.</summary>
+        public static Skin? Of(string level) => level == "none" ? null : All.TryGetValue(level, out var s) ? s : All[level] = new Skin(level);
+    }
+
+    sealed class Feather(Plumage.Place place, Watched item)
+    {
+        public readonly Plumage.Place Place = place;
+        public Watched Item = item;
+        public Skin? Skin = Skin.Of(item.Level), Before;
+        public double Mix = 1; // from Before to Skin
+        public double Flare = -1; // for how long it has drawn attention, or -1
+        public double Scale => Skin is { Bad: true } ? 1.2 : 1;
+        public double ScaleBefore => Before is { Bad: true } ? 1.2 : 1;
     }
 
     sealed class Feathers : Control
     {
-        static readonly Geometry Shape = Geometry.Parse("M54,26C72,40 76,56 70,68C65,78 43,78 38,68C32,56 36,40 54,26Z");
-        static readonly Geometry Inner = Geometry.Parse("M54,40C64,49 66,58 62,66C59,72 49,72 46,66C42,58 44,49 54,40Z");
-        static readonly Geometry Lid = Geometry.Parse("M48,59C50,64 58,64 60,59");
-        static readonly TimeSpan Unfolding = TimeSpan.FromMilliseconds(900);
-        static readonly Avalonia.Point Heart = new(54, 56);
+        const double Opening = 0.75, Later = 0.07, Rattling = 0.6; // of each ring, between two of them, and at the end
+        const double Turning = 0.28, Flaring = 1.1, Waving = 1.0, Blinking = 0.17;
 
-        readonly DispatcherTimer frames;
+        readonly Frames frames;
+        readonly DispatcherTimer waves;
+        TopLevel? window;
         IReadOnlyList<Watched> watched = [];
-        List<Plumage.Place> places = Plumage.Places(0), taken = [];
+        List<Plumage.Place> places = Plumage.Places(0);
+        List<Feather> lit = [];
         int picked = -1;
-        DateTime openedAt;
-        double open = 1;
+        double opened = double.PositiveInfinity; // for how long the tail has been opening
+        double wave = double.PositiveInfinity; // for how long a wave of blinking has been going
+        double lean, leaning; // how far the outermost feathers have swayed, in degrees, and how fast
+        Avalonia.Point? wanted, set; // what the eyes look at, and what they were told to
+        Avalonia.Point look;
+        double gaze; // from straight ahead to right at it
 
         public event Action<Watched?, Avalonia.Point>? Picked;
+        public event Action<List<Plumage.Place>, double, Avalonia.Point>? Arranged;
         public Action<Watched>? Open { get; set; }
         public double Unit { get; private set; }
         /// <summary>Where all feathers start.</summary>
@@ -147,43 +253,174 @@ public sealed class Tail : Panel
         {
             Focusable = true;
             Cursor = new Cursor(StandardCursorType.Hand);
-            frames = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => Unfold()) { IsEnabled = false };
-            frames.Stop();
+            frames = new Frames(Step);
+            waves = new DispatcherTimer(TimeSpan.FromSeconds(12), DispatcherPriority.Background, (_, _) => Wave()) { IsEnabled = false };
+            waves.Stop();
         }
 
-        public void Show(IReadOnlyList<Watched> now)
+        /// <returns>Where the worst news is, if there are any.</returns>
+        public Avalonia.Point? Show(IReadOnlyList<Watched> now, bool news)
         {
-            if (watched.SequenceEqual(now)) return;
+            // In the order they lie: what runs on the left, machines in the middle, containers on the right.
+            List<Watched> next = [.. now.OrderBy(w => w.Side)];
+            if (watched.SequenceEqual(next)) return null;
+            var same = watched.Select(w => w.Key).SequenceEqual(next.Select(w => w.Key));
             if (watched.Count == 0 && Motion.Allowed)
             {
-                (open, openedAt) = (0, DateTime.UtcNow);
+                opened = 0;
                 frames.Start();
             }
-            // In the order they lie: what runs on the left, machines in the middle, containers on the right.
-            watched = [.. now.OrderBy(w => w.Side)];
-            var most = places.Count;
-            places = Plumage.Places(now.Count);
-            taken = Plumage.Taken(places, now.Count);
-            var bad = now.Count(w => w.Level is "warn" or "crit" or "down");
-            AutomationProperties.SetName(this, Text.Count(now.Count, "thing") + " watched, " + (bad == 0 ? "all fine" : bad + " in trouble"));
-            if (places.Count != most) InvalidateMeasure();
-            Pick(-1);
+            watched = next;
+            Feather? worst = null;
+            if (same)
+            {
+                for (var i = 0; i < lit.Count; i++) if (Turn(lit[i], next[i], news)) worst = lit[i];
+            }
+            else
+            {
+                var most = places.Count;
+                places = Plumage.Places(next.Count);
+                lit = Plumage.Taken(places, next.Count).Zip(next, (p, w) => new Feather(p, w)).ToList();
+                Pick(-1);
+                if (places.Count != most) InvalidateMeasure();
+                Arranged?.Invoke([.. places.Except(lit.Select(f => f.Place))], Unit, Root);
+            }
+            var bad = next.Count(w => w.Bad);
+            AutomationProperties.SetName(this, Text.Count(next.Count(w => w.Level != "none"), "thing") + " watched, " + (bad == 0 ? "all fine" : bad + " in trouble"));
+            if (picked >= 0) Picked?.Invoke(watched[picked], At(lit[picked]));
             InvalidateVisual();
+            return worst is null ? null : At(worst);
         }
 
-        void Unfold()
+        // Returns whether it is news that it got worse.
+        bool Turn(Feather f, Watched now, bool news)
         {
-            var t = Math.Clamp((DateTime.UtcNow - openedAt) / Unfolding, 0, 1);
-            open = 1 - Math.Pow(1 - t, 4);
-            if (t >= 1) frames.Stop();
+            var before = f.Item;
+            f.Item = now;
+            if (now.Level == before.Level) return false;
+            (f.Before, f.Skin, f.Mix) = (f.Skin, Skin.Of(now.Level), Motion.Allowed ? 0 : 1);
+            if (news && Motion.Allowed && (now.Bad || before.Bad)) f.Flare = 0;
+            frames.Start();
+            return news && now.Bad && !before.Bad;
+        }
+
+        public Avalonia.Point? Tell(Happening? news)
+        {
+            var i = news is null ? -1 : lit.FindIndex(f => f.Item.Key == news.Key && f.Skin is not null);
+            Pick(i);
+            if (i < 0) return null;
+            Picked?.Invoke(watched[i] with { Note = news!.Says }, At(lit[i]));
+            if (Motion.Allowed) lit[i].Flare = 0;
+            frames.Start();
+            return At(lit[i]);
+        }
+
+        public void Watch(Avalonia.Point? at)
+        {
+            (set, wanted) = (at, at);
+            frames.Start();
+        }
+
+        public void Push(double wind)
+        {
+            if (!Motion.Allowed) return;
+            leaning = Math.Clamp(leaning + wind, -70, 70);
+            frames.Start();
+        }
+
+        void Wave()
+        {
+            waves.Interval = TimeSpan.FromSeconds(9 + Random.Shared.NextDouble() * 12);
+            if (window is not Avalonia.Controls.Window { IsActive: true }) return; // nobody is looking
+            wave = 0;
+            frames.Start();
+        }
+
+        // Runs only while something moves.
+        bool Step(double seconds)
+        {
+            opened += seconds;
+            wave += seconds;
+            // A spring: the tail swings back after every push.
+            leaning += (-70 * lean - 7.5 * leaning) * seconds;
+            lean += leaning * seconds;
+            var swings = Math.Abs(lean) > 0.02 || Math.Abs(leaning) > 0.2;
+            if (!swings) (lean, leaning) = (0, 0);
+            var moves = swings || opened < Opened || wave < Waving + Blinking;
+            foreach (var f in lit)
+            {
+                if (f.Mix < 1) f.Mix = Math.Min(1, f.Mix + seconds / Turning);
+                if (f.Flare >= 0 && (f.Flare += seconds) > Flaring) f.Flare = -1;
+                moves |= f.Mix < 1 || f.Flare >= 0;
+            }
+            if (wanted is { } to)
+            {
+                look = gaze < 0.05 ? to : look + (to - look) * Math.Min(1, seconds * 14);
+                gaze += (1 - gaze) * Math.Min(1, seconds * 8);
+                moves |= gaze < 0.99 || Math.Abs(to.X - look.X) + Math.Abs(to.Y - look.Y) > 0.5;
+            }
+            else
+            {
+                gaze -= gaze * Math.Min(1, seconds * 5);
+                if (gaze < 0.02) gaze = 0;
+                moves |= gaze > 0;
+            }
             InvalidateVisual();
+            return moves;
+        }
+
+        double Opened => Opening + Later * (places.Count > 0 ? Ring(places[^1]) : 0) + Rattling;
+        static double Ring(Plumage.Place p) => (p.Radius - 102) / 50;
+
+        // Where a feather is right now: the tail opens from the inside out, shakes a little, and sways.
+        double Angle(Plumage.Place p)
+        {
+            var angle = p.Angle;
+            if (opened < Opened)
+            {
+                var t = Math.Clamp((opened - Later * Ring(p)) / Opening, 0, 1) - 1;
+                angle *= 1 + 2.2 * t * t * t + 1.2 * t * t; // a little too far, and back
+                var end = opened - (Opened - Rattling);
+                if (end > 0) angle += 0.9 * Math.Sin(end * 70 + p.Radius) * Math.Exp(-7 * end) * (p.Radius / 302);
+            }
+            return angle + lean * p.Radius / 302;
+        }
+
+        Avalonia.Point At(Feather f) => Root + f.Place.At() * Unit;
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            window = TopLevel.GetTopLevel(this);
+            if (window is null || !Motion.Allowed) return;
+            window.PointerMoved += Follow;
+            window.PointerExited += Rest;
+            waves.Start();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnDetachedFromVisualTree(e);
+            if (window is not null)
+            {
+                window.PointerMoved -= Follow;
+                window.PointerExited -= Rest;
+            }
             frames.Stop();
-            open = 1;
+            waves.Stop();
+            (opened, wave, lean, leaning, gaze, wanted) = (double.PositiveInfinity, double.PositiveInfinity, 0, 0, 0, null);
+        }
+
+        void Follow(object? sender, PointerEventArgs e)
+        {
+            wanted = set ?? e.GetPosition(this);
+            frames.Start();
+        }
+
+        void Rest(object? sender, PointerEventArgs e)
+        {
+            wanted = set;
+            frames.Start();
         }
 
         protected override Size MeasureOverride(Size available)
@@ -199,6 +436,7 @@ public sealed class Tail : Panel
         protected override Size ArrangeOverride(Size size)
         {
             Root = new(size.Width / 2, Root.Y);
+            Arranged?.Invoke([.. places.Except(lit.Select(f => f.Place))], Unit, Root);
             return size;
         }
 
@@ -248,9 +486,9 @@ public sealed class Tail : Panel
         int Nearest(Avalonia.Point p)
         {
             var (best, near) = (-1, 24 * Unit);
-            for (var i = 0; i < taken.Count; i++)
+            for (var i = 0; i < lit.Count; i++)
             {
-                var d = taken[i].At() * Unit + Root - p;
+                var d = At(lit[i]) - p;
                 if (Math.Sqrt(d.X * d.X + d.Y * d.Y) is var far && far < near) (best, near) = (i, far);
             }
             return best;
@@ -260,54 +498,80 @@ public sealed class Tail : Panel
         {
             if (i == picked) return;
             picked = i;
-            Picked?.Invoke(i < 0 ? null : watched[i], i < 0 ? default : taken[i].At() * Unit + Root);
+            Picked?.Invoke(i < 0 ? null : watched[i], i < 0 ? default : At(lit[i]));
             InvalidateVisual();
         }
 
         public override void Render(DrawingContext c)
         {
             c.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size)); // so all of it feels the pointer
-            var lit = taken.Select((p, i) => (Place: p, Item: watched[i], Index: i)).ToList();
-            foreach (var p in places.Except(taken)) Draw(c, p, null, false);
-            foreach (var (p, w, _) in lit) Stem(c, p, w.Level);
-            foreach (var (p, w, i) in lit.OrderBy(l => l.Place.Radius).Reverse()) if (i != picked) Draw(c, p, w.Level, false);
-            if (picked >= 0) Draw(c, taken[picked], watched[picked].Level, true);
+            foreach (var f in lit)
+                if (f.Skin is { } skin) c.DrawLine(skin.Stem, Root, Root + f.Place.At(Angle(f.Place)) * Unit * 0.96);
+            // The outer ones lie behind the inner ones.
+            for (var ring = 1; ring >= 0; ring--) // first what is well, so that trouble is never covered
+                for (var i = lit.Count - 1; i >= 0; i--)
+                    if (i != picked && (lit[i].Skin is { Bad: true } ? 0 : 1) == ring) Draw(c, lit[i], false);
+            if (picked >= 0) Draw(c, lit[picked], true);
         }
 
-        void Stem(DrawingContext c, Plumage.Place p, string level)
+        void Draw(DrawingContext c, Feather f, bool big)
         {
-            var color = Palette.ColorFor(level);
-            var end = p.At(open) * Unit;
-            c.DrawLine(new ImmutablePen(new ImmutableSolidColorBrush(color, level is "warn" or "crit" or "down" ? 0.5 : 0.18), 1), Root, Root + end * 0.96);
+            var angle = Angle(f.Place);
+            var at = Root + f.Place.At(angle) * Unit;
+            var scale = f.Place.Scale * Unit * (big ? 1.55 : f.ScaleBefore + (f.Scale - f.ScaleBefore) * f.Mix);
+            if (f.Flare >= 0)
+            {
+                scale *= 1 + 1.1 * Math.Exp(-4.5 * f.Flare) * Math.Sin(9 * f.Flare);
+                var t = f.Flare / Flaring;
+                var color = (f.Skin ?? f.Before)?.Color ?? Palette.GreyColor;
+                c.DrawEllipse(null, new ImmutablePen(new ImmutableSolidColorBrush(color, 0.7 * (1 - t)), 2 * (1 - t) + 0.5), at, (12 + 46 * Math.Sqrt(t)) * Unit, (12 + 46 * Math.Sqrt(t)) * Unit);
+            }
+            using var _ = c.PushTransform(Lay(f.Place, angle, scale, at));
+            if (f.Mix < 1)
+            {
+                using (c.PushOpacity(1 - f.Mix)) Dress(c, f, f.Before, angle, at, big);
+                using (c.PushOpacity(f.Mix)) Dress(c, f, f.Skin, angle, at, big);
+            }
+            else Dress(c, f, f.Skin, angle, at, big);
         }
 
-        void Draw(DrawingContext c, Plumage.Place p, string? level, bool big)
+        void Dress(DrawingContext c, Feather f, Skin? skin, double angle, Avalonia.Point at, bool big)
         {
-            var bad = level is "warn" or "crit" or "down";
-            var scale = p.Scale * Unit * (big ? 1.55 : bad ? 1.2 : 1);
-            var at = Root + p.At(open) * Unit;
-            using var _ = c.PushTransform(Matrix.CreateTranslation(-Heart.X, -Heart.Y) * Matrix.CreateScale(scale, scale) *
-                Matrix.CreateRotation(p.Angle * open * Math.PI / 180) * Matrix.CreateTranslation(at.X, at.Y));
-            if (level is null)
+            if (skin is null)
             {
                 c.DrawGeometry(Palette.Surface3, null, Shape);
                 c.DrawGeometry(Palette.Surface1, null, Inner);
                 return;
             }
-            var color = Palette.ColorFor(level);
-            if (bad || big) c.DrawGeometry(null, new ImmutablePen(new ImmutableSolidColorBrush(color, 0.35), 7), Shape); // not by colour alone
-            var tip = level == "ok" ? Palette.SkyColor : Eye.Blend(color, Colors.White, 0.25);
-            c.DrawGeometry(new ImmutableLinearGradientBrush([new ImmutableGradientStop(0, tip), new ImmutableGradientStop(1, color)],
-                startPoint: new RelativePoint(0.5, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0.5, 1, RelativeUnit.Relative)), null, Shape);
-            c.DrawGeometry(new ImmutableSolidColorBrush(Eye.Blend(color, Palette.CanvasColor, 0.78)), null, Inner);
-            if (level == "unknown")
+            if (skin.Bad || big) c.DrawGeometry(null, skin.Halo, Shape); // not by colour alone
+            c.DrawGeometry(skin.Fan, null, Shape);
+            c.DrawGeometry(skin.Core, null, Inner);
+            if (skin.Shut)
             {
-                c.DrawGeometry(null, new ImmutablePen(Palette.InkSubtle, 2.4, lineCap: PenLineCap.Round), Lid); // shut
+                c.DrawGeometry(null, Asleep, Lid);
                 return;
             }
-            c.DrawEllipse(new ImmutableSolidColorBrush(tip), null, new Avalonia.Point(54, 60), 7, 8.5);
-            c.DrawEllipse(Palette.Canvas, null, new Avalonia.Point(54, 61), 3.6, 4.4);
-            c.DrawEllipse(Palette.Ink, null, new Avalonia.Point(56, 57), 1.7, 1.7);
+            // Its own part of a wave that runs through the tail from left to right.
+            var blink = (wave - (f.Place.Angle / 172 + 0.5) * Waving) / Blinking;
+            var open = blink is > 0 and < 1 ? Math.Abs(Math.Cos(blink * Math.PI)) : 1;
+            var (x, y) = Look(angle, at);
+            c.DrawEllipse(skin.Iris, null, new Avalonia.Point(54 + x, 60 + y), 7, Math.Max(0.8, 8.5 * open));
+            c.DrawEllipse(Palette.Canvas, null, new Avalonia.Point(54 + x * 1.7, 61 + y * 1.5), 3.6, Math.Max(0.4, 4.4 * open));
+            if (open > 0.6) c.DrawEllipse(Palette.Ink, null, new Avalonia.Point(56 + x * 1.7, 57 + y * 1.5), 1.7, 1.7);
+        }
+
+        static readonly IPen Asleep = new ImmutablePen(Palette.InkSubtle, 2.4, lineCap: PenLineCap.Round);
+
+        // How far the pupil is off its middle, in the feather's own directions.
+        (double X, double Y) Look(double angle, Avalonia.Point at)
+        {
+            if (gaze <= 0) return default;
+            var to = look - at;
+            var far = Math.Sqrt(to.X * to.X + to.Y * to.Y);
+            if (far < 1) return default;
+            var much = 2.8 * gaze * Math.Min(1, far / (60 * Unit)) / far;
+            var (sin, cos) = Math.SinCos(-angle * Math.PI / 180);
+            return ((to.X * cos - to.Y * sin) * much, (to.X * sin + to.Y * cos) * much);
         }
     }
 }
