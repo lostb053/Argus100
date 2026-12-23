@@ -67,6 +67,7 @@ public static class Text
             "is" => "was" + note[2..],
             "has" => "had" + note[3..],
             "had" or "did" => note,
+            "can't" => "couldn't" + note[5..],
             "will" => "was filling up",
             "memory" => "was short of memory",
             _ => "was " + note,

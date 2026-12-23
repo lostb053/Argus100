@@ -50,7 +50,8 @@ public sealed class Overview : Page
 
         tail.Open = w =>
         {
-            if (w.Kind == "service") ((Services)window.Open("Services")).Edit(w.Key["service:".Length..]);
+            if (w.Kind == "service") ((Services)window.Open("Services")).Edit(w.Id);
+            else if (w.IsCheck) ((Checks)window.Open("Checks")).Edit(w.Id);
             else if (w.Host is { } host) window.OpenMachine(host);
         };
         rows = [.. Enumerable.Range(0, 4).Select(_ => new HappeningRow(at => wave.Go(at)))];
@@ -106,7 +107,8 @@ public sealed class Overview : Page
 
     static void Go(MainWindow window, Problem p)
     {
-        if (string.IsNullOrEmpty(p.Host)) window.Open("Services");
+        if (p.Key.StartsWith("check:", StringComparison.Ordinal)) ((Checks)window.Open("Checks")).Edit(p.Key["check:".Length..]);
+        else if (string.IsNullOrEmpty(p.Host)) window.Open("Services");
         else window.OpenMachine(p.Host);
     }
 
@@ -142,6 +144,7 @@ public sealed class Overview : Page
         var eyes = s.Eyes ?? [];
         tail.Show(eyes);
         for (var i = 0; i < counters.Length; i++) counters[i].Show([.. eyes.Where(e => e.Side == i)]);
+        counters[0].Call(eyes.Exists(e => e.IsCheck) ? "Services and checks" : "Services");
         problems.IsVisible = s.Problems.Count > 0;
         problemRows.Show(s.Problems);
         machineCards.Show(s.Hosts);
@@ -228,14 +231,17 @@ public sealed class Overview : Page
 /// <summary>How many of one kind there are, and whether they are fine.</summary>
 sealed class Counter : UserControl
 {
-    readonly TextBlock number = Ui.Label("", "big");
+    readonly TextBlock number = Ui.Label("", "big"), name = Ui.Label("", "muted small");
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 6);
 
     public Counter(string name)
     {
         Margin = new Thickness(0, 12, 0, 0);
-        Content = Ui.Column(0, number, Ui.Row(6, dot, Ui.Label(name, "muted small")));
+        Call(name);
+        Content = Ui.Column(0, number, Ui.Row(6, dot, this.name));
     }
+
+    public void Call(string of) => name.Text = of;
 
     public void Show(List<Watched> watched)
     {

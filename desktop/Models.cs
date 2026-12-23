@@ -15,7 +15,7 @@ public sealed record Problem(string Key, string Host, string Level, string Text)
 /// </summary>
 public sealed record Watched(string Key, string Kind, string Name, string? Host, string Level, string Note)
 {
-    /// <summary>Services lie on the left of the tail, machines and their disks in the middle, containers on the right.</summary>
+    /// <summary>Services and checks lie on the left of the tail, machines and their disks in the middle, containers on the right.</summary>
     [JsonIgnore] public int Side => Kind switch { "machine" or "disk" or "drive" => 1, "container" or "unit" => 2, _ => 0 };
 
     /// <summary>A disk's name alone says nothing.</summary>
@@ -24,7 +24,13 @@ public sealed record Watched(string Key, string Kind, string Name, string? Host,
     [JsonIgnore] public bool Bad => Level is "warn" or "crit" or "down";
 
     /// <summary>Whether it is trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is.</summary>
-    [JsonIgnore] public bool Trouble => Level is "crit" or "down" || Level == "warn" && (Side == 2 || Kind == "drive" || Note.StartsWith("will ", StringComparison.Ordinal));
+    [JsonIgnore] public bool Trouble => Level is "crit" or "down" || Level == "warn" && (Side == 2 || Kind == "drive" || IsCheck || Note.StartsWith("will ", StringComparison.Ordinal));
+
+    /// <summary>Whether it is a login or a backup that the agent looks after.</summary>
+    [JsonIgnore] public bool IsCheck => Kind is "login" or "backup";
+
+    /// <summary>Its ID, for a service or a check.</summary>
+    [JsonIgnore] public string Id => Key[(Key.IndexOf(':') + 1)..];
 }
 
 /// <summary>The agent's levels.</summary>
@@ -62,6 +68,15 @@ public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset Checke
 public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets);
 public sealed record ServiceType(string Id, string Label, string? KeyHint, int Port, string? Path, bool Fetch);
 public sealed record ServiceTypes(List<ServiceType> Types);
+
+/// <summary>What goes wrong without a sound, and the machines whose folders can be looked into.</summary>
+public sealed record CheckList(List<Check> Checks, List<CheckMachine> Machines);
+/// <summary>A login that has to ask, or a backup that has to come. By is the host that asked when it was set up.</summary>
+public sealed record Check(
+    string Id, string Kind, string Name, string? Url, string? By, string? Host, string? Path, int Hours, NewestFile? Newest,
+    string Level, string Note, DateTimeOffset? CheckedAt);
+public sealed record NewestFile(string Name, DateTimeOffset Modified);
+public sealed record CheckMachine(string Name, bool Local);
 
 public sealed record History(DateTimeOffset From, DateTimeOffset To, long StepSec, List<HostHistory> Hosts);
 public sealed record HostHistory(string Name, List<Point> Points);
@@ -106,6 +121,7 @@ public sealed record ServiceChange(
     string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey,
     // Missing keeps the saved key.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey);
+public sealed record CheckChange(string Kind, string Name, string? Url, string? Host, string? Path, int Hours);
 public sealed record FetchKeys(string User, string Password, bool OnlyMissing);
 public sealed record PairWith(List<string> Addresses);
 public sealed record ImportBackup(JsonElement Backup, string Password);
@@ -114,6 +130,8 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(Status))]
 [JsonSerializable(typeof(Catalog))]
 [JsonSerializable(typeof(ServiceTypes))]
+[JsonSerializable(typeof(CheckList))]
+[JsonSerializable(typeof(CheckChange))]
 [JsonSerializable(typeof(History))]
 [JsonSerializable(typeof(Rewind))]
 [JsonSerializable(typeof(Reliability))]

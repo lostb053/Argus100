@@ -22,6 +22,10 @@ public sealed class FakeAgent : IDisposable
     /// <summary>A disk is above 80%, which is no problem yet.</summary>
     public bool Filling { get; init; }
     public bool Empty { get; init; }
+    /// <summary>An address stopped asking for a login, and a backup is late.</summary>
+    public bool Ajar { get; init; }
+    /// <summary>Nothing was set up to be checked yet.</summary>
+    public bool Unchecked { get; init; }
     public bool Network { get; set; } = true;
 
     public FakeAgent()
@@ -78,7 +82,36 @@ public sealed class FakeAgent : IDisposable
         {
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
+            _ when request.Contains("/v1/checks/", StringComparison.Ordinal) => Checks(),
             _ => new { ok = true },
+        };
+    }
+
+    // What they are in the list, and among the eyes.
+    IEnumerable<(string Id, string Kind, string Name, string Host, string Level, string Note)> Looked() => Empty || Unchecked ? [] :
+    [
+        ("c1", "login", "Photos", "", Ajar ? "crit" : "ok", Ajar ? "is open to everyone, without a login" : "behind a login"),
+        ("c2", "login", "Notes", "", "ok", "behind a login"),
+        ("c3", "backup", "Nightly", "server", Ajar ? "warn" : "ok", Ajar ? "has not changed for 2 days" : "up to date"),
+        ("c4", "backup", "Phone pictures", "desktop", "ok", "up to date"),
+    ];
+
+    object Checks()
+    {
+        var now = DateTimeOffset.Now;
+        object? File(string name, double hoursAgo) => new { name, modified = now.AddHours(-hoursAgo) };
+        return new
+        {
+            checks = Looked().Select(c => new
+            {
+                id = c.Id, kind = c.Kind, name = c.Name, host = c.Host, level = c.Level, note = c.Note, checkedAt = now.AddMinutes(-4),
+                url = c.Id switch { "c1" => "https://photos.example.com", "c2" => "https://notes.example.com", _ => null },
+                by = c.Id switch { "c1" => "login.example.com", "c2" => "notes.example.com", _ => null },
+                path = c.Id switch { "c3" => "/srv/backups/nightly", "c4" => @"D:\Backups\Phone", _ => null },
+                hours = c.Id switch { "c3" => 24, "c4" => 168, _ => 0 },
+                newest = c.Id switch { "c3" => File("nightly-2026-12-23.tar.zst", Ajar ? 53 : 9.5), "c4" => File("IMG_0412.jpg", 100), _ => null },
+            }),
+            machines = new object[] { new { name = "desktop", local = true }, new { name = "server" } },
         };
     }
 
@@ -87,6 +120,7 @@ public sealed class FakeAgent : IDisposable
         "GET /v1/status" => Status(),
         "GET /v1/services" => Services(),
         "GET /v1/manage" => new { types = new object[] { new { id = "generic", label = "Website" }, new { id = "jellyfin", label = "Jellyfin", keyHint = "API key", port = 8096, fetch = true }, new { id = "sonarr", label = "Sonarr", keyHint = "API key", port = 8989, fetch = true } } },
+        "GET /v1/checks" => Checks(),
         "GET /v1/history" => History(hours),
         "GET /v1/rewind" => Rewind(hours),
         "GET /v1/reliability" => Reliability(),
@@ -131,7 +165,8 @@ public sealed class FakeAgent : IDisposable
                 },
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
-        var problems = Trouble ? new object[] { new { key = "disk", host = "server", level = "crit", text = "/media is 94% full" }, new { key = "service", host = "", level = "down", text = "Navidrome is down: connection refused" } } : [];
+        var problems = Trouble ? new object[] { new { key = "disk", host = "server", level = "crit", text = "/media is 94% full" }, new { key = "service", host = "", level = "down", text = "Navidrome is down: connection refused" } }
+            : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
         return new { agent = new { version = "1.1.0", startedAt = started }, hosts, problems, eyes = Eyes() };
     }
 
@@ -142,6 +177,7 @@ public sealed class FakeAgent : IDisposable
         if (!Empty)
             foreach (var (id, name) in new[] { ("s1", "Jellyfin"), ("s2", "Sonarr"), ("s3", "Radarr"), ("s4", "Vaultwarden"), ("s5", "Navidrome"), ("s6", "Home Assistant"), ("s7", "Paperless"), ("s8", "Website") })
                 yield return Trouble && id == "s5" ? new("service:" + id, "service", name, "Server", "down: connection refused", "crit") : new("service:" + id, "service", name, "Server", "up");
+        foreach (var c in Looked()) yield return new("check:" + c.Id, c.Kind, c.Name, c.Host, c.Note, c.Level);
         yield return new("desktop:machine", "machine", "desktop", "desktop", "reporting");
         yield return new("desktop:disk:C:", "disk", "C:", "desktop", "61% full");
         yield return new("desktop:disk:D:", "disk", "D:", "desktop", "38% full");
