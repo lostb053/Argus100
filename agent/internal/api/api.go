@@ -30,6 +30,17 @@ type ReliabilitySource interface {
 	History(ctx context.Context, period time.Duration) (*reliability.History, error)
 }
 
+// PastSource supplies how everything was.
+type PastSource interface {
+	Rewind(ctx context.Context, period time.Duration, live []eyes.Eye) (*eyes.Rewind, error)
+}
+
+// Logs are what the agent remembers. Each may be nil, for none.
+type Logs struct {
+	Reliability ReliabilitySource
+	Past        PastSource
+}
+
 // Status is the body of GET /v1/status.
 type Status struct {
 	Agent AgentInfo `json:"agent"`
@@ -70,12 +81,13 @@ type AgentInfo struct {
 //
 //	GET /v1/ping    no auth, for plain online checks
 //	GET /v1/status  bearer token
-//	GET /v1/reliability  bearer token; 503 when there is no log (rel is nil)
+//	GET /v1/reliability  bearer token; 503 when there is no log
 //	GET /v1/history?hours=24  bearer token; CPU and memory over time, likewise
+//	GET /v1/rewind?hours=24  bearer token; how everything was, likewise
 //	GET /           the status page (asks for the token itself)
 //
 // and those of svc; see Services.
-func Handler(src SnapshotSource, rel ReliabilitySource, svc Services, token, version string, started time.Time) http.Handler {
+func Handler(src SnapshotSource, logs Logs, svc Services, token, version string, started time.Time) http.Handler {
 	mux := http.NewServeMux()
 	svc.register(mux, token)
 	web.Register(mux)
@@ -85,31 +97,34 @@ func Handler(src SnapshotSource, rel ReliabilitySource, svc Services, token, ver
 	mux.Handle("GET /v1/status", requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots(), svc.Monitor))
 	})))
-	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(rel, func(r *http.Request) (any, error) { return rel.Report(r.Context()) })))
-	mux.Handle("GET /v1/history", requireToken(token, logHandler(rel, func(r *http.Request) (any, error) {
-		hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
-		if err != nil {
-			hours = 24
-		}
-		return rel.History(r.Context(), time.Duration(min(max(hours, 1), maxHistoryHours))*time.Hour)
+	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.Report(r.Context()) })))
+	mux.Handle("GET /v1/history", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.History(r.Context(), period(r)) })))
+	mux.Handle("GET /v1/rewind", requireToken(token, logHandler(logs.Past != nil, func(r *http.Request) (any, error) {
+		return logs.Past.Rewind(r.Context(), period(r), newStatus(AgentInfo{}, src.Snapshots(), svc.Monitor).Eyes)
 	})))
 	return mux
 }
 
-// maxHistoryHours is a week.
-const maxHistoryHours = 7 * 24
+// period is how far back a request asks for: a day, unless it says otherwise.
+func period(r *http.Request) time.Duration {
+	hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+	if err != nil {
+		hours = 24
+	}
+	return min(time.Duration(max(hours, 1))*time.Hour, eyes.MaxPeriod)
+}
 
-// logHandler answers with what read gets from the reliability log.
-func logHandler(rel ReliabilitySource, read func(*http.Request) (any, error)) http.Handler {
+// logHandler answers with what read gets from a log, if that is open.
+func logHandler(open bool, read func(*http.Request) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if rel == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the reliability log could not be opened; see the agent's log"})
+		if !open {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the history could not be opened; see the agent's log"})
 			return
 		}
 		rep, err := read(r)
 		if err != nil {
-			slog.Error("reliability report", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the reliability log could not be read"})
+			slog.Error("history", "path", r.URL.Path, "err", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the history could not be read"})
 			return
 		}
 		writeJSON(w, http.StatusOK, rep)

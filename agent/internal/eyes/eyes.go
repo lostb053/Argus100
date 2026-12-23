@@ -49,7 +49,7 @@ func Look(snaps []collect.Snapshot, list *services.List) []Eye {
 	for _, s := range snaps {
 		see := func(kind, key, name string, l health.Level, note string) {
 			if !s.OK && kind != KindMachine {
-				l, note = health.Unknown, "no news"
+				l, note = health.Unknown, noNews
 			}
 			out = append(out, Eye{Key: s.Name + ":" + key, Kind: kind, Name: name, Host: s.Name, Level: l, Note: note})
 		}
@@ -66,15 +66,15 @@ func Look(snaps []collect.Snapshot, list *services.List) []Eye {
 	}
 	for _, s := range snaps {
 		for _, u := range s.Units {
-			if u.Kind != collect.UnitDocker && !u.Watched {
+			if !isEye(u) {
 				continue
 			}
-			e := Eye{Key: s.Name + ":unit:" + u.Name, Kind: KindUnit, Name: u.Name, Host: s.Name}
+			e := Eye{Key: unitKey(s.Name, u), Kind: KindUnit, Name: u.Name, Host: s.Name}
 			if u.Kind == collect.UnitDocker {
 				e.Kind = KindContainer
 			}
 			if e.Level, e.Note = ofUnit(u); !s.OK {
-				e.Level, e.Note = health.Unknown, "no news"
+				e.Level, e.Note = health.Unknown, noNews
 			}
 			out = append(out, e)
 		}
@@ -82,13 +82,18 @@ func Look(snaps []collect.Snapshot, list *services.List) []Eye {
 	return out
 }
 
+// isEye leaves out services nobody asked to watch.
+func isEye(u collect.Unit) bool { return u.Kind == collect.UnitDocker || u.Watched }
+
+// noNews is the note of everything on a machine that is not reporting.
+const noNews = "no news"
+
+func serviceKey(id string) string { return "service:" + id }
+
+func unitKey(host string, u collect.Unit) string { return host + ":unit:" + u.Name }
+
 func ofService(s services.Public, hosts []services.Host) Eye {
-	e := Eye{Key: "service:" + s.ID, Kind: KindService, Name: s.Name}
-	for _, h := range hosts {
-		if h.ID == s.Host {
-			e.Host = h.Name
-		}
-	}
+	e := Eye{Key: serviceKey(s.ID), Kind: KindService, Name: s.Name, Host: hostName(hosts, s.Host)}
 	switch st := s.Status; {
 	case st == nil:
 		e.Note = "not checked yet"

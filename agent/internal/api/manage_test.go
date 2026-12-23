@@ -37,7 +37,7 @@ func managed(t *testing.T) http.Handler {
 	t.Helper()
 	db, st := openStore(t)
 	m := services.NewMonitor(st, db, slog.New(slog.DiscardHandler))
-	return Handler(staticSource{}, nil, Services{Store: st, Monitor: m, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, token, "1", time.Unix(0, 0))
+	return Handler(staticSource{}, Logs{}, Services{Store: st, Monitor: m, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, token, "1", time.Unix(0, 0))
 }
 
 func call(h http.Handler, method, path, body, from, auth string) *httptest.ResponseRecorder {
@@ -109,7 +109,7 @@ func TestManageServices(t *testing.T) {
 }
 
 func TestServicesUnavailable(t *testing.T) {
-	h := Handler(staticSource{}, nil, Services{}, token, "1", time.Unix(0, 0))
+	h := Handler(staticSource{}, Logs{}, Services{}, token, "1", time.Unix(0, 0))
 	if c := call(h, "GET", "/v1/services", "", here, token).Code; c != http.StatusServiceUnavailable {
 		t.Errorf("code = %d", c)
 	}
@@ -138,7 +138,7 @@ func TestListOffersTerminals(t *testing.T) {
 func TestBackupAndRestore(t *testing.T) {
 	_, st := openStore(t)
 	restarts, got := 0, ""
-	h := Handler(staticSource{}, nil, Services{Store: st, Backups: Backups{
+	h := Handler(staticSource{}, Logs{}, Services{Store: st, Backups: Backups{
 		Write: func(w io.Writer, password string) error {
 			if password == "" {
 				return errors.New("no password")

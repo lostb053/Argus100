@@ -27,7 +27,7 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		t.Fatal(err)
 	}
 	t.Cleanup(a.close)
-	srv := httptest.NewServer(api.Handler(a.poller, nil, a.openServices(), a.cfg.Token, version, time.Now()))
+	srv := httptest.NewServer(api.Handler(a.poller, api.Logs{}, a.openServices(), a.cfg.Token, version, time.Now()))
 	t.Cleanup(srv.Close)
 	client := newClient(a.cfg)
 	client.base = srv.URL

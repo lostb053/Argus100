@@ -32,12 +32,14 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/config"
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
+	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/licences"
 	"github.com/lostb053/Argus100/agent/internal/poller"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
 	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/tray"
+	"github.com/lostb053/Argus100/agent/internal/trend"
 	"github.com/lostb053/Argus100/agent/internal/update"
 	"github.com/lostb053/Argus100/agent/internal/window"
 	"github.com/lostb053/Argus100/agent/internal/winservice"
@@ -197,6 +199,9 @@ func newAgent(cfgPath string, log *slog.Logger, use purpose) (*agent, error) {
 		return nil, err
 	}
 	a.poller = poller.New(a.targets, cfg.Interval, cfg.Timeout, log)
+	if use == serving && a.db != nil {
+		a.poller.OnRead(trend.New(a.db, log).Look)
+	}
 	return a, nil
 }
 
@@ -259,10 +264,17 @@ func (a *agent) saved(name string) []byte {
 // returns errRestart after an update.
 func (a *agent) serve(ctx context.Context) error {
 	defer a.close()
-	rel, svc := a.openReliability(), a.openServices()
+	svc := a.openServices()
 	defer a.services.Store(nil)
+	var logs api.Logs
+	remember := func(context.Context) {}
+	if a.db != nil {
+		past := eyes.NewLog(a.db)
+		logs = api.Logs{Reliability: a.openReliability(), Past: past}
+		remember = func(ctx context.Context) { a.remember(ctx, past, svc.Monitor) }
+	}
 	srv := &http.Server{
-		Handler:           api.Handler(a.poller, rel, svc, a.cfg.Token, version, time.Now()),
+		Handler:           api.Handler(a.poller, logs, svc, a.cfg.Token, version, time.Now()),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -297,6 +309,7 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Monitor != nil {
 			wg.Go(func() { svc.Monitor.Run(ctx) })
 		}
+		wg.Go(func() { remember(ctx) })
 		a.poller.Run(ctx)
 		wg.Wait()
 	}()
@@ -319,16 +332,47 @@ func (a *agent) serve(ctx context.Context) error {
 	return err
 }
 
-// openReliability starts logging every poll.
-func (a *agent) openReliability() api.ReliabilitySource {
-	if a.db == nil {
-		return nil
-	}
+// machines returns their names.
+func (a *agent) machines() []string {
 	names := make([]string, len(a.targets))
 	for i, t := range a.targets {
 		names[i] = t.Name
 	}
-	store := reliability.New(a.db, names, a.cfg.Interval)
+	return names
+}
+
+// lookEvery is how often it is noted how everything is.
+const lookEvery = time.Minute
+
+// remember notes how everything is, for looking back at it.
+func (a *agent) remember(ctx context.Context, l *eyes.Log, mon *services.Monitor) {
+	scene := func() eyes.Scene {
+		s := eyes.Scene{Snaps: a.poller.Snapshots(), Agent: version}
+		if mon != nil {
+			s.Services, s.About = mon.Now(), mon.About()
+		}
+		return s
+	}
+	err := l.Learn(ctx, scene().Services, a.machines())
+	ticker := time.NewTicker(lookEvery)
+	defer ticker.Stop()
+	for failed := false; ; {
+		if err != nil && ctx.Err() == nil && !failed { // once is enough in the log
+			a.log.Error("remembering how things are", "err", err)
+		}
+		failed = err != nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			err = l.Note(ctx, scene())
+		}
+	}
+}
+
+// openReliability starts logging every poll.
+func (a *agent) openReliability() api.ReliabilitySource {
+	store := reliability.New(a.db, a.machines(), a.cfg.Interval)
 	a.poller.OnResult(func(r poller.Result) {
 		e := reliability.Poll{
 			Host: r.Host, Source: r.Source, At: r.At, Took: r.Took,
@@ -590,16 +634,12 @@ func runTray(cfgPath string, background bool) error {
 		return err
 	}
 	a.canAutostart = true
-	names := make([]string, len(a.targets))
-	for i, t := range a.targets {
-		names[i] = t.Name
-	}
 	err = tray.Run(tray.Options{
 		Version:   version,
 		PageURL:   pageURL(a.cfg),
 		ConfigDir: dir,
 		LogFile:   logPath,
-		HostNames: names,
+		HostNames: a.machines(),
 		Snapshots: a.poller.Snapshots,
 		Services:  a.serviceProblems,
 		Serve: func(ctx context.Context) error {

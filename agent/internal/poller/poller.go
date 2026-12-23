@@ -66,6 +66,7 @@ type Poller struct {
 	log      *slog.Logger
 	now      func() time.Time
 	record   func(Result)
+	annotate func([]collect.Snapshot)
 
 	mu     sync.RWMutex
 	latest map[string]*collect.Snapshot
@@ -111,6 +112,10 @@ func New(targets []Target, interval, timeout time.Duration, log *slog.Logger) *P
 // OnResult sets a function called after every poll, from the polling goroutines.
 // Set it before Run.
 func (p *Poller) OnResult(f func(Result)) { p.record = f }
+
+// OnRead sets a function that adds to the snapshots whenever they are read. It
+// must not change what they point to. Set it before Run.
+func (p *Poller) OnRead(f func([]collect.Snapshot)) { p.annotate = f }
 
 // Run polls every target until ctx is cancelled, then closes the collectors.
 func (p *Poller) Run(ctx context.Context) {
@@ -348,6 +353,14 @@ func (p *Poller) routes(name string, prev *collect.Snapshot, all []outcome) []co
 // Snapshots returns copies of the latest snapshots, in config order. Hosts not
 // polled yet are left out.
 func (p *Poller) Snapshots() []collect.Snapshot {
+	out := p.snapshots()
+	if p.annotate != nil {
+		p.annotate(out)
+	}
+	return out
+}
+
+func (p *Poller) snapshots() []collect.Snapshot {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	out := make([]collect.Snapshot, 0, len(p.targets))

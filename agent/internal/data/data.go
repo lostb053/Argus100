@@ -71,6 +71,53 @@ CREATE TABLE IF NOT EXISTS polls (
 CREATE INDEX IF NOT EXISTS polls_host_at ON polls (host, source, at);
 CREATE INDEX IF NOT EXISTS polls_at ON polls (at);`
 
+// added is what came later. An older agent doesn't look at it, so the version
+// stays the same and going back to one keeps working.
+const added = `
+CREATE TABLE IF NOT EXISTS disk_use (
+	host  TEXT    NOT NULL,
+	mount TEXT    NOT NULL,
+	at    INTEGER NOT NULL, -- Unix seconds, the start of the hour
+	used  INTEGER NOT NULL,
+	size  INTEGER NOT NULL, -- what can be used at most
+	PRIMARY KEY (host, mount, at)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS drive_wear (
+	drive TEXT    NOT NULL,
+	at    INTEGER NOT NULL, -- Unix seconds, when the number was first seen
+	bad   INTEGER NOT NULL, -- replaced sectors
+	PRIMARY KEY (drive, at)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS eye_log (
+	key   TEXT    NOT NULL,
+	at    INTEGER NOT NULL, -- Unix seconds; it was like this from then on
+	kind  TEXT    NOT NULL,
+	name  TEXT    NOT NULL,
+	host  TEXT    NOT NULL,
+	level TEXT    NOT NULL, -- "gone" when it was not watched
+	note  TEXT    NOT NULL,
+	PRIMARY KEY (key, at)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS eye_log_at ON eye_log (at);
+CREATE TABLE IF NOT EXISTS events (
+	id   INTEGER PRIMARY KEY,
+	at   INTEGER NOT NULL, -- Unix seconds
+	key  TEXT    NOT NULL, -- of the eye it happened to
+	kind TEXT    NOT NULL, -- "restart" or "update"
+	name TEXT    NOT NULL,
+	host TEXT    NOT NULL,
+	text TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_at ON events (at);
+CREATE TABLE IF NOT EXISTS facts (
+	name  TEXT PRIMARY KEY,
+	value TEXT NOT NULL -- as it was when last seen; another one is an event
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS awake (
+	since INTEGER PRIMARY KEY, -- Unix seconds
+	until INTEGER NOT NULL -- the agent was running all the time in between
+);`
+
 const (
 	keySetting = "key"
 	keyBytes   = 32
@@ -165,6 +212,9 @@ func (d *DB) prepare() error {
 		if _, err := d.Exec(schema + fmt.Sprintf("\nPRAGMA user_version = %d;", version)); err != nil {
 			return err
 		}
+	}
+	if _, err := d.Exec(added); err != nil {
+		return err
 	}
 	return d.unlock()
 }

@@ -60,6 +60,7 @@ type Monitor struct {
 
 	mu     sync.RWMutex
 	status map[string]Status
+	about  map[string]About
 	pruned time.Time
 
 	refresh chan struct{}
@@ -70,7 +71,7 @@ func NewMonitor(store *Store, db *data.DB, log *slog.Logger) *Monitor {
 	client := newClient(nil)
 	// An answer is an answer: following a redirect could test another server.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, client: client, refresh: make(chan struct{}, 1)}
+	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, about: map[string]About{}, client: client, refresh: make(chan struct{}, 1)}
 }
 
 func newClient(jar http.CookieJar) *http.Client {
@@ -120,7 +121,10 @@ func (m *Monitor) CheckAll(ctx context.Context) {
 		wg.Go(func() {
 			limit <- struct{}{}
 			defer func() { <-limit }()
-			results[i], _ = m.check(ctx, s, d.host(s.Host))
+			var base string
+			if results[i], base = m.check(ctx, s, d.host(s.Host)); results[i].Online {
+				m.askAbout(ctx, s, base)
+			}
 		})
 	}
 	wg.Wait()

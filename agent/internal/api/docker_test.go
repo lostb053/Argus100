@@ -23,7 +23,7 @@ func TestDocker(t *testing.T) {
 			return st.SetDocker(host, want)
 		},
 	}
-	h := Handler(staticSource{}, nil, Services{Store: st, Docker: d}, token, "1", time.Unix(0, 0))
+	h := Handler(staticSource{}, Logs{}, Services{Store: st, Docker: d}, token, "1", time.Unix(0, 0))
 	if c := call(h, "PUT", "/v1/docker/server", `{"on":true}`, other, token).Code; c != http.StatusForbidden || on {
 		t.Errorf("from another machine = %d, on %v", c, on)
 	}

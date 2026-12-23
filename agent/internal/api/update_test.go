@@ -13,7 +13,7 @@ import (
 
 func TestUpdate(t *testing.T) {
 	restarts, installErr := 0, error(nil)
-	h := Handler(staticSource{}, nil, Services{Updates: Updates{
+	h := Handler(staticSource{}, Logs{}, Services{Updates: Updates{
 		Check: func(context.Context) (update.Release, error) {
 			return update.Release{Latest: "2.0.0", Newer: true}, nil
 		},

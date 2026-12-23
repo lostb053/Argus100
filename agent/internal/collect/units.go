@@ -29,6 +29,8 @@ type Unit struct {
 	Trouble bool `json:"trouble,omitempty"`
 	// Watched units are the ones named in the config: they should always be up.
 	Watched bool `json:"watched,omitempty"`
+	// Run is another one after every start. Containers don't have it; see Started.
+	Run string `json:"run,omitempty"`
 
 	// The rest is for containers only.
 
@@ -78,7 +80,7 @@ fi
   echo '@@failed'; systemctl list-units --failed --plain --no-legend --no-pager
 `
 	if len(watch) > 0 {
-		s += "  echo '@@watched'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState -- " + "'" + strings.Join(watch, "' '") + "'\n"
+		s += "  echo '@@watched'; systemctl show --no-pager -p Id,LoadState,ActiveState,SubState,InvocationID -- " + "'" + strings.Join(watch, "' '") + "'\n"
 	}
 	return s + "fi\necho '@@end'\n"
 }
@@ -190,18 +192,23 @@ var dockerUnits = map[string]time.Duration{
 	"week": 7 * 24 * time.Hour, "month": 30 * 24 * time.Hour, "year": 365 * 24 * time.Hour,
 }
 
-// UpAtMost is the longest a container can have been up, going by Docker's
+// Started says between when and when a container was started, going by Docker's
 // rounded "Up 3 days". ok is false when it is not up.
-func (u Unit) UpAtMost() (d time.Duration, ok bool) {
+func (u Unit) Started(now time.Time) (from, to time.Time, ok bool) {
 	m := upFor.FindStringSubmatch(u.Detail)
 	if u.Kind != UnitDocker || m == nil {
-		return 0, false
+		return from, to, false
 	}
 	n, err := strconv.Atoi(m[1])
 	if err != nil {
 		n = 1 // "About a minute"
 	}
-	return time.Duration(n+1) * dockerUnits[m[2]], true
+	unit := dockerUnits[m[2]]
+	to = now.Add(-time.Duration(n) * unit)
+	if unit >= time.Hour {
+		to = to.Add(30 * time.Minute) // hours are rounded up as well
+	}
+	return now.Add(-time.Duration(n+1) * unit), to, true
 }
 
 // publishedPorts shortens "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 443/tcp" to
@@ -265,7 +272,7 @@ func systemdUnit(name, block string) Unit {
 			p[k] = strings.TrimSpace(v)
 		}
 	}
-	u := Unit{Kind: UnitSystemd, Name: name, State: p["ActiveState"], Detail: p["SubState"], Watched: true}
+	u := Unit{Kind: UnitSystemd, Name: name, State: p["ActiveState"], Detail: p["SubState"], Watched: true, Run: p["InvocationID"]}
 	if p["LoadState"] == "not-found" {
 		u.State, u.Detail = "not found", ""
 	}
