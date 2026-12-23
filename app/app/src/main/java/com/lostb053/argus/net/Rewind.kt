@@ -14,11 +14,9 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
 
 
 
-    /** How busy each machine was at [t], by name. */
-    fun loads(t: Long): Map<String, LoadPoint> = load.mapNotNull { (name, h) ->
-        h.points.minByOrNull { abs(it.at + h.stepSec / 2 - t) }?.takeIf { abs(it.at + h.stepSec / 2 - t) <= 2 * h.stepSec }?.let { name to it }
-    }.toMap()
 
+    /** The last day's CPU and memory by machine, if that is what this is about. */
+    val lastDay: Map<String, LoadHistory>? get() = load.takeIf { it.isNotEmpty() && to - from <= DAY + 60 }
 
 
 
@@ -34,4 +32,4 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
     }
 }
 
-// lint part 1798063036
+// lint part 1798063081
