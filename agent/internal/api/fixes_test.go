@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +83,7 @@ func TestFixes(t *testing.T) {
 	step("POST", "/v1/fixes/find", "", other, 403, "own computer")
 	step("GET", "/v1/fixes", "", here, 200, `{"on":false,"fixes":[],"allow":[]}`)
 	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 403, "switched off")
-	if got := step("PUT", "/v1/fixes", `{"on":true}`, here, 200, `"does":"/opt/shop"`); strings.Contains(got, "1234") {
+	if got := step("PUT", "/v1/fixes", `{"on":true}`, here, 200, `"does":`+strconv.Quote(filepath.FromSlash("/opt/shop"))); strings.Contains(got, "1234") {
 		t.Errorf("the password is shown: %s", got)
 	}
 	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 200, "fine again already")

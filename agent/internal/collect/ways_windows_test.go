@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -66,8 +67,19 @@ func TestProgram(t *testing.T) {
 	}
 	port := free.Addr().(*net.TCPAddr).Port
 	_ = free.Close()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestServeForWays$", "serve", strconv.Itoa(port), "two words")
-	cmd.Dir = t.TempDir()
+	// Under another name than its parent, as only the first process of a program
+	// is the one to start.
+	dir := t.TempDir()
+	program, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "served.exe")
+	if err := os.WriteFile(path, program, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(path, "-test.run=^TestServeForWays$", "serve", strconv.Itoa(port), "two words")
+	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +90,7 @@ func TestProgram(t *testing.T) {
 	served := []Served{{Port: port}}
 	found, _, err := l.Ways(t.Context(), served, nil)
 	w := found[port]
-	if err != nil || w.Kind != WayProgram || w.Denied || w.Port != port || !slices.Contains([]string{cmd.Dir, cmd.Dir + `\`}, w.Dir) {
+	if err != nil || w.Kind != WayProgram || w.Denied || w.Port != port || w.Path != path || !slices.Contains([]string{cmd.Dir, cmd.Dir + `\`}, w.Dir) {
 		t.Fatalf("got %+v, %v", w, err)
 	}
 	if err := l.Start(t.Context(), w); !errors.Is(err, ErrRuns) {
