@@ -17,6 +17,7 @@ object Actions {
             QuickAction("Resume downloads") { b, k -> sab(b, k, "resume") },
         )
         ServiceType.ADGUARD -> listOf(
+            QuickAction("Pause 10 minutes") { b, k -> adguard(b, k, false, minutes = 10) },
             QuickAction("Protection on") { b, k -> adguard(b, k, true) },
             QuickAction("Protection off") { b, k -> adguard(b, k, false) },
         )
@@ -33,7 +34,7 @@ object Actions {
         ServiceType.PROWLARR -> listOf(
             QuickAction("Test all indexers") { b, k ->
                 val (code, _) = StatusChecker.post("$b/api/v1/indexer/testall", "{}", mapOf("X-Api-Key" to k))
-                if (code in 200..299) "Indexer test finished" else "Failed (HTTP $code)"
+                if (code in 200..299) "Indexer test finished" else failed(code)
             },
             QuickAction("Sync apps") { b, k -> arrCommand(b, k, "v1", "ApplicationIndexerSync") },
         )
@@ -41,7 +42,7 @@ object Actions {
             QuickAction("Sync now", needsKey = false) { b, _ ->
                 val (code, body) = StatusChecker.post("$b/api/sync", "{}", mapOf("X-Statistarr" to "sync"))
                 when {
-                    code !in 200..299 -> "Failed (HTTP $code)"
+                    code !in 200..299 -> failed(code)
                     body != null && JSONObject(body).optBoolean("started") -> "Sync started"
                     else -> "A sync is already running"
                 }
@@ -56,7 +57,11 @@ object Actions {
 
     suspend fun run(action: QuickAction, base: String, key: String): String = withContext(Dispatchers.IO) {
         if (action.needsKey && key.isBlank()) return@withContext "Add the API key in Settings first"
-        try { action.run(base, key.trim()) } catch (e: Exception) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
+        try {
+            action.run(base, key.trim())
+        } catch (e: Exception) { // No connection, or an answer that isn't what it should be: both are shown. skipcq: KT-W1009
+            "Failed: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     private fun sab(base: String, key: String, mode: String): String {
@@ -64,20 +69,29 @@ object Actions {
         return if (JSONObject(r).optBoolean("status")) "Done" else "SAB refused: $r"
     }
 
-    private fun adguard(base: String, userPass: String, on: Boolean): String {
+    /** With [minutes], AdGuard switches itself back on by then. */
+    private fun adguard(base: String, userPass: String, on: Boolean, minutes: Int = 0): String {
         val h = if (userPass.contains(":")) mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":"))) else emptyMap()
-        val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on}", h)
-        return if (code in 200..299) "Protection ${if (on) "on" else "off"}" else "Failed (HTTP $code)"
+        val pause = if (minutes > 0) ",\"duration\":${minutes * 60_000}" else ""
+        val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on$pause}", h)
+        return when {
+            code !in 200..299 -> failed(code)
+            on -> "Protection on"
+            minutes > 0 -> "Paused for $minutes minutes"
+            else -> "Protection off"
+        }
     }
 
     private fun arrCommand(base: String, key: String, api: String, name: String): String {
         val (code, _) = StatusChecker.post("$base/api/$api/command", "{\"name\":\"$name\"}", mapOf("X-Api-Key" to key))
-        return if (code in 200..299) "Queued: $name" else "Failed (HTTP $code)"
+        return if (code in 200..299) "Queued: $name" else failed(code)
     }
 
     private fun aria(base: String, secret: String, method: String): String {
         val params = if (secret.isNotEmpty()) "[\"token:$secret\"]" else "[]"
         val (code, _) = StatusChecker.post(base, "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"$method\",\"params\":$params}")
-        return if (code == 200) "Done" else "Failed (HTTP $code)"
+        return if (code == 200) "Done" else failed(code)
     }
+
+    private fun failed(code: Int): String = "Failed (HTTP $code)"
 }
