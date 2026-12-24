@@ -27,6 +27,8 @@ import (
 //	GET  /v1/fixes          whether that is allowed, and what it would do
 //	PUT  /v1/fixes          allow it or not
 //	POST /v1/fixes/find     find out anew how everything runs
+//	POST /v1/fixes/allow    have Windows ask for an administrator, so that the agent
+//	                        may do what it can't yet: everything, or only what key is
 func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 	if s.Fixes == nil {
 		return
@@ -52,6 +54,16 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 	})
 	local("POST /v1/fixes/find", func(w http.ResponseWriter, r *http.Request) {
 		list(w, r, func(ctx context.Context) error { s.Fixes.Find(ctx); return nil })
+	})
+
+	local("POST /v1/fixes/allow", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Key string }
+		if readJSON(w, r, &in) {
+			answer(w, r, func(ctx context.Context) (map[string]string, error) {
+				text, err := s.Fixes.Allow(ctx, in.Key)
+				return map[string]string{"text": text}, err
+			})
+		}
 	})
 
 	asked := &challenges{now: time.Now, open: map[string]time.Time{}}

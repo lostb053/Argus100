@@ -121,7 +121,12 @@ func (c *cli) showControl(name string, now fix.Control) error {
 	if now.Note != "" {
 		c.say("  %s", now.Note)
 	}
-	if now.Allow != nil {
+	switch {
+	case now.TakeOver:
+		c.say("  To have it end there and start again as you: argus-agent fixes allow %q", name)
+	case now.Allow != nil && now.Allow.Ask:
+		c.say("  To allow it: argus-agent fixes allow %q", name)
+	case now.Allow != nil:
 		c.say("  To allow it, run this there once:\n\n%s\n", now.Allow.Command)
 	}
 	if now.Auto {

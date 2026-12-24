@@ -13,11 +13,11 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/elevated"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 	removeFlag  = "-remove-drive-reader"
 
 	firstRunTimeout = 60 * time.Second
-	askTimeoutMs    = 90_000 // longer, for what comes before the first run
+	askTimeout      = 90 * time.Second // longer, for what comes before the first run
 )
 
 // Now looks at what is set up.
@@ -174,63 +174,20 @@ func utf16File(s string) []byte {
 	return b
 }
 
-// shellExecuteInfo is SHELLEXECUTEINFOW.
-type shellExecuteInfo struct {
-	size         uint32
-	mask         uint32
-	hwnd         windows.Handle
-	verb         *uint16
-	file         *uint16
-	parameters   *uint16
-	directory    *uint16
-	show         int32
-	instApp      windows.Handle
-	idList       uintptr
-	class        *uint16
-	keyClass     windows.Handle
-	hotKey       uint32
-	iconOrScreen windows.Handle
-	process      windows.Handle
-}
-
-const seeMaskNoCloseProcess = 0x40
-
-var shellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
-
 // Ask shows the Windows administrator prompt and, if it is accepted, sets the
 // drive reader up or removes it. It returns when that is done.
 func Ask(on bool) error {
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
 	option := removeFlag
 	if on {
 		option = installFlag
 	}
-	verb, err1 := windows.UTF16PtrFromString("runas")
-	file, err2 := windows.UTF16PtrFromString(self)
-	args, err3 := windows.UTF16PtrFromString(option)
-	if err := errors.Join(err1, err2, err3); err != nil {
-		return err
-	}
-	info := shellExecuteInfo{mask: seeMaskNoCloseProcess, verb: verb, file: file, parameters: args, show: windows.SW_HIDE}
-	info.size = uint32(unsafe.Sizeof(info))
-	if ok, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 { //nolint:gosec // how this call takes its options
-		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return ErrDeclined
-		}
-		return fmt.Errorf("ask for administrator rights: %w", err)
-	}
-	defer func() { _ = windows.CloseHandle(info.process) }()
-	if ev, err := windows.WaitForSingleObject(info.process, askTimeoutMs); err != nil || ev != windows.WAIT_OBJECT_0 {
+	code, err := elevated.Run([]string{option}, askTimeout)
+	switch {
+	case errors.Is(err, elevated.ErrSlow):
 		return errors.New("setting up the drive reader is taking too long")
-	}
-	var code uint32
-	if err := windows.GetExitCodeProcess(info.process, &code); err != nil {
+	case err != nil:
 		return err
-	}
-	if code != 0 {
+	case code != 0:
 		return fmt.Errorf("that failed; run this program with %s in an administrator's terminal to see why", option)
 	}
 	return nil

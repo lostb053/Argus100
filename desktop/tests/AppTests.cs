@@ -166,6 +166,28 @@ public sealed class AppTests
         w.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData("service", "Windows has to allow it once", "Allow", "Argus may start and stop Paperless-svc now.")]
+    [InlineData("program", "Let it run as you", "Take over", "Paperless answers again after 4 seconds.")]
+    public async Task Windows_is_asked_for_an_administrator(string guarded, string title, string button, string said)
+    {
+        using var agent = new FakeAgent { Mends = true, Guarded = guarded };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Paperless");
+        await Until(() => Says(w, title));
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
+        await Picture(w, "allow-" + guarded);
+        Click(w, button);
+        await Until(() => Says(w, said) || Says(w, said.TrimEnd('.')));
+        await Until(() => Says(w, "paperless.exe") && !Says(w, title));
+        var (_, body) = agent.Changes.Single(c => c.Request == "POST /v1/fixes/allow");
+        Assert.Equal("service:s7", body.GetProperty("key").GetString());
+        Named<Button>(w, "Restart");
+        w.Close();
+    }
+
     // Services and checks lie on the left of the tail.
     static void PointAt(MainWindow w, string feather)
     {

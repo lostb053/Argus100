@@ -58,6 +58,9 @@ type Control struct {
 	Choice *Choice `json:"choice,omitempty"`
 	Does   string  `json:"does,omitempty"`
 	Allow  *Allow  `json:"allow,omitempty"`
+	// TakeOver means that Argus can have it run as its own user, once an
+	// administrator agrees.
+	TakeOver bool `json:"takeOver,omitempty"`
 }
 
 // LogName is one log of a service.
@@ -68,7 +71,7 @@ type LogName struct {
 
 // ForPhones leaves out what is nobody's business elsewhere.
 func (c Control) ForPhones() Control {
-	c.Choice, c.Does, c.Allow = nil, "", nil
+	c.Choice, c.Does, c.Allow, c.TakeOver = nil, "", nil, false
 	return c
 }
 
@@ -95,6 +98,7 @@ func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
 	if err != nil {
 		return Control{}, err
 	}
+	f.refresh(ctx, t.key)
 	snaps := f.snaps()
 	f.mu.Lock()
 	k, ok := f.way(t.key, snaps)
@@ -127,7 +131,11 @@ func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
 		out.Note = "Argus couldn't find out how it runs. Choose it yourself"
 	case k.Way.Denied && allow != "" && !k.othersOwn():
 		out.Note = "Argus may not do that yet"
-		out.Allow = &Allow{Host: k.Machine, Command: allow, Windows: strings.HasPrefix(allow, "sc.exe")}
+		may := t.machine.allow(allow)
+		out.Allow = &may
+	case k.Way.Denied && t.machine.elevator() != nil && k.Way.Kind == collect.WayProgram:
+		out.Note = "It runs as administrator or as Windows itself, so Argus has to take it over first, on that computer"
+		out.TakeOver = out.On
 	case k.Way.Denied:
 		out.Note = "It runs as another user or as administrator, so Argus can't start or stop it"
 	default:

@@ -306,7 +306,7 @@ func TestRights(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	more := letRestart(sd, user.User.Sid)
+	more := letRestart(sd, user.User.Sid.String())
 	if _, err := windows.SecurityDescriptorFromString(more); err != nil {
 		t.Errorf("%s: %v", more, err)
 	}

@@ -111,7 +111,9 @@ sealed class ServicePanel : UserControl
         ToolTip.SetTip(line, string.IsNullOrEmpty(c.Does) ? null : c.Does);
         runs.Children.Add(Ui.Spread(line, Ui.Button("Change", () => RunsDialog.Open(this, session, Service!, c, Show), "small")));
         if (!string.IsNullOrEmpty(c.Note)) runs.Children.Add(Ui.Label(c.Note + ".", "small", Palette.Amber, wrap: true));
-        if (c.Allow is { } allow) runs.Children.Add(FixesDialog.Ask(allow));
+        if (c.Allow is { } allow) runs.Children.Add(FixesDialog.Ask(allow, Permit));
+        if (c.TakeOver)
+            runs.Children.Add(FixesDialog.Ask("Let it run as you", $"Windows asks for an administrator. Argus then ends {c.Name} and starts it again with your rights, in the same folder and with the same options.", "Take over", Permit));
         if (!c.On)
         {
             runs.Children.Add(Ui.Setting("Let Argus start and stop things", "Here, and on phones that were paired with the code.", Ui.Toggle("Let Argus start and stop things", false, async on =>
@@ -128,6 +130,9 @@ sealed class ServicePanel : UserControl
                 Ui.Toggle("Start it again by itself", c.Auto, async on => await session.Client.Do(HttpMethod.Post, "/v1/fix", new FixThis(c.Key, on ? "auto-on" : "auto-off"), Json.Default.FixThis, Json.Default.Fixed))));
         Rest();
     }
+
+    // Windows shows its prompt, so this one waits for an answer.
+    Task Permit() => Do("allow", () => session.Client.Do(HttpMethod.Post, "/v1/fixes/allow", new AllowThis(control!.Key), Json.Default.AllowThis, Json.Default.Fixed));
 
     Button Button(string what)
     {

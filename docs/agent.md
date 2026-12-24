@@ -142,13 +142,22 @@ Click a service in the window, or tap it in Argus, to start, restart or stop it 
 - **Nothing starts by itself** unless you [switch that on](#starting-by-itself) for a service.
 - **Programs that hang.** One that still runs but doesn't answer is left alone until you press **Restart** or **Stop**. It is then asked to close, and ended if it can't be asked or takes longer than 10 seconds.
 - **Afterwards** the agent waits up to a minute for an answer and says how it went. Both good and bad ends show up when you look back.
-- **Programs on Windows** are started in the same folder with the same options, if they ran as the agent's own user.
-- **Services on Windows** need an administrator, unless the agent runs as a service itself. The agent shows a command that allows it exactly these services.
+- **Programs on Windows** are started in the same folder with the same options, if they ran as the agent's own user. One that runs as administrator or as Windows itself can be [taken over](#asking-windows-for-an-administrator).
+- **Services on Windows** need an administrator, unless the agent runs as a service itself. [Allow it once](#asking-windows-for-an-administrator).
 - **Containers** need [Docker switched on](#containers-and-services) for their host.
 - **Services on Linux** are restarted by root. The agent shows a command that allows it to restart and stop exactly these services. Run it once on that machine; it puts the rule in `/etc/sudoers.d/argus-agent-fixes`, and deleting that file takes it back. Services of the agent's own user need no rule. A program that neither systemd nor Docker looks after can't be started again.
 - **How things run** can include passwords, since some programs take them as options. It is kept encrypted, is left out of backups, and is forgotten when you switch this off.
 
 A phone has to prove that it was paired. The agent gives it a word that is good for one minute and one use, and the phone signs it, together with what it wants started, with a key made from the pairing secret. The token alone starts nothing.
+
+### Asking Windows for an administrator
+
+The agent itself doesn't run as administrator, and shouldn't: it listens on your network, and everything it starts would have these rights as well. Where it takes an administrator, it has Windows ask you, each time and for one thing only:
+
+- **Allow** a Windows service: your user may see its state, start it and stop it from then on. The other rights stay as they are, and nothing else is allowed.
+- **Take over** a program that runs as administrator, or as Windows itself because another tool started it that way. The agent has it ended and starts it again as you, in the same folder with the same options. It then has your rights only, so check that it still reaches its files. If the other tool starts it again later, it has to be taken over again.
+
+Both buttons are in the window, where you click a service. In a terminal, that is `argus-agent fixes allow NAME`, and without a name it is about all services. A phone can't do this, as somebody has to answer Windows. If you gave the rights yourself, the agent notices the next time you open the service.
 
 ### Choosing how a service runs
 

@@ -103,6 +103,7 @@ public sealed class FakeAgent : IDisposable
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
+            "POST /v1/fixes/allow" => Allowed(Changes.Last().Body.GetProperty("key").GetString()!),
             "POST /v1/fix" when Changes.Last().Body.TryGetProperty("do", out var what) => Done(what.GetString()!),
             "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
             "POST /v1/compose" => Composed(),
@@ -158,11 +159,28 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
+    /// <summary>What Paperless still needs: "service", "program", or nothing.</summary>
+    public string Guarded { get; set; } = "";
+
+    object Allowed(string key)
+    {
+        var program = key.Length > 0 && Guarded == "program";
+        Guarded = "";
+        return new { text = program ? "Paperless answers again after 4 seconds" : "Argus may start and stop Paperless-svc now" };
+    }
+
     /// <summary>Paperless is a program, and all others are containers.</summary>
     object Controlled(string id)
     {
         var program = id == "s7";
         var name = program ? "paperless.exe" : id == "s5" ? "navidrome" : "sonarr";
+        if (program && Guarded.Length > 0) return new
+        {
+            key = "service:" + id, on = Mends, kind = Guarded == "service" ? "windows" : "program", name = Guarded == "service" ? "Paperless-svc" : name, host = "desktop", @do = Array.Empty<string>(),
+            note = Guarded == "service" ? "Argus may not do that yet" : "It runs as administrator or as Windows itself, so Argus has to take it over first, on that computer",
+            allow = Guarded == "service" ? new { host = "desktop", command = "sc.exe sdset \"Paperless-svc\" \"D:\"", windows = true, ask = true } : null, takeOver = Guarded == "program",
+            logs = Array.Empty<object>(), choice = new { kind = "", auto = false, logs = Array.Empty<string>() }, actions = Array.Empty<object>(), needsKey = false,
+        };
         var stopped = Trouble && id == "s5" && !mended || Stopped;
         return new
         {

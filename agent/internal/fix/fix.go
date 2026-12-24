@@ -20,6 +20,7 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
+	"github.com/lostb053/Argus100/agent/internal/elevated"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/services"
@@ -37,12 +38,16 @@ const (
 	lookEvery = 10 * time.Minute
 	// goodFor is how long what was found out counts. What wasn't found is
 	// looked for again earlier.
-	goodFor     = 24 * time.Hour
-	retryAfter  = 6 * time.Hour
-	askTimeout  = 30 * time.Second
-	fixTimeout  = 3 * time.Minute // to stop, start, and answer
-	wellTimeout = time.Minute     // of that, to answer
-	wellEvery   = 2 * time.Second
+	goodFor    = 24 * time.Hour
+	retryAfter = 6 * time.Hour
+	// deniedFor is how long a "may not" counts on another machine. On the agent's
+	// own it is looked at each time, as that costs next to nothing.
+	deniedFor      = time.Hour
+	askTimeout     = 30 * time.Second
+	refreshTimeout = 8 * time.Second
+	fixTimeout     = 3 * time.Minute // to stop, start, and answer
+	wellTimeout    = time.Minute     // of that, to answer
+	wellEvery      = 2 * time.Second
 )
 
 var (
@@ -326,20 +331,47 @@ func containerAt(snaps []collect.Snapshot, machine string, port int) string {
 func (f *Fixer) find(ctx context.Context, all bool) {
 	f.looking.Lock()
 	defer f.looking.Unlock()
+	if all {
+		f.lookAgain(ctx)
+	}
+	f.findOut(ctx, false, func(t thing, k known) bool { return all || f.due(k, t.machine) })
+}
+
+// refresh finds out anew about one thing, so that nobody is told what was true
+// yesterday. Only what the agent may not do is worth asking another machine for.
+func (f *Fixer) refresh(ctx context.Context, key string) {
+	f.mu.Lock()
+	k, ok := f.saved.Ways[key]
+	m := f.machine(k.Machine)
+	f.mu.Unlock()
+	if !ok || m == nil || !k.Way.Denied && !m.Local || !f.looking.TryLock() {
+		return // or everything is being looked at right now
+	}
+	defer f.looking.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	f.findOut(ctx, true, func(t thing, _ known) bool { return t.key == key })
+}
+
+// findOut asks about all things that are due. With keep, what isn't found stays
+// as it was: it may have stopped a moment ago. Call it with f.looking held.
+func (f *Fixer) findOut(ctx context.Context, keep bool, due func(thing, known) bool) {
 	f.mu.Lock()
 	on, was := f.on, f.saved
 	f.mu.Unlock()
 	if !on {
 		return
 	}
-	if all {
-		f.lookAgain(ctx)
-	}
+	snaps := f.snaps()
 	next := saved{Ways: map[string]known{}, Allow: maps.Clone(was.Allow)}
 	asked := map[string][]thing{}
 	for _, t := range f.things() {
 		if k, ok := was.Ways[t.key]; ok {
 			next.Ways[t.key] = k
+			// While a service is down, only its name leads to it.
+			if !t.up && t.way == nil && t.container == "" && k.Way.Denied && !k.othersOwn() && t.machine.inReach(snaps) {
+				t.unit = k.Way.Name
+			}
 		}
 		switch {
 		case t.machine == nil:
@@ -352,11 +384,11 @@ func (f *Fixer) find(ctx context.Context, all bool) {
 			k := was.Ways[t.key]
 			k.Machine, k.Way = t.machine.Name, merge(*t.way, k.Way)
 			next.Ways[t.key] = k
-			if t.up && (all || f.due(k, t.machine.Name)) {
+			if t.up && due(t, k) {
 				asked[t.machine.Name] = append(asked[t.machine.Name], t)
 			}
 		// What is behind a port shows only while it is well.
-		case (t.up || t.unit != "") && (all || f.due(was.Ways[t.key], t.machine.Name)):
+		case (t.up || t.unit != "") && due(t, was.Ways[t.key]):
 			asked[t.machine.Name] = append(asked[t.machine.Name], t)
 		}
 	}
@@ -369,6 +401,13 @@ func (f *Fixer) find(ctx context.Context, all bool) {
 	}
 	if ctx.Err() != nil {
 		return
+	}
+	if keep {
+		for key, k := range was.Ways {
+			if now, ok := next.Ways[key]; ok && now.Way.Kind == "" && now.Machine == k.Machine {
+				next.Ways[key] = k
+			}
+		}
 	}
 	if err := f.keep(next); err != nil {
 		f.log.Error("remembering how things run", "err", err)
@@ -399,9 +438,9 @@ func (k known) othersOwn() bool {
 	return k.Way.Denied && (k.Way.Kind == collect.WayProgram || k.Way.Own)
 }
 
-func (f *Fixer) due(k known, machine string) bool {
+func (f *Fixer) due(k known, m *Machine) bool {
 	age := f.now().Sub(k.At)
-	return k.Machine != machine || age < 0 || age >= goodFor || k.Way.Kind == "" && age >= retryAfter
+	return k.Machine != m.Name || k.Way.Denied && (m.Local || age >= deniedFor) || age < 0 || age >= goodFor || k.Way.Kind == "" && age >= retryAfter
 }
 
 // ask has a machine say how these things run there.
@@ -583,6 +622,8 @@ type Allow struct {
 	Command string `json:"command"`
 	// Windows says that it takes a terminal of an administrator.
 	Windows bool `json:"windows,omitempty"`
+	// Ask means that Argus can have Windows ask for one instead.
+	Ask bool `json:"ask,omitempty"`
 }
 
 // List is the body of GET /v1/fixes.
@@ -627,7 +668,7 @@ func (f *Fixer) List() List {
 	for i := range f.machines {
 		m := &f.machines[i]
 		if c := f.saved.Allow[m.Name]; c != "" {
-			l.Allow = append(l.Allow, Allow{Host: m.Name, Command: c, Windows: strings.HasPrefix(c, "sc.exe")})
+			l.Allow = append(l.Allow, m.allow(c))
 		}
 	}
 	return l
@@ -668,21 +709,41 @@ func (f *Fixer) Fix(ctx context.Context, key, from string) (string, error) {
 // Do starts, stops or restarts something, whether or not there is a problem.
 // Without what it is Fix.
 func (f *Fixer) Do(ctx context.Context, key, what, from string) (string, error) {
+	if what != "" && !slices.Contains([]string{collect.DoStart, collect.DoStop, collect.DoRestart}, what) {
+		return "", ErrUnknown
+	}
+	return f.do(ctx, key, what, from)
+}
+
+func (f *Fixer) do(ctx context.Context, key, what, from string) (string, error) {
+	f.mu.Lock()
+	denied := f.on && f.saved.Ways[key].Way.Denied
+	f.mu.Unlock()
+	if denied {
+		f.refresh(ctx, key)
+	}
 	j, err := f.begin(key, what)
 	if err != nil {
 		return "", err
 	}
+	return inTime(ctx, func(ctx context.Context) (string, error) {
+		text, err := j.run(ctx)
+		f.end(j, from, err)
+		return text, err
+	})
+}
+
+// inTime does something to its end, even if whoever asked for it is gone before.
+func inTime(ctx context.Context, do func(context.Context) (string, error)) (string, error) {
 	type outcome struct {
 		text string
 		err  error
 	}
 	done := make(chan outcome, 1)
-	// Whoever asked may be gone before it is done.
 	go func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, fixTimeout)
 		defer cancel()
-		text, err := j.run(ctx)
-		f.end(j, from, err)
+		text, err := do(ctx)
 		done <- outcome{text, err}
 	}(context.WithoutCancel(ctx))
 	select {
@@ -703,9 +764,6 @@ type job struct {
 }
 
 func (f *Fixer) begin(key, what string) (*job, error) {
-	if what != "" && !slices.Contains([]string{collect.DoStart, collect.DoStop, collect.DoRestart}, what) {
-		return nil, ErrUnknown
-	}
 	things := f.things()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -723,7 +781,7 @@ func (f *Fixer) begin(key, what string) (*job, error) {
 		t.machine = m
 	}
 	switch {
-	case k.Way.Denied:
+	case k.Way.Denied && what != takeOver:
 		return nil, fmt.Errorf("the agent may not start %s; its settings say what allows it", t.name)
 	case f.busy[key]:
 		return nil, fmt.Errorf("something is being done about %s already", t.name)
@@ -777,6 +835,9 @@ func (j *job) act(ctx context.Context) error {
 	if j.what == "" {
 		return j.thing.machine.Starter.Start(ctx, j.known.Way)
 	}
+	if j.what == takeOver {
+		return j.thing.machine.elevator().TakeOver(ctx, j.known.Way)
+	}
 	c, ok := j.thing.machine.Starter.(collect.Controller)
 	if !ok {
 		return ErrUnknown
@@ -791,13 +852,15 @@ func done(what string) string {
 		return "stopped"
 	case collect.DoRestart:
 		return "restarted"
+	case takeOver:
+		return "taken over"
 	}
 	return "started"
 }
 
 // end notes how it went.
 func (f *Fixer) end(j *job, from string, err error) {
-	if !j.began.IsZero() && !errors.Is(err, collect.ErrUpdating) {
+	if !j.began.IsZero() && !errors.Is(err, collect.ErrUpdating) && !errors.Is(err, elevated.ErrDeclined) {
 		kind, text := eyes.EventFix, done(j.what)
 		switch {
 		case err != nil:

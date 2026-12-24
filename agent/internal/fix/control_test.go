@@ -245,8 +245,13 @@ func TestControl(t *testing.T) {
 	}
 	// The command that allows other things doesn't help with a program of someone else.
 	f.saved.Allow["pc"] = "allow it"
-	f.saved.Ways["service:films"] = known{Machine: "pc", Way: collect.Way{Kind: collect.WayProgram, Name: "films", Path: "/films", Denied: true}}
+	h.ways[7878] = collect.Way{Kind: collect.WayProgram, Name: "films", Path: "/films", Denied: true}
 	if c, _ = f.Control(t.Context(), "films"); c.Allow != nil || !strings.Contains(c.Note, "another user") {
+		t.Errorf("got %+v", c)
+	}
+	// Nothing is behind its port for a moment, which doesn't make it unknown.
+	delete(h.ways, 7878)
+	if c, _ = f.Control(t.Context(), "films"); c.Name != "films" {
 		t.Errorf("got %+v", c)
 	}
 	delete(f.saved.Ways, "service:films")

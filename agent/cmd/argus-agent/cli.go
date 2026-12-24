@@ -58,6 +58,8 @@ Get things going again
   fixes                               what the agent can start again, and how
   fixes on|off                        let it, for you and for paired phones
   fixes find                          find out again how everything runs
+  fixes allow [NAME]                  have Windows ask you whether the agent may do
+                                      what it can't yet
   fix NAME [start|stop|restart]       start it again, now, or do just that
   runs NAME                           how a service runs, and what else it could be
   runs NAME auto|program FILE|service NAME|container NAME [-options "..."] [-own]

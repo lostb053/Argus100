@@ -43,6 +43,22 @@ type Controller interface {
 	Composes(ctx context.Context) ([]string, error)
 }
 
+// AdminFlag starts a copy of this program that has an administrator's rights, for
+// one thing. After it come the pipe to answer on, who asks, and what to do.
+const AdminFlag = "-as-admin"
+
+// Elevator is a Controller that can have somebody at its computer allow more.
+type Elevator interface {
+	Controller
+	// CanAsk reports whether asking makes sense: somebody has to see it.
+	CanAsk() bool
+	// Let has this user start and stop these system services from now on.
+	Let(ctx context.Context, services []string) error
+	// TakeOver ends a program that runs with other rights, and starts it again as
+	// this user, with the same options in the same folder.
+	TakeOver(ctx context.Context, w Way) error
+}
+
 // Options is what there is to choose from on a machine.
 type Options struct {
 	// Kinds are those that can be started there.

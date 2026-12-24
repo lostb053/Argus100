@@ -18,15 +18,23 @@ static class FixesDialog
         var looking = new Pulse { IsVisible = false };
         looking.Show("ok", Beat.Waking);
         again = Ui.Button("Look again", () => _ = Look(), icon: Icons.Again);
-        sheet = Sheet.Open(from, "What Argus can start", Body(list), extra: Ui.Row(12, again, looking), width: 600);
+        sheet = Sheet.Open(from, "What Argus can start", Body(list, Permit), extra: Ui.Row(12, again, looking), width: 600);
 
-        async Task Look()
+        Task Look() => Again(() => session.Client.Do(HttpMethod.Post, "/v1/fixes/find", Json.Default.FixList));
+
+        Task Permit() => Again(async () =>
+        {
+            await session.Client.Do(HttpMethod.Post, "/v1/fixes/allow", new AllowThis(""), Json.Default.AllowThis, Json.Default.Fixed);
+            return await session.Client.Get("/v1/fixes", Json.Default.FixList);
+        });
+
+        async Task Again(Func<Task<FixList>> ask)
         {
             (again!.IsEnabled, looking.IsVisible) = (false, true);
             try
             {
-                var now = await session.Client.Do(HttpMethod.Post, "/v1/fixes/find", Json.Default.FixList);
-                sheet!.Replace(Body(now));
+                var now = await ask();
+                sheet!.Replace(Body(now, Permit));
                 found(now);
             }
             catch (Exception e) when (Sheet.Expected(e)) { sheet!.Replace(Ui.Label(Sheet.Explain(e), "", Palette.Red, wrap: true)); }
@@ -34,12 +42,12 @@ static class FixesDialog
         }
     }
 
-    static StackPanel Body(FixList list)
+    static StackPanel Body(FixList list, Func<Task> permit)
     {
         var rows = list.Fixes.OrderBy(f => f.Ready ? 0 : f.Denied ? 1 : 2).Select(Row).ToArray();
         return Ui.Column(18,
             Ui.Label("Argus finds out by itself how things run while they are well, and does nothing until somebody asks for it, or switches on for a service that it starts again by itself. Click a service to say how it runs yourself.", "muted", wrap: true),
-            Ui.Column(10, [.. list.Allow.Select(Ask)]) is { Children.Count: > 0 } asked ? asked : null,
+            Ui.Column(10, [.. list.Allow.Select(a => Ask(a, permit))]) is { Children.Count: > 0 } asked ? asked : null,
             rows.Length > 0 ? Ui.Column(12, rows) : Ui.Label("There is nothing to start yet. Add a service, or switch on a machine's containers.", "muted", wrap: true));
     }
 
@@ -60,9 +68,11 @@ static class FixesDialog
         return g;
     }
 
-    // Nothing is set up behind anyone's back: the command is there to be read, and run by hand.
-    internal static Border Ask(Allow a)
+    // Nothing is set up behind anyone's back: Windows asks itself, and elsewhere the command is there to be
+    // read, and run by hand.
+    internal static Border Ask(Allow a, Func<Task> permit)
     {
+        if (a.Ask) return Ask("Windows has to allow it once", "It asks for an administrator. Argus may then start and stop this, and nothing else.", "Allow", permit);
         var command = new SelectableTextBlock { Text = a.Command, FontFamily = Palette.Mono, FontSize = 12, Foreground = Palette.InkMuted, TextWrapping = TextWrapping.Wrap };
         var paper = new Border { Background = Palette.Canvas, BorderBrush = Palette.Hairline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9), Child = command };
         Button copy = null!;
@@ -73,10 +83,18 @@ static class FixesDialog
             copy.Content = "Copied";
             DispatcherTimer.RunOnce(() => copy.Content = "Copy", TimeSpan.FromSeconds(2));
         }, "small");
-        var card = Ui.Card(Ui.Column(10,
+        return Amber(Ui.Column(10,
             Ui.Spread(Ui.Column(2, Ui.Label(a.Host + " has to allow it once", "", Palette.Ink),
                 Ui.Label(a.Windows ? "Run this there, in a terminal as administrator. It allows only this." : "Run this there. It allows exactly these restarts and nothing else.", "muted small", wrap: true)), copy),
             paper));
+    }
+
+    internal static Border Ask(string title, string about, string name, Func<Task> permit) =>
+        Amber(Ui.Spread(Ui.Column(2, Ui.Label(title, "", Palette.Ink), Ui.Label(about, "muted small", wrap: true)), Ui.Button(name, () => _ = permit(), "small primary")));
+
+    static Border Amber(Control content)
+    {
+        var card = Ui.Card(content);
         (card.Background, card.Padding) = (Palette.AmberTint, new Thickness(14, 12));
         return card;
     }
