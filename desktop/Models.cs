@@ -137,6 +137,8 @@ public sealed record Probe(string HostKey, string Fingerprint, bool LoggedIn, st
 public sealed record DockerHosts(List<DockerHost> Hosts);
 public sealed record DockerHost(string Name, bool On, bool Fixed, string? Error);
 public sealed record DriveReader(bool Useful, bool On);
+public sealed record ReleaseNotes(string Version, DateTimeOffset Published, string Notes, bool Newer);
+public sealed record Changelog(string Current, List<ReleaseNotes> Releases);
 public sealed record Release(string Current, string Latest, bool Newer, string Page, string? Command);
 public sealed record Installed(string Version);
 public sealed record Pairing(List<Address> Addresses);
@@ -195,6 +197,7 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(DockerHosts))]
 [JsonSerializable(typeof(DriveReader))]
 [JsonSerializable(typeof(Release))]
+[JsonSerializable(typeof(Changelog))]
 [JsonSerializable(typeof(Installed))]
 [JsonSerializable(typeof(Pairing))]
 [JsonSerializable(typeof(PairingCode))]

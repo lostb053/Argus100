@@ -547,7 +547,7 @@ func (a *agent) updates() api.Updates {
 		return api.Updates{}
 	}
 	u.CleanUp()
-	return api.Updates{Check: u.Check, Install: u.Apply, Restart: a.requestRestart}
+	return api.Updates{Check: u.Check, Changelog: u.Changelog, Install: u.Apply, Restart: a.requestRestart}
 }
 
 func updateProgram() error {

@@ -27,6 +27,7 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
     <Compile Remove="tests/**" />
+    <EmbeddedResource Include="../legal/PRIVACY.md" LogicalName="PRIVACY.md" />
     <Content Include="licences.txt" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />

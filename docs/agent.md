@@ -21,6 +21,8 @@ The token can come from the `ARGUS_AGENT_TOKEN` environment variable instead of 
 
 **Settings > Updates** on the agent's page looks for a newer version on GitHub, installs it and restarts the agent. Nothing is looked up unless you click. The download has to match the release's checksum and start on your computer before it replaces the old program, which stays beside it as `.old` until the next start.
 
+**Changelog**, beside it in the window, shows the notes of the latest 50 releases without leaving the window. They come from GitHub each time you open it.
+
 On Linux only root can replace the program, so the page shows this command instead:
 
 ```sh

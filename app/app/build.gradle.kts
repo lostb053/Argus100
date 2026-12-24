@@ -22,6 +22,9 @@ android {
         versionName = release
     }
 
+    // The privacy policy, which the agent's window shows as well.
+    sourceSets["main"].assets.srcDir("../../legal")
+
     signingConfigs {
         create("release") {
             val ks = System.getenv("SIGNING_KEYSTORE_PATH")

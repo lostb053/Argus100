@@ -8,17 +8,29 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import java.util.concurrent.TimeUnit
+
+/** What a release says about itself. [text] is Markdown, as it was written on GitHub. */
+data class Notes(val version: String, val at: Instant, val text: String)
+
+private fun time(text: String): Instant =
+    try { Instant.parse(text) } catch (e: DateTimeParseException) { throw IOException("GitHub named a time that was not understood", e) }
 
 /** Looks for a newer Argus on GitHub, downloads it and hands it to Android to install. */
 object Updates {
     private const val LATEST = "https://api.github.com/repos/lostb053/Argus100/releases/latest"
+    private const val RELEASES = "https://api.github.com/repos/lostb053/Argus100/releases?per_page=50"
     private const val DOWNLOADS = "https://github.com/lostb053/Argus100/releases/download"
+    private const val TAG = "tag_name"
+    private const val PUZZLING = "GitHub's answer was not understood"
     private const val APK = "Argus.apk"
     private val number = Regex("""v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})""")
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
@@ -38,9 +50,19 @@ object Updates {
 
     /** The version in GitHub's answer about the latest release. */
     fun parseLatest(json: String): String {
-        val tag = try { JSONObject(json).optString("tag_name") } catch (e: JSONException) { throw IOException("GitHub's answer was not understood", e) }
+        val tag = try { JSONObject(json).optString(TAG) } catch (e: JSONException) { throw IOException(PUZZLING, e) }
         if (parts(tag) == null) throw IOException("The latest release has no version number")
         return tag.removePrefix("v")
+    }
+
+    /** The releases in GitHub's answer about all of them, the newest first. */
+    fun parseChangelog(json: String): List<Notes> = try {
+        val all = JSONArray(json)
+        (0 until all.length()).map { all.getJSONObject(it) }
+            .filter { !it.optBoolean("prerelease") && parts(it.optString(TAG)) != null }
+            .map { Notes(it.getString(TAG).removePrefix("v"), time(it.getString("published_at")), if (it.isNull("body")) "" else it.getString("body")) }
+    } catch (e: JSONException) {
+        throw IOException(PUZZLING, e)
     }
 
     /** The checksum of [file] in the output of sha256sum. */
@@ -50,6 +72,9 @@ object Updates {
             ?: throw IOException("The release has no checksum for $file")
 
     suspend fun latest(): String = withContext(Dispatchers.IO) { parseLatest(get(LATEST) { it.string() }) }
+
+    /** What changed in the latest releases. */
+    suspend fun changelog(): List<Notes> = withContext(Dispatchers.IO) { parseChangelog(get(RELEASES) { it.string() }) }
 
     /** Downloads [version] and checks it. Android itself checks that it is signed like the installed app. */
     suspend fun download(ctx: Context, version: String): File = withContext(Dispatchers.IO) {
