@@ -280,12 +280,15 @@ func TestSharedKeys(t *testing.T) {
 // known to derive the same key.
 func TestKeysVector(t *testing.T) {
 	secret, salt := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 16)
-	gcm, err := sealCipher(secret, salt, keysInfo)
-	must(t, err)
-	got := base64.StdEncoding.EncodeToString(gcm.Seal(nil, bytes.Repeat([]byte{3}, 12), []byte(`{"sonarr":"abc"}`), []byte(keysInfo)))
-	const want = "vFVvm2Qyfen4gc+nhxbv/CbN4eegyfuPahbcLILMAAI="
-	if got != want {
-		t.Errorf("sealed = %s", got)
+	for _, c := range []struct{ info, plain, want string }{
+		{keysInfo, `{"sonarr":"abc"}`, "vFVvm2Qyfen4gc+nhxbv/CbN4eegyfuPahbcLILMAAI="},
+		{logInfo, "Listening on 8989", "FgLed2LhbbuQjJ16Bxv+LSjayUYXa9liNvPPJu3kPEP8"},
+	} {
+		gcm, err := sealCipher(secret, salt, c.info)
+		must(t, err)
+		if got := base64.StdEncoding.EncodeToString(gcm.Seal(nil, bytes.Repeat([]byte{3}, 12), []byte(c.plain), []byte(c.info))); got != c.want {
+			t.Errorf("sealed for %s = %s", c.info, got)
+		}
 	}
 }
 

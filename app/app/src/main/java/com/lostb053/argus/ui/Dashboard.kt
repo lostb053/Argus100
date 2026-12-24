@@ -1,5 +1,9 @@
 package com.lostb053.argus.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.DisposableEffect
+import android.view.View
 import androidx.compose.material.icons.filled.Menu
 import android.content.Intent
 import android.net.Uri
@@ -169,7 +173,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     sheetFor?.let { s ->
-        ServiceSheet(s, status[s.id], uptime[s.id], mend = { MendService(s, eyes, mending) }, onDismiss = { sheetFor = null },
+        ServiceSheet(s, status[s.id], uptime[s.id], mend = { MendService(s, eyes, mending) }, runs = { HowItRuns(vm, s, mending) }, onDismiss = { sheetFor = null },
             onOpen = { url -> sheetFor = null; onOpenInTab(url) },
             onOpenExternal = ::openOutside,
             onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } })
@@ -204,6 +208,25 @@ private fun MendService(s: Service, eyes: List<Eye>, mending: Mending) {
     Mend(eye, mending, Modifier.padding(top = 8.dp))
 }
 
+/** How [s] runs and what its agent can do with it, with its logs on top once they are asked for. */
+@Composable
+private fun HowItRuns(vm: MainViewModel, s: Service, mending: Mending) {
+    val now by vm.handling.now.collectAsState()
+    val view = LocalView.current
+    DisposableEffect(s.id) {
+        vm.handling.open(s.id)
+        onDispose { vm.handling.close() }
+    }
+    val h = now?.takeIf { it.id == s.id } ?: return
+    ControlPart(s.name, h, mending.beat(Eyes.keyOf(s)) != null, onDeed = { d -> vm.handling.act(d) { well -> view.feel(well) } }, onAuto = vm.handling::auto,
+        onLogs = { h.control?.logs?.firstOrNull()?.let { vm.handling.read(it.id) } })
+    h.log?.let { LogSheet(s.name, h.control?.logs.orEmpty(), it, vm.handling::read, vm.handling::closeLog) }
+}
+
+private fun View.feel(well: Boolean) {
+    performHapticFeedback(if (well) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT)
+}
+
 /** What can be started again, and how that goes. The phone says in the hand whether it worked. */
 @Composable
 private fun rememberMending(vm: MainViewModel): Mending {
@@ -211,7 +234,7 @@ private fun rememberMending(vm: MainViewModel): Mending {
     val efforts by vm.efforts.collectAsState()
     val view = LocalView.current
     return remember(fixes, efforts) {
-        Mending(fixes, efforts) { e -> vm.fix(e) { well -> view.performHapticFeedback(if (well) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT) } }
+        Mending(fixes, efforts) { e -> vm.fix(e) { well -> view.feel(well) } }
     }
 }
 
@@ -506,11 +529,11 @@ private fun ActionsPart(s: Service, online: Boolean, onAction: (QuickAction) -> 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServiceSheet(
-    s: Service, st: ServiceStatus?, up: History.Summary?, mend: @Composable () -> Unit,
+    s: Service, st: ServiceStatus?, up: History.Summary?, mend: @Composable () -> Unit, runs: @Composable () -> Unit,
     onDismiss: () -> Unit, onOpen: (String) -> Unit, onOpenExternal: (String) -> Unit, onAction: (QuickAction) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Surface1) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(colorOf(st), 12)
                 Spacer(Modifier.width(10.dp))
@@ -528,6 +551,7 @@ private fun ServiceSheet(
                 }
             }
             ActionsPart(s, st?.online == true, onAction)
+            runs()
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { st?.url?.let(onOpen) }, enabled = st?.url != null, modifier = Modifier.weight(1f)) { Text("Open in tab") }

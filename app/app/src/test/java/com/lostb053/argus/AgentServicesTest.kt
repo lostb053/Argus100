@@ -142,6 +142,9 @@ class AgentServicesTest {
             .put("data", "vFVvm2Qyfen4gc+nhxbv/CbN4eegyfuPahbcLILMAAI=").toString()
         assertEquals(mapOf(SONARR to "abc"), AgentServices.openKeys(sealed, secret(1)))
         assertThrows(GeneralSecurityException::class.java) { AgentServices.openKeys(sealed, secret(9)) }
+        val log = JSONObject(sealed).put("data", "FgLed2LhbbuQjJ16Bxv+LSjayUYXa9liNvPPJu3kPEP8").toString()
+        assertEquals("Listening on 8989", AgentServices.unseal(log, secret(1), "argus-agent log v1"))
+        assertThrows("a log isn't taken for keys", GeneralSecurityException::class.java) { AgentServices.openKeys(log, secret(1)) }
     }
 
     private val link = "argus-agent://pair?addr=192.168.1.1%7CEthernet&addr=10.8.0.4%7Cwg%201&name=My%20PC&port=7780&secret=AQEB&token=a%2Bb%2Fc%3D%26d&v=1"

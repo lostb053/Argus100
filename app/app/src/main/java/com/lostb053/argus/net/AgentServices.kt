@@ -200,13 +200,18 @@ object AgentServices {
      * secret is not the agent's current one, or the data was changed on the way.
      */
     fun openKeys(body: String, secret: String): Map<String, String> {
+        val keys = JSONObject(unseal(body, secret, KEYS_INFO))
+        return keys.keys().asSequence().associateWith { keys.getString(it) }
+    }
+
+    /** Opens what the agent encrypted for this one [purpose]. Throws GeneralSecurityException like [openKeys]. */
+    fun unseal(body: String, secret: String, purpose: String): String {
         val o = JSONObject(body)
         fun bytes(name: String) = Base64.getDecoder().decode(o.getString(name))
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(derive(secret, bytes("salt"), KEYS_INFO), "AES"), GCMParameterSpec(GCM_TAG_BITS, bytes("nonce")))
-        c.updateAAD(KEYS_INFO.toByteArray())
-        val keys = JSONObject(String(c.doFinal(bytes("data")), Charsets.UTF_8))
-        return keys.keys().asSequence().associateWith { keys.getString(it) }
+        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(derive(secret, bytes("salt"), purpose), "AES"), GCMParameterSpec(GCM_TAG_BITS, bytes("nonce")))
+        c.updateAAD(purpose.toByteArray())
+        return String(c.doFinal(bytes("data")), Charsets.UTF_8)
     }
 
     /**
