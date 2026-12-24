@@ -30,7 +30,7 @@ public sealed class AppTests
     {
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
-        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.2.0"));
+        await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.3.0"));
         return window;
     }
 
@@ -188,8 +188,9 @@ public sealed class AppTests
         await Picture(w, "feather");
         w.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetName(c) == "27 things watched, 2 in trouble").Focus();
         w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-        await Until(() => w.Sheets.IsVisible);
-        Assert.Equal("Navidrome", Named<TextBox>(w, "Name").Text);
+        await Until(() => Says(w, "Down: connection refused"));
+        Click(w, "Edit");
+        await Until(() => w.GetVisualDescendants().OfType<TextBox>().Any(t => AutomationProperties.GetName(t) == "Name" && t.Text == "Navidrome"));
         w.Close();
     }
 
@@ -281,6 +282,163 @@ public sealed class AppTests
         await Until(() => Says(w, "Your phone can't reach the agent yet"));
         Click(w, "Let phones connect");
         await Until(() => Says(w, "192.168.1.20"));
+        w.Close();
+    }
+
+    static void Press(MainWindow w, string card) => Named<Border>(w, card).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = Named<Border>(w, card) });
+
+    [AvaloniaFact]
+    public async Task Clicking_a_service_shows_what_can_be_done()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        var card = Named<Border>(w, "Sonarr");
+        var middle = card.TranslatePoint(new(40, card.Bounds.Height / 2), w)!.Value;
+        w.MouseDown(middle, MouseButton.Left);
+        w.MouseUp(middle, MouseButton.Left);
+        await Until(() => Says(w, "Ten seconds after it stops"));
+        Assert.False(Says(w, "Kind")); // that is the form to edit it
+        await Picture(w, "service");
+        Click(w, "RSS sync");
+        await Until(() => Says(w, "RSS sync has started"));
+        Assert.Equal("rss", Body(agent, "POST /v1/services/s2/do").GetProperty("action").GetString());
+        Click(w, "Restart");
+        await Until(() => Says(w, "Sonarr answers again after 7 seconds"));
+        Assert.Equal("restart", Body(agent, "POST /v1/fix").GetProperty("do").GetString());
+        Named<ToggleSwitch>(w, "Start it again by itself").IsChecked = true;
+        await Until(() => agent.Auto);
+        Click(w, "Edit");
+        await Until(() => Says(w, "Kind"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Stopping_a_program_is_asked_about()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Paperless");
+        await Until(() => Says(w, "Ten seconds after it stops"));
+        Click(w, "Stop");
+        await Until(() => Says(w, "Stop Paperless?"));
+        Assert.DoesNotContain(agent.Changes, c => c.Request == "POST /v1/fix");
+        await Picture(w, "service-stop");
+        Click(w, "Stop");
+        await Until(() => Says(w, "Paperless is stopped"));
+        Assert.Equal("stop", Body(agent, "POST /v1/fix").GetProperty("do").GetString());
+        await Until(() => w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Start" && b.IsEffectivelyEnabled));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_right_click_offers_to_edit()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        var menu = Assert.IsType<MenuFlyout>(Named<Border>(w, "Sonarr").ContextFlyout);
+        var edit = menu.Items.OfType<MenuItem>().Single(i => i.Header as string == "Edit…");
+        edit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(() => Says(w, "Kind"));
+        Assert.Equal("Sonarr", Named<TextBox>(w, "Name").Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task How_a_service_runs_can_be_chosen()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Sonarr");
+        await Until(() => Says(w, "Ten seconds after it stops"));
+        Click(w, "Change");
+        await Until(() => Says(w, "Argus found out by itself"));
+        w.GetVisualDescendants().OfType<ListBox>().Last(l => l.IsEffectivelyVisible).SelectedIndex = 2;
+        await Until(() => Says(w, "The container, closest first"));
+        Press(w, "/srv/sonarr/logs/sonarr.debug.txt");
+        await Task.Delay(100);
+        await Picture(w, "runs-container");
+        Click(w, "Save");
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/controls/s2"));
+        var sent = Body(agent, "PUT /v1/controls/s2");
+        Assert.Equal("docker", sent.GetProperty("kind").GetString());
+        Assert.Equal("sonarr", sent.GetProperty("name").GetString()); // the closest was chosen already
+        Assert.Equal(["/srv/sonarr/logs/sonarr.txt", "/srv/sonarr/logs/sonarr.debug.txt"], sent.GetProperty("logs").EnumerateArray().Select(l => l.GetString()));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_program_is_chosen_by_its_file()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Paperless");
+        await Until(() => Says(w, "Ten seconds after it stops"));
+        Click(w, "Change");
+        await Until(() => Says(w, "The program's file"));
+        await Picture(w, "runs-program");
+        Named<TextBox>(w, "Started with").Text = "--quiet";
+        Click(w, "Save");
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/controls/s7"));
+        var sent = Body(agent, "PUT /v1/controls/s7");
+        Assert.Equal(@"C:\Tools\Paperless\paperless.exe", sent.GetProperty("path").GetString());
+        Assert.Equal("--quiet", sent.GetProperty("options").GetString());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Logs_can_be_searched()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Sonarr");
+        await Until(() => Says(w, "Ten seconds after it stops"));
+        Click(w, "Logs");
+        string All() => string.Concat(Named<SelectableTextBlock>(w, "Log").Inlines!.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text));
+        await Until(() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Any(t => AutomationProperties.GetName(t) == "Log" && t.Inlines?.Count == 60));
+        await Task.Delay(100);
+        await Picture(w, "logs");
+        Named<TextBox>(w, "Only lines with").Text = "couldn't reach";
+        await Until(() => Named<SelectableTextBlock>(w, "Log").Inlines!.Count == 1);
+        Assert.Contains("DownloadService", All(), StringComparison.Ordinal);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_compose_file_fills_in_what_fits()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        ((MenuFlyout)Named<Button>(w, "More").Flyout!).Items.OfType<MenuItem>().Single(i => i.Header as string == "Fill in from a Compose file…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(() => Says(w, "Known from your containers"));
+        await Picture(w, "compose");
+        Click(w, "Read it");
+        await Until(() => w.GetVisualDescendants().OfType<ComboBox>().Any(b => AutomationProperties.GetName(b) == "Service of sonarr"));
+        Assert.Equal("Sonarr", Named<ComboBox>(w, "Service of sonarr").SelectedItem);
+        Assert.Equal(0, Named<ComboBox>(w, "Service of caddy").SelectedIndex);
+        Named<ComboBox>(w, "Service of caddy").SelectedItem = "Sonarr";
+        Click(w, "Save");
+        await Until(() => Says(w, "Sonarr is chosen twice"));
+        Named<ComboBox>(w, "Service of caddy").SelectedItem = "Jellyfin";
+        await Task.Delay(100);
+        await Picture(w, "compose-matches");
+        Named<ComboBox>(w, "Service of navidrome").SelectedIndex = 0;
+        Click(w, "Save");
+        await Until(() => Says(w, "2 services can now"));
+        Assert.Equal(["sonarr s2", "caddy s1"], Body(agent, "PUT /v1/compose").GetProperty("matches").EnumerateArray().Select(m => m.GetProperty("entry").GetString() + " " + m.GetProperty("service").GetString()));
         w.Close();
     }
 

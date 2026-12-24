@@ -5,6 +5,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Argus.Desktop;
@@ -161,6 +162,18 @@ public static class Ui
     }
 }
 
+/// <summary>Files of this computer, chosen in the dialog of Windows.</summary>
+public static class Files
+{
+    public static async Task<List<string>> Pick(Visual from, string title, bool several, params string[] endings)
+    {
+        if (TopLevel.GetTopLevel(from)?.StorageProvider is not { CanOpen: true } files) return [];
+        List<FilePickerFileType> kinds = endings.Length == 0 ? [] : [new(title) { Patterns = endings }];
+        var chosen = await files.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = several, FileTypeFilter = [.. kinds, FilePickerFileTypes.All] });
+        return [.. chosen.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+}
+
 /// <summary>A card with a class of its own. It is styled like any other.</summary>
 public abstract class Card : Border
 {
@@ -187,5 +200,9 @@ public static class Icons
         Up = "M5 12l7-7l7 7M12 19V5", Down = "M12 5v14M19 12l-7 7l-7-7", Close = "M18 6L6 18M6 6l12 12",
         Key = "M15.5 7.5l2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4M21 2l-9.6 9.6M7.5 10a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z",
         Copy = "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2",
+        Stop = "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+        Log = "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8",
+        Container = "M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7zM3.3 7L12 12l8.7-5M12 22V12",
+        Program = "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM2 9h20M6 6.5h.01M9 6.5h.01",
         Find = "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z";
 }

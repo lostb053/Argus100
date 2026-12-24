@@ -85,6 +85,13 @@ public sealed class FakeAgent : IDisposable
         c.Response.Close();
     }
 
+    object Done(string what)
+    {
+        if (what is "auto-on" or "auto-off") Auto = what == "auto-on";
+        else Stopped = what == "stop";
+        return new { text = Stopped ? "Paperless is stopped" : "Sonarr answers again after 7 seconds" };
+    }
+
     object Change(string request)
     {
         if (request.StartsWith("PUT /v1/machines/", StringComparison.Ordinal) || request is "PUT /v1/setup/network" or "POST /v1/update") started = DateTimeOffset.Now;
@@ -96,7 +103,11 @@ public sealed class FakeAgent : IDisposable
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
+            "POST /v1/fix" when Changes.Last().Body.TryGetProperty("do", out var what) => Done(what.GetString()!),
             "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
+            "POST /v1/compose" => Composed(),
+            _ when request.StartsWith("PUT /v1/controls/", StringComparison.Ordinal) => Controlled(request.Split('/')[^1]),
+            _ when request.EndsWith("/do", StringComparison.Ordinal) => new { text = "RSS sync has started" },
             _ when request.Contains("/v1/checks/", StringComparison.Ordinal) => Checks(),
             _ => new { ok = true },
         };
@@ -147,8 +158,59 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
+    /// <summary>Paperless is a program, and all others are containers.</summary>
+    object Controlled(string id)
+    {
+        var program = id == "s7";
+        var name = program ? "paperless.exe" : id == "s5" ? "navidrome" : "sonarr";
+        var stopped = Trouble && id == "s5" && !mended || Stopped;
+        return new
+        {
+            key = "service:" + id, on = Mends, kind = program ? "program" : "docker", name, host = program ? "desktop" : "server", state = stopped ? "stopped" : "running",
+            @do = !Mends ? [] : stopped ? new[] { "start" } : ["restart", "stop"], auto = Auto, canAuto = true, note = "",
+            logs = program ? new[] { new { id = "0", name = "paperless.log" } } : [new { id = "own", name = "Container" }, new { id = "0", name = "sonarr.txt" }],
+            choice = program ? new { kind = "program", path = (string?)@"C:\Tools\Paperless\paperless.exe", name = (string?)null, auto = Auto, logs = new[] { @"C:\Tools\Paperless\logs\paperless.log" } } : new { kind = "", path = (string?)null, name = (string?)null, auto = Auto, logs = new[] { "/srv/sonarr/logs/sonarr.txt" } },
+            does = program ? @"C:\Tools\Paperless\paperless.exe" : "docker restart " + name,
+            actions = id == "s2" ? new[] { new { id = "missing", label = "Search missing episodes" }, new { id = "refresh", label = "Refresh all series" }, new { id = "rss", label = "RSS sync" } } : [], needsKey = false,
+        };
+    }
+
+    public bool Stopped { get; set; }
+    public bool Auto { get; set; }
+
+    static object Candidates(string id)
+    {
+        object One(string name, bool fits, bool runs = true, string? title = null, string? path = null) => new { name, title, path, runs, fits };
+        return id == "s7"
+            ? new
+            {
+                kinds = new[] { "program", "windows", "docker" }, programs = new[] { One("paperless.exe", true, path: @"C:\Tools\Paperless\paperless.exe"), One("caddy.exe", false, path: @"C:\Tools\caddy.exe") },
+                services = new[] { One("Paperless-svc", true, false, "Paperless document service"), One("Spooler", false, title: "Print Spooler") }, containers = Array.Empty<object>(), logs = new[] { @"C:\Tools\Paperless\logs\paperless.log", @"C:\Tools\Paperless\logs\mail.log" },
+            }
+            : new { kinds = new[] { "systemd", "docker" }, programs = Array.Empty<object>(), services = new[] { One("cron.service", false) }, containers = new[] { One("sonarr", true, title: "linuxserver/sonarr"), One("radarr", false, title: "linuxserver/radarr") }, logs = new[] { "/srv/sonarr/logs/sonarr.debug.txt" } };
+    }
+
+    static object Composed() => new
+    {
+        machine = "server", path = "/srv/media/compose.yaml",
+        rows = new object[]
+        {
+            new { entry = "caddy", container = "caddy", ports = new[] { 443 }, logs = Array.Empty<string>() },
+            new { entry = "sonarr", container = "sonarr", ports = new[] { 8989 }, logs = new[] { "/srv/sonarr/logs/sonarr.txt" }, service = "s2" },
+            new { entry = "navidrome", container = "navidrome", ports = new[] { 4533 }, logs = Array.Empty<string>(), service = "s5", set = true },
+        },
+        services = new object[] { new { id = "s1", name = "Jellyfin" }, new { id = "s2", name = "Sonarr" }, new { id = "s5", name = "Navidrome" } },
+    };
+
+    static string LogText() => string.Join('\n', Enumerable.Range(0, 60).Select(i => $"2026-12-24 02:{i:00}:07.4|{(i == 41 ? "Warn" : i == 43 ? "Error" : "Info")}|{(i == 41 ? "HttpClient|Request timed out, trying again" : i == 43 ? "DownloadService|Couldn't reach the download client" : "RssSyncService|Starting RSS sync")}"));
+
     object? Get(string request, int hours) => request switch
     {
+        "GET /v1/compose" => new { machines = new object[] { new { name = "desktop", local = true }, new { name = "server", local = false } }, files = new[] { new { machine = "server", path = "/srv/media/compose.yaml" }, new { machine = "server", path = "/srv/tools/compose.yaml" } } },
+        _ when request.StartsWith("GET /v1/controls/", StringComparison.Ordinal) => request.Split('/') switch
+        {
+            [_, _, _, var id] => Controlled(id), [_, _, _, var id, "options"] => Candidates(id), _ => new { text = LogText() },
+        },
         "GET /v1/fixes" => Fixes(),
         "GET /v1/status" => Status(),
         "GET /v1/services" => Services(),
@@ -201,7 +263,7 @@ public sealed class FakeAgent : IDisposable
         var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
         var problems = Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
-        return new { agent = new { version = "1.2.0", startedAt = started }, hosts, problems, eyes = Eyes() };
+        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes() };
     }
 
     sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");

@@ -90,6 +90,29 @@ public sealed record Fix(string Key, string Name, string Host, string? Kind, str
 public sealed record Allow(string Host, string Command, bool Windows);
 public sealed record Fixed(string Text);
 
+/// <summary>What can be done with one service. State is running, stopped, or empty when that isn't known.</summary>
+public sealed record Controlled(
+    string Key, bool On, string? Kind, string? Name, string Host, string? State, List<string> Do, bool Busy, bool Auto, bool CanAuto, bool GaveUp, string? Note,
+    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, List<QuickAction> Actions, bool NeedsKey);
+public sealed record LogName(string Id, string Name);
+/// <summary>Something that the service itself can be asked to do.</summary>
+public sealed record QuickAction(string Id, string Label);
+/// <summary>How a service runs. Without a kind, the agent finds that out.</summary>
+public sealed record Choice(
+    string Kind, bool Auto, List<string>? Logs, string? Name = null, bool Own = false, string? Path = null, string? Options = null, string? Machine = null);
+/// <summary>What there is on a machine that a service may be. What fits comes first.</summary>
+public sealed record Candidates(List<string> Kinds, List<Candidate> Programs, List<Candidate> Services, List<Candidate> Containers, List<string> Logs);
+public sealed record Candidate(string Name, string? Title, string? Path, bool Own, bool Runs, bool Fits);
+public sealed record LogText(string Text);
+
+/// <summary>The Compose files that are known, and the machines to read others from.</summary>
+public sealed record Composes(List<CheckMachine> Machines, List<ComposeFile> Files);
+public sealed record ComposeFile(string Machine, string Path);
+public sealed record Composed(string Machine, string Path, List<ComposeRow> Rows, List<LogName> Services);
+/// <summary>One entry of the file, and the ID of the service that it seems to be. Set means that nothing would change.</summary>
+public sealed record ComposeRow(string Entry, string Container, string? Image, List<int> Ports, List<string> Logs, string? Service, bool Set);
+public sealed record ComposeMatch(string Entry, string Service);
+
 public sealed record History(DateTimeOffset From, DateTimeOffset To, long StepSec, List<HostHistory> Hosts);
 public sealed record HostHistory(string Name, List<Point> Points);
 public sealed record Point(long At, double Cpu, double Memory);
@@ -133,7 +156,9 @@ public sealed record ServiceChange(
     string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey,
     // Missing keeps the saved key.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey);
-public sealed record FixThis(string Key);
+public sealed record FixThis(string Key, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Do = null);
+public sealed record DoAction(string Action);
+public sealed record UseCompose(string Machine, string Path, List<ComposeMatch> Matches);
 public sealed record CheckChange(string Kind, string Name, string? Url, string? Host, string? Path, int Hours);
 public sealed record FetchKeys(string User, string Password, bool OnlyMissing);
 public sealed record PairWith(List<string> Addresses);
@@ -148,6 +173,15 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(FixList))]
 [JsonSerializable(typeof(FixThis))]
 [JsonSerializable(typeof(Fixed))]
+[JsonSerializable(typeof(Controlled))]
+[JsonSerializable(typeof(Choice))]
+[JsonSerializable(typeof(Candidates))]
+[JsonSerializable(typeof(LogText))]
+[JsonSerializable(typeof(DoAction))]
+[JsonSerializable(typeof(Composes))]
+[JsonSerializable(typeof(ComposeFile))]
+[JsonSerializable(typeof(Composed))]
+[JsonSerializable(typeof(UseCompose))]
 [JsonSerializable(typeof(History))]
 [JsonSerializable(typeof(Rewind))]
 [JsonSerializable(typeof(Reliability))]

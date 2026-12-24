@@ -24,7 +24,7 @@ public sealed class Services : Page
         search.TextChanged += (_, _) => Refresh();
         AutomationProperties.SetName(search, "Search services");
         tiles = new Tiles { MinTile = 220, Reordered = v => Try(() => Order(null, v)) };
-        cards = new(tiles, s => s.Id, s => new ServiceCard(() => Edit(s.Id), url => Ui.Browse(this, url)), (v, s) => v.Show(s, session));
+        cards = new(tiles, s => s.Id, s => new ServiceCard(() => ServicePanel.Open(this, session, s.Id), url => Ui.Browse(this, url), () => LogDialog.Open(this, session, s.Id), () => Edit(s.Id)), (v, s) => v.Show(s, session));
         hostTiles = new Tiles { MinTile = 290, Reordered = v => Try(() => Order(v, null)) };
         hosts = new(hostTiles, h => h.Id, h => new HostCard(() => EditHost(h.Id)), (v, h) => v.Show(h));
         hostsPart = Ui.Column(12,
@@ -33,12 +33,12 @@ public sealed class Services : Page
         var more = Ui.Button("More", () => { });
         more.Flyout = new MenuFlyout
         {
-            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch missing API keys…", () => KeysDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
+            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch missing API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
         };
         Show(Ui.Column(18, Header("Services", search, more, Ui.Button("Add a service", () => Edit(null), "primary", Icons.Add)), nothing, tiles, hostsPart));
     }
 
-    static MenuItem Item(string text, Action action)
+    internal static MenuItem Item(string text, Action action)
     {
         var i = new MenuItem { Header = text };
         i.Click += (_, _) => action();
@@ -83,14 +83,23 @@ sealed class ServiceCard : Card
 
     public string Id { get; private set; } = "";
 
-    public ServiceCard(Action edit, Action<string> browse)
+    public ServiceCard(Action look, Action<string> browse, Action log, Action edit)
     {
-        Ui.Clickable(this, "Service", edit);
+        Ui.Clickable(this, "Service", look);
+        ContextFlyout = new MenuFlyout { Items = { Services.Item("Open in the browser", () => browse(url)), Services.Item("View its logs", log), new Separator(), Services.Item("Edit…", edit) } };
         open = Ui.IconButton(Icons.Out, "Open in the browser", () => browse(url));
         Child = Ui.Column(12, Ui.Spread(Ui.Column(2, Ui.Row(9, dot, name), sub), open), bar, Ui.Spread(day, time));
     }
 
     public static IBrush Colour(Service s) => s.Status switch { null => Palette.InkTertiary, { Down: true } => Palette.Red, { Online: true } => Palette.Green, _ => Palette.Amber };
+
+    /// <summary>Where a browser finds it, or nothing.</summary>
+    public static string Address(Service s, ServiceHost? host)
+    {
+        var address = (host?.Addresses.Find(a => a.Label == s.Status?.Via) ?? host?.Addresses.MinBy(a => a.Priority))?.Value;
+        if (address is null || s.Scheme is not ("http" or "https")) return "";
+        return $"{s.Scheme}://{(address.Contains(':') ? $"[{address}]" : address)}{(s.Port > 0 ? ":" + s.Port : "")}{s.Path}";
+    }
 
     public void Show(Service s, Session session)
     {
@@ -107,9 +116,8 @@ sealed class ServiceCard : Card
         time.Foreground = s.Status is { Online: false } ? Palette.Red : Palette.InkSubtle;
         time.MaxWidth = 120;
         ToolTip.SetTip(time, s.Status?.Error);
-        var address = (host?.Addresses.Find(a => a.Label == s.Status?.Via) ?? host?.Addresses.MinBy(a => a.Priority))?.Value;
-        open.IsVisible = address is not null && s.Scheme is "http" or "https";
-        url = $"{s.Scheme}://{(address?.Contains(':') == true ? $"[{address}]" : address)}{(s.Port > 0 ? ":" + s.Port : "")}{s.Path}";
+        url = Address(s, host);
+        open.IsVisible = url.Length > 0;
         AutomationProperties.SetName(this, s.Name);
     }
 }

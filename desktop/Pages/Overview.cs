@@ -1,4 +1,5 @@
 using Argus.Desktop.Controls;
+using Argus.Desktop.Dialogs;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
@@ -29,9 +30,7 @@ public sealed class Overview : Page
     readonly List<(Problem What, int At)> staying = []; // what was just started again says for a moment how it went
     readonly Keyed<Problem, ProblemRow> problemRows;
     readonly Keyed<Machine, MachineCard> machineCards;
-    readonly Keyed<Service, ServiceChip> chips;
-    readonly TextBlock servicesTitle = Ui.Label("Services", "heading");
-    readonly StackPanel servicesPart, page;
+    readonly StackPanel page;
     readonly Border welcome;
 
     Rewind? past;
@@ -42,17 +41,14 @@ public sealed class Overview : Page
 
     public Overview(Session session, MainWindow window) : base(session)
     {
-        problemRows = new(problems, p => p.Key, p => new ProblemRow(p, p => Go(window, p), r => _ = Start(r)), (v, p) => v.Show(p, Session.Status!.Problems.Contains(p)));
+        problemRows = new(problems, p => p.Key, p => new ProblemRow(p, p => Go(this, window, p), r => _ = Start(r)), (v, p) => v.Show(p, Session.Status!.Problems.Contains(p)));
         var machines = new Tiles { MinTile = 380 };
         machineCards = new(machines, m => m.Name, m => new MachineCard(m.Name, () => window.OpenMachine(m.Name)), (v, m) => v.Show(m, past?.History));
-        var services = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        chips = new(services, s => s.Id, s => new ServiceChip(() => ((Services)window.Open("Services")).Edit(s.Id)), (v, s) => v.Show(s));
-        servicesPart = Ui.Column(12, servicesTitle, services);
         welcome = Welcome(window);
 
         tail.Open = w =>
         {
-            if (w.Kind == "service") ((Services)window.Open("Services")).Edit(w.Id);
+            if (w.Kind == "service") ServicePanel.Open(this, Session, w.Id);
             else if (w.IsCheck) ((Checks)window.Open("Checks")).Edit(w.Id);
             else if (w.Host is { } host) window.OpenMachine(host);
         };
@@ -91,7 +87,7 @@ public sealed class Overview : Page
 
         var hero = Ui.Card(Ui.Column(14, Ui.Fill(new Tiles { MinTile = 380, Gap = 24, RowGap = 16 }, tail, words), timeline));
         hero.Padding = new Thickness(18, 14, 18, 8);
-        page = Ui.Column(14, hero, problems, welcome, machines, servicesPart);
+        page = Ui.Column(14, hero, problems, welcome, machines);
         Show(page);
         KeyDown += (_, e) =>
         {
@@ -107,9 +103,10 @@ public sealed class Overview : Page
         ToolTip.SetTip(c, name);
     }
 
-    static void Go(MainWindow window, Problem p)
+    static void Go(Overview page, MainWindow window, Problem p)
     {
         if (p.Key.StartsWith("check:", StringComparison.Ordinal)) ((Checks)window.Open("Checks")).Edit(p.Key["check:".Length..]);
+        else if (p.Key.StartsWith("service:", StringComparison.Ordinal)) ServicePanel.Open(page, page.Session, p.Key["service:".Length..]);
         else if (string.IsNullOrEmpty(p.Host)) window.Open("Services");
         else window.OpenMachine(p.Host);
     }
@@ -131,7 +128,7 @@ public sealed class Overview : Page
         if (Session.Status is not { } s || Session.Catalog is not { } c)
         {
             if (Session.Lost is not null) (headline.Text, about.Text) = ("Can't see anything", "The agent on this computer is not answering.");
-            welcome.IsVisible = servicesPart.IsVisible = false;
+            welcome.IsVisible = false;
             return;
         }
         // Amber starts at 80%, problems and alerts only at 90%.
@@ -153,8 +150,6 @@ public sealed class Overview : Page
         problemRows.Show(now);
         tail.Wake(s.Problems.Find(p => p.Fix == "busy")?.Key ?? staying.Find(x => problemRows.Views[x.What.Key].Asked).What?.Key);
         machineCards.Show(s.Hosts);
-        chips.Show(c.Services);
-        servicesPart.IsVisible = c.Services.Count > 0;
         welcome.IsVisible = s.Hosts.Count < 2 && c.Services.Count == 0;
     }
 
@@ -217,7 +212,6 @@ public sealed class Overview : Page
         var around = past.Around(at, rows.Length);
         for (var i = 0; i < rows.Length; i++) rows[i].Show(i < around.Count ? around[i] : null, at, past.Length / 86400.0);
         foreach (var (name, card) in machineCards.Views) card.Show(past, at, name, [.. was.Where(w => w.Host == name)]);
-        foreach (var (id, chip) in chips.Views) chip.Show(was.Find(w => w.Key == "service:" + id));
     }
 
     static string Story(List<Watched> trouble, string level) => trouble switch
@@ -472,38 +466,5 @@ sealed class MachineCard : Card
     {
         t.Text = percent is { } p ? Text.Percent(p) : "–";
         t.Foreground = percent is >= Palette.Warn ? Palette.ForPercent(percent.Value) : Palette.Ink;
-    }
-}
-
-sealed class ServiceChip : Card
-{
-    readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 7);
-    // The least it takes, so that the others stay where they are when it goes down.
-    readonly TextBlock name = Ui.Label(""), time = Ui.Label("", "muted small");
-
-    public ServiceChip(Action open)
-    {
-        Padding = new Thickness(12, 7);
-        CornerRadius = new CornerRadius(8);
-        time.MinWidth = 33;
-        Ui.Clickable(this, "Service", open);
-        Child = Ui.Row(8, dot, name, time);
-    }
-
-    public void Show(Service s)
-    {
-        dot.Fill = ServiceCard.Colour(s);
-        name.Text = s.Name;
-        time.Text = s.Status is { Online: true } st ? st.LatencyMs + " ms" : s.Status is null ? "" : "down";
-        ToolTip.SetTip(this, s.Status?.Error);
-        AutomationProperties.SetName(this, s.Name);
-    }
-
-    /// <summary>As it was at a time.</summary>
-    public void Show(Watched? was)
-    {
-        dot.Fill = Palette.ForLevel(was?.Level ?? "unknown");
-        time.Text = was?.Level switch { "ok" => "up", "warn" or "crit" or "down" => "down", _ => "–" };
-        ToolTip.SetTip(this, was is { Bad: true } ? Text.Note(was.Note) : null);
     }
 }

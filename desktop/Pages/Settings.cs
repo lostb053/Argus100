@@ -77,7 +77,7 @@ public sealed class Settings : Page
     void Take(FixList list)
     {
         fixes.Children.Clear();
-        fixes.Children.Add(Ui.Setting("Start again what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself, and no program is ever ended.",
+        fixes.Children.Add(Ui.Setting("Start again what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
             Ui.Toggle("Start again what stopped", list.On, async on =>
             {
                 looking.IsVisible = on; // at every machine, which takes a while
