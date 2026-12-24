@@ -29,12 +29,16 @@ public static class Text
     }
 
     /// <summary>A moment in the past, such as "Yesterday at 03:14".</summary>
-    public static string When(DateTimeOffset at, DateTimeOffset now)
+    public static string When(DateTimeOffset at, DateTimeOffset now) => $"{Day(at, now)} at {at.ToString("HH:mm", Culture)}";
+
+    /// <summary>The day of that, such as "Yesterday", "Saturday" or "3 December".</summary>
+    public static string Day(DateTimeOffset at, DateTimeOffset now) => (now.Date - at.Date).Days switch
     {
-        var days = (now.Date - at.Date).Days;
-        var day = days switch { 0 => "Today", 1 => "Yesterday", < 7 => at.ToString("dddd", Culture), _ => at.ToString("d MMMM", Culture) };
-        return $"{day} at {at.ToString("HH:mm", Culture)}";
-    }
+        0 => "Today",
+        1 => "Yesterday",
+        < 7 => at.ToString("dddd", Culture),
+        _ => at.ToString("d MMMM", Culture),
+    };
 
     /// <summary>The same, as short as it can be told apart over so many days.</summary>
     public static string Clock(DateTimeOffset at, double days) => at.ToString(days <= 1.1 ? "HH:mm" : days <= 7.1 ? "ddd HH:mm" : "d MMM HH:mm", Culture);

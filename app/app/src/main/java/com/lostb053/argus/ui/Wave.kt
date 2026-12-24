@@ -76,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -192,14 +193,17 @@ internal fun marks(r: Rewind, zone: ZoneId): List<Pair<Long, String>> {
     return generateSequence(from.truncatedTo(ChronoUnit.DAYS)) { it.plus(count, unit) }.dropWhile { it <= from }.takeWhile { it.toEpochSecond() < r.to }.map { it.toEpochSecond() to write.format(it) }.toList()
 }
 
+/** Such as "Yesterday", "Saturday" or "3 December". */
+internal fun dayText(day: LocalDate, today: LocalDate): String = when (val days = ChronoUnit.DAYS.between(day, today)) {
+    0L -> "Today"
+    1L -> "Yesterday"
+    else -> DateTimeFormatter.ofPattern(if (days < 7) "EEEE" else "d MMMM", Locale.ENGLISH).format(day)
+}
+
 /** Such as "Yesterday at 03:14" and "10h 5m ago". */
 internal fun whenText(at: Long, now: Long, zone: ZoneId): Pair<String, String> {
     val (then, today) = Instant.ofEpochSecond(at).atZone(zone) to Instant.ofEpochSecond(now).atZone(zone)
-    val day = when (val days = ChronoUnit.DAYS.between(then.toLocalDate(), today.toLocalDate())) {
-        0L -> "Today"
-        1L -> "Yesterday"
-        else -> DateTimeFormatter.ofPattern(if (days < 7) "EEEE" else "d MMMM", Locale.ENGLISH).format(then)
-    }
+    val day = dayText(then.toLocalDate(), today.toLocalDate())
     val ago = Duration.ofSeconds(now - at)
     val since = when { ago.toDays() > 0 -> "${ago.toDays()}d ${ago.toHours() % 24}h"; ago.toHours() > 0 -> "${ago.toHours()}h ${ago.toMinutes() % 60}m"; else -> "${ago.toMinutes()}m" }
     return "$day at ${DateTimeFormatter.ofPattern("HH:mm").format(then)}" to "$since ago"
@@ -336,8 +340,11 @@ private fun DrawScope.pause() = listOf(0.36f, 0.54f).forEach { x ->
     drawRoundRect(Tok.InkMuted, Offset(size.width * x, size.height * 0.32f), Size(size.width * 0.1f, size.height * 0.36f), CornerRadius(1.5.dp.toPx()))
 }
 
+/** A look back at [past], which is replaced by a newer one while nobody looks. */
 @Composable
-internal fun rememberLookBack(): LookBack {
+internal fun rememberLookBack(past: Rewind?): LookBack {
     val scope = rememberCoroutineScope()
-    return remember { LookBack(scope) }
+    val look = remember { LookBack(scope) }
+    LaunchedEffect(past) { look.show(past) }
+    return look
 }

@@ -4,8 +4,10 @@ import com.lostb053.argus.net.DiskHealth
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.Rewind
+import com.lostb053.argus.ui.byDay
 import com.lostb053.argus.ui.marks
 import com.lostb053.argus.ui.noted
+import com.lostb053.argus.ui.quiet
 import com.lostb053.argus.ui.story
 import com.lostb053.argus.ui.was
 import com.lostb053.argus.ui.whenText
@@ -57,6 +59,14 @@ class RewindTest {
         assertEquals(listOf(40_000L, 40_060L), rewind.around(FROM + 40_070, 2).map { it.at - FROM })
         assertEquals(listOf(43_600L, 80_000L), rewind.around(FROM + 90_000, 2).map { it.at - FROM })
         assertEquals("fewer than asked for", 5, rewind.around(FROM + 90_000, 9).size)
+    }
+
+    @Test fun theLatestComesFirstOnEachDay() {
+        // It is from 13:30 to 13:30 there, so everything after 37,800 seconds was today.
+        val days = byDay(rewind.events, rewind.to, ZoneId.of("Europe/Berlin"))
+        assertEquals(listOf("Today" to listOf(80_000L, 43_600L, 40_060L, 40_000L), "Yesterday" to listOf(7_200L)), days.map { (day, those) -> day to those.map { it.at - FROM } })
+        assertEquals(emptyList<Any>(), byDay(emptyList(), rewind.to, ZoneId.of("Europe/Berlin")))
+        assertEquals("Nothing happened in the last day", quiet(rewind))
     }
 
     @Test fun theMachinesWereThisBusy() {

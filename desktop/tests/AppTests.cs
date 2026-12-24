@@ -276,6 +276,35 @@ public sealed class AppTests
     }
 
     [AvaloniaFact]
+    public async Task What_happened_is_listed_and_a_click_looks_back_at_it()
+    {
+        using var agent = new FakeAgent();
+        var (w, wave) = await OpenPast(agent);
+        List<HappeningRow> Rows() => [.. w.GetVisualDescendants().OfType<HappeningList>().Single().GetVisualDescendants().OfType<HappeningRow>()];
+        string First() => AutomationProperties.GetName(Rows()[0])!;
+        Assert.Equal(6, Rows().Count);
+        Assert.Contains("jellyfin on server updated to 10.11.1", First(), StringComparison.Ordinal);
+        await Picture(w, "happenings");
+        Click(w, "Show all 11");
+        Assert.Equal(11, Rows().Count);
+        Assert.Contains("Argus Agent is back", AutomationProperties.GetName(Rows()[^1])!, StringComparison.Ordinal);
+        await Picture(w, "happenings-all");
+        Rows()[^2].Focus(); // vaultwarden
+        w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => Says(w, "Back to now") && Rows()[^2].Background == Palette.Surface3);
+        Assert.NotNull(wave.At);
+        Assert.Equal((0.45, 1.0), (Rows()[0].Opacity, Rows()[^1].Opacity)); // what came later is dimmed
+        await Picture(w, "happenings-back");
+        Click(w, "Back to now");
+        await Until(() => Says(w, "All is well"));
+        Assert.Equal(1, Rows()[0].Opacity);
+        Assert.NotEqual(Palette.Surface3, Rows()[^2].Background);
+        Click(w, "Show fewer");
+        Assert.Equal(6, Rows().Count);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task It_can_be_played()
     {
         using var agent = new FakeAgent();
