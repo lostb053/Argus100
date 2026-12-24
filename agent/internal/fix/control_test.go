@@ -243,6 +243,20 @@ func TestControl(t *testing.T) {
 	if c, _ = f.Control(t.Context(), "music"); c.State != "stopped" || !slices.Equal(c.Do, []string{"start"}) {
 		t.Errorf("got %+v", c)
 	}
+	// The command that allows other things doesn't help with a program of someone else.
+	f.saved.Allow["pc"] = "allow it"
+	f.saved.Ways["service:films"] = known{Machine: "pc", Way: collect.Way{Kind: collect.WayProgram, Name: "films", Path: "/films", Denied: true}}
+	if c, _ = f.Control(t.Context(), "films"); c.Allow != nil || !strings.Contains(c.Note, "another user") {
+		t.Errorf("got %+v", c)
+	}
+	delete(f.saved.Ways, "service:films")
+	if c, _ = f.Control(t.Context(), "films"); c.Note != stillLooking {
+		t.Errorf("got %+v", c)
+	}
+	f.started = f.started.Add(-time.Hour)
+	if c, _ = f.Control(t.Context(), "films"); !strings.Contains(c.Note, "couldn't find out") {
+		t.Errorf("got %+v", c)
+	}
 	h.runsErr = errors.New("no such object: tunes")
 	if c, _ = f.Control(t.Context(), "music"); c.Note != "No such object: tunes" || len(c.Do) != 0 || c.CanAuto {
 		t.Errorf("got %+v", c)

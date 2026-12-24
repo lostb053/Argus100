@@ -121,9 +121,11 @@ func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
 		out.Note = t.machine.Name + " doesn't answer right now"
 	case !ok && !out.On:
 		out.Note = "Choose how it runs, or switch on fixes to have Argus find out"
+	case !ok && f.early():
+		out.Note = stillLooking
 	case !ok:
 		out.Note = "Argus couldn't find out how it runs. Choose it yourself"
-	case k.Way.Denied && allow != "":
+	case k.Way.Denied && allow != "" && !k.othersOwn():
 		out.Note = "Argus may not do that yet"
 		out.Allow = &Allow{Host: k.Machine, Command: allow, Windows: strings.HasPrefix(allow, "sc.exe")}
 	case k.Way.Denied:

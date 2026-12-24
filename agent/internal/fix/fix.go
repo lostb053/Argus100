@@ -98,6 +98,7 @@ type Fixer struct {
 	db       *data.DB
 	log      *slog.Logger
 	now      func() time.Time
+	started  time.Time // when the agent was
 	machines []Machine
 	services Services
 	snaps    func() []collect.Snapshot
@@ -117,7 +118,7 @@ type Fixer struct {
 
 // New returns a fixer. snaps are the latest snapshots of all machines.
 func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.Snapshot, log *slog.Logger) (*Fixer, error) {
-	f := &Fixer{db: db, log: log, now: time.Now, machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}}
+	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}}
 	if err := data.Setting(db, data.SettingFixes, &f.on); err != nil {
 		return nil, err
 	}
@@ -386,6 +387,18 @@ func (f *Fixer) lookAgain(ctx context.Context) {
 	wg.Wait()
 }
 
+const stillLooking = "Argus is still finding out. Look again in a minute"
+
+// early reports whether the agent has just started. The machines tell what
+// containers they have only after a while.
+func (f *Fixer) early() bool { return f.now().Sub(f.started) < 2*time.Minute }
+
+// othersOwn reports whether something can't be started because of whom it
+// belongs to. No command changes that.
+func (k known) othersOwn() bool {
+	return k.Way.Denied && (k.Way.Kind == collect.WayProgram || k.Way.Own)
+}
+
 func (f *Fixer) due(k known, machine string) bool {
 	age := f.now().Sub(k.At)
 	return k.Machine != machine || age < 0 || age >= goodFor || k.Way.Kind == "" && age >= retryAfter
@@ -597,9 +610,11 @@ func (f *Fixer) List() List {
 			p.Note = "The agent can't run anything on this machine"
 		case p.Kind != "":
 			p.Host, p.Does = t.machine.Name, does(k.Way)
-			if p.Denied && (k.Way.Kind == collect.WayProgram || k.Way.Own) {
+			if k.othersOwn() {
 				p.Note = "It runs as another user or as administrator"
 			}
+		case asked && f.early():
+			p.Note = stillLooking
 		case asked:
 			p.Note = "Nothing was found that Argus could start"
 		case t.up:
