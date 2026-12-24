@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -126,7 +127,7 @@ func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
 		out.Note = "Argus may not do that yet"
 		out.Allow = &Allow{Host: k.Machine, Command: allow, Windows: strings.HasPrefix(allow, "sc.exe")}
 	case k.Way.Denied:
-		out.Note = "It belongs to another user"
+		out.Note = "It runs as another user or as administrator, so Argus can't start or stop it"
 	default:
 		out.CanAuto = true
 		ctx, cancel := context.WithTimeout(ctx, runsTimeout)
@@ -212,11 +213,61 @@ func (f *Fixer) Options(ctx context.Context, id string) (*collect.Options, error
 		return nil, errors.New("the agent can't look around on this machine")
 	}
 	f.mu.Lock()
-	k, _ := f.way(t.key, f.snaps())
+	snaps := f.snaps()
+	k, _ := f.way(t.key, snaps)
+	taken := map[string]bool{}
+	for key := range f.saved.Ways {
+		if its, ok := f.way(key, snaps); ok && key != t.key && strings.HasPrefix(key, "service:") && its.Machine == k.Machine {
+			taken[called(its.Way.Kind, its.Way.Name, its.Way.Path)] = true
+		}
+	}
 	f.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, optionsTimeout)
 	defer cancel()
-	return ctl.Options(ctx, t.names, k.Way)
+	o, err := ctl.Options(ctx, t.names, k.Way)
+	if err != nil {
+		return nil, err
+	}
+	if k.Way.Kind == collect.UnitDocker {
+		// It writes its files elsewhere. Those that go by its name are of
+		// another one, such as a second Sonarr.
+		o.Logs = []string{}
+	}
+	service := collect.UnitSystemd
+	if slices.Contains(o.Kinds, collect.UnitWindows) {
+		service = collect.UnitWindows
+	}
+	now := called(k.Way.Kind, k.Way.Name, k.Way.Path)
+	for kind, list := range map[string][]collect.Option{collect.WayProgram: o.Programs, service: o.Services, collect.UnitDocker: o.Containers} {
+		rank(list, kind, now, taken)
+	}
+	return o, nil
+}
+
+// called tells apart all that can run on a machine. Programs often have the same
+// name, but not in the same folder.
+func called(kind, name, path string) string { return kind + " " + strings.ToLower(cmp.Or(path, name)) }
+
+// rank puts what a service runs as first, and doesn't suggest what is another's.
+func rank(list []collect.Option, kind, now string, taken map[string]bool) {
+	place := func(o collect.Option) int {
+		switch its := called(kind, o.Name, o.Path); {
+		case its == now:
+			return 0
+		case taken[its]:
+			return 2
+		}
+		return 1
+	}
+	for i := range list {
+		switch place(list[i]) {
+		case 0:
+			list[i].Fits = true
+		case 2:
+			list[i].Fits = false
+		}
+	}
+	slices.SortStableFunc(list, func(a, b collect.Option) int { return place(a) - place(b) })
 }
 
 // Choose sets how a service runs.

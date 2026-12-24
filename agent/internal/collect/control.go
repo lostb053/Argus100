@@ -257,7 +257,7 @@ func linuxLogScript(l Log) (string, error) {
 	case l.Kind == UnitSystemd:
 		own := ""
 		if l.Own {
-			own = "--user "
+			own = "--user -q " // it would explain why it leaves out all others
 		}
 		return "LC_ALL=C timeout 20 journalctl " + own + "--no-pager -o short-iso -n " + logLines + " -u " + quote(l.Name) + " 2>&1 | " + tail, nil
 	}
@@ -265,6 +265,11 @@ func linuxLogScript(l Log) (string, error) {
 }
 
 const tail = "tail -c 131072"
+
+// noJournal is what journalctl says when it leaves out the log of a service.
+var noJournal = regexp.MustCompile(`^(Hint: You are currently not seeing messages from other users|No journal files were opened due to insufficient permissions)`)
+
+var errNoJournal = errors.New("the agent's login may not read the logs of system services there. On that machine, add it to the group systemd-journal: sudo usermod -aG systemd-journal NAME. Then restart the agent")
 
 // linuxFileScript prints the end of a file, or of the newest log of several.
 func linuxFileScript(p string) string {
@@ -286,6 +291,9 @@ func parseLog(out string, err error) (string, error) {
 	}
 	if strings.TrimSpace(out) == "@@missing" {
 		return "", ErrNoLog
+	}
+	if noJournal.MatchString(out) {
+		return "", errNoJournal
 	}
 	return readable(out), nil
 }

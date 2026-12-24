@@ -48,7 +48,11 @@ func (h *house) Runs(_ context.Context, w collect.Way) (bool, error) {
 }
 
 func (*house) Options(_ context.Context, names []string, w collect.Way) (*collect.Options, error) {
-	return &collect.Options{Kinds: names, Logs: []string{w.Name}}, nil
+	return &collect.Options{
+		Kinds: names, Logs: []string{w.Name},
+		Programs:   []collect.Option{{Name: "tunes", Path: "/opt/tunes", Fits: true}},
+		Containers: []collect.Option{{Name: "tunes-1", Fits: true}, {Name: "other"}, {Name: "tunes"}},
+	}, nil
 }
 
 func (*house) Log(_ context.Context, l collect.Log) (string, error) {
@@ -226,8 +230,14 @@ func TestControl(t *testing.T) {
 			t.Errorf("%s: %q, %v", log, got, err)
 		}
 	}
-	if o, err := f.Options(t.Context(), "music"); err != nil || o.Logs[0] != "tunes" {
+	f.saved.Ways["service:second"] = known{Machine: "pc", Way: collect.Way{Kind: collect.UnitDocker, Name: "tunes-1"}}
+	f.saved.Ways["service:third"] = known{Machine: "pc", Way: collect.Way{Kind: collect.WayProgram, Name: "tunes", Path: "/opt/Tunes"}}
+	o, err := f.Options(t.Context(), "music")
+	if err != nil || len(o.Logs) != 0 || o.Programs[0].Fits {
 		t.Errorf("got %+v, %v", o, err)
+	}
+	if want := []collect.Option{{Name: "tunes", Fits: true}, {Name: "other"}, {Name: "tunes-1"}}; !slices.Equal(o.Containers, want) {
+		t.Errorf("got %+v", o.Containers)
 	}
 	h.stopped["tunes"] = true
 	if c, _ = f.Control(t.Context(), "music"); c.State != "stopped" || !slices.Equal(c.Do, []string{"start"}) {

@@ -216,3 +216,13 @@ func TestComposes(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestNoJournal(t *testing.T) {
+	const hint = "Hint: You are currently not seeing messages from other users and the system.\n      Users in groups 'adm' and 'systemd-journal' can see all messages.\n-- No entries --\n"
+	if _, err := parseLog(hint, nil); !errors.Is(err, errNoJournal) {
+		t.Errorf("got %v", err)
+	}
+	if got, err := parseLog("12:00 the program said: "+hint, nil); err != nil || got == "" {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

@@ -143,8 +143,8 @@ func serviceWay(name string) Way {
 // with the same rights, can be started again just as it was.
 func programWay(ctx context.Context, pid uint32) (Way, bool) {
 	p := gops.Process{Pid: int32(pid)} //nolint:gosec // a process ID
-	path, err := p.ExeWithContext(ctx)
-	if err != nil || path == "" {
+	path := programPath(ctx, pid)
+	if path == "" {
 		return Way{}, false
 	}
 	w := Way{Kind: WayProgram, Name: filepath.Base(path)}
@@ -153,6 +153,7 @@ func programWay(ctx context.Context, pid uint32) (Way, bool) {
 		return w, true
 	}
 	w.Path = path
+	var err error
 	if w.Line, err = p.CmdlineWithContext(ctx); err != nil || w.Line == "" {
 		return Way{}, false // without its options it might not be the same
 	}

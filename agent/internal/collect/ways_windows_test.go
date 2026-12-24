@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,6 +201,31 @@ func TestLogOptions(t *testing.T) {
 	w.Line = `Films.exe /nobrowser /data="` + filepath.Join(dir, "other") + `"`
 	if got := logOptions([]string{"no such name"}, w); !slices.Contains(got, filepath.Join(dir, `other\logs\more.log`)) {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Windows tells the files of programs that can't be opened, too.
+func TestHiddenPath(t *testing.T) {
+	own, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hiddenPath(uint32(os.Getpid())); !samePath(got, own) { //nolint:gosec // it is one
+		t.Errorf("got %q, not %q", got, own)
+	}
+	if got := onDrive(`\Device\Nowhere\Films.exe`); got != "" {
+		t.Errorf("got %q", got)
+	}
+	all, err := allProcesses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pid, its := range all {
+		if strings.EqualFold(its.file, "services.exe") {
+			if got := hiddenPath(pid); !samePath(got, filepath.Join(system32(), "services.exe")) {
+				t.Errorf("got %q", got)
+			}
+		}
 	}
 }
 

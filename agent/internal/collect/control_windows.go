@@ -135,9 +135,49 @@ func samePath(a, b string) bool {
 func programPath(ctx context.Context, pid uint32) string {
 	path, err := (&gops.Process{Pid: int32(pid)}).ExeWithContext(ctx) //nolint:gosec // a process ID
 	if err != nil {
-		return ""
+		return hiddenPath(pid)
 	}
 	return path
+}
+
+// hiddenPath asks Windows itself for the file of a program that belongs to
+// another user. It may tell that, but not let this one open the program.
+func hiddenPath(pid uint32) string {
+	buf := make([]uint16, windows.MAX_LONG_PATH/2)
+	in := struct {
+		pid  uintptr
+		name windows.NTUnicodeString
+	}{uintptr(pid), windows.NTUnicodeString{MaximumLength: uint16(len(buf) * 2), Buffer: &buf[0]}} //nolint:gosec // it fits
+	if err := windows.NtQuerySystemInformation(windows.SystemProcessIdInformation, unsafe.Pointer(&in), uint32(unsafe.Sizeof(in)), nil); err != nil { //nolint:gosec // how this call wants it
+		return ""
+	}
+	return onDrive(windows.UTF16ToString(buf[:in.name.Length/2]))
+}
+
+// onDrive turns \Device\HarddiskVolume3\Films.exe into C:\Films.exe.
+func onDrive(path string) string {
+	drives, err := windows.GetLogicalDrives()
+	if err != nil {
+		return ""
+	}
+	for i := range 26 {
+		if drives&(1<<i) == 0 {
+			continue
+		}
+		drive := string(rune('A'+i)) + ":"
+		name, err := windows.UTF16PtrFromString(drive)
+		if err != nil {
+			continue
+		}
+		var device [windows.MAX_PATH]uint16
+		if _, err := windows.QueryDosDevice(name, &device[0], uint32(len(device))); err != nil {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(path, windows.UTF16ToString(device[:])+`\`); ok {
+			return drive + `\` + rest
+		}
+	}
+	return ""
 }
 
 func programLine(ctx context.Context, pid uint32) string {
@@ -391,5 +431,12 @@ func (*Local) Composes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, errDockerDown
 	}
-	return parseComposes(string(out)), nil
+	// Windows doesn't tell E:\ from e:\, but Docker keeps what was typed.
+	var files []string
+	for _, p := range parseComposes(string(out)) {
+		if !slices.ContainsFunc(files, func(f string) bool { return samePath(f, p) }) {
+			files = append(files, p)
+		}
+	}
+	return files, nil
 }

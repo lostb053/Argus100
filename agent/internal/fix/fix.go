@@ -598,7 +598,7 @@ func (f *Fixer) List() List {
 		case p.Kind != "":
 			p.Host, p.Does = t.machine.Name, does(k.Way)
 			if p.Denied && (k.Way.Kind == collect.WayProgram || k.Way.Own) {
-				p.Note = "It belongs to another user"
+				p.Note = "It runs as another user or as administrator"
 			}
 		case asked:
 			p.Note = "Nothing was found that Argus could start"
