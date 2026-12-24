@@ -26,12 +26,12 @@ public sealed class Settings : Page
                 Ui.Setting("Save everything to one file", "Machines, services, keys and history. The keys in it are locked with a password you choose.", Ui.Button("Back up", () => Try(BackUp))),
                 Ui.Setting("Restore from a backup", "Replaces what is here now. The old data is kept beside it.", Ui.Button("Restore", () => Try(RestoreFrom))))),
             Ui.Card(Ui.Column(18, Ui.Label("About", "heading"),
-                Spread(Ui.Column(2, Ui.Label("Updates", "", Palette.Ink), update), check),
-                Ui.Setting("Argus Agent is open source", "Free under the MIT licence. It never sends anything anywhere, except to ask GitHub for updates when you press the button.",
+                Spread(Ui.Column(2, Ui.Label("Updates", "", Palette.Ink), update), Ui.Button("Changelog", () => ChangelogDialog.Open(this, Session)), check),
+                Ui.Setting("Argus Agent is open source", "Free under the MIT licence. It never sends anything anywhere, except to ask GitHub for updates or the changelog when you press the button.",
                     Ui.Button("Licences", Licences), Ui.Button("GitHub", () => Ui.Browse(this, "https://github.com/lostb053/Argus100"), icon: Icons.Out)))))));
     }
 
-    static Grid Spread(Control a, Control b) => Ui.Spread(a, b);
+    static Grid Spread(Control a, params Control?[] rest) => Ui.Spread(a, rest);
 
     public override void Opened() => Try(Load);
 

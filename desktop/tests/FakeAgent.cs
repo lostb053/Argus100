@@ -26,6 +26,8 @@ public sealed class FakeAgent : IDisposable
     public bool Ajar { get; init; }
     /// <summary>Nothing was set up to be checked yet.</summary>
     public bool Unchecked { get; init; }
+    /// <summary>GitHub can't be asked for the changelog.</summary>
+    public bool NoGitHub { get; init; }
     public bool Network { get; set; } = true;
     /// <summary>The agent may start again what stopped.</summary>
     public bool Mends { get; set; }
@@ -252,6 +254,16 @@ public sealed class FakeAgent : IDisposable
         "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
         "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
         "GET /v1/drive-reader" => new { useful = true, on = true },
+        "GET /v1/changelog" => NoGitHub ? null : new
+        {
+            current = "1.3.0",
+            releases = new object[]
+            {
+                new { version = "1.3.6", published = "2026-12-24T10:39:03Z", newer = true, notes = "**Logs you can read**\n\n- **Every entry has its own shade**, so a long line that wraps is still easy to tell from the next.\n- Press `.*`, then type something like `5\\d\\d|timeout`.\n\nUpdate the agent first, then the app.\n" },
+                new { version = "1.3.0", published = "2026-12-24T04:35:07Z", newer = false, notes = "**A service, with everything about it in one place**\n\n- **Click or tap a service** to see how it is doing.\n- **Logs** of containers, system services and the files you link." },
+                new { version = "1.1.0", published = "2026-12-22T22:01:13Z", newer = false, notes = "## What's Changed\r\n* Make one program for Windows by @someone in https://github.com/example/example/pull/4\r\n\r\n**Full Changelog**: https://github.com/example/example/compare/v1.0.0...v1.1.0" },
+            },
+        },
         "GET /v1/update" => new { current = "1.1.0", latest = "1.2.0", newer = true, page = "https://example.com" },
         _ => null,
     };

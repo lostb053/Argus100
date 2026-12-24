@@ -25,6 +25,7 @@ import (
 // Variables so that a test build can use another server (-ldflags -X).
 var (
 	latestURL   = "https://api.github.com/repos/lostb053/Argus100/releases/latest"
+	releasesURL = "https://api.github.com/repos/lostb053/Argus100/releases?per_page=50"
 	downloadURL = "https://github.com/lostb053/Argus100/releases/download"
 )
 
@@ -57,9 +58,9 @@ type Updater struct {
 	// published later are newer than it.
 	Built time.Time
 
-	exe               string
-	latest, downloads string
-	client            *http.Client
+	exe                         string
+	latest, releases, downloads string
+	client                      *http.Client
 }
 
 // New returns an updater for the running program.
@@ -71,7 +72,7 @@ func New(version, asset string) (*Updater, error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return nil, err
 	}
-	return &Updater{Version: version, Asset: asset, exe: exe, latest: latestURL, downloads: downloadURL, client: &http.Client{}}, nil
+	return &Updater{Version: version, Asset: asset, exe: exe, latest: latestURL, releases: releasesURL, downloads: downloadURL, client: &http.Client{}}, nil
 }
 
 // CleanUp deletes the program an earlier update left behind: Windows does not
@@ -100,6 +101,14 @@ func newer(current, latest string) bool {
 	return false
 }
 
+// newer reports whether a release comes after this build.
+func (u *Updater) newer(tag string, published time.Time) bool {
+	if !semver.MatchString(u.Version) {
+		return published.After(u.Built)
+	}
+	return newer(u.Version, tag)
+}
+
 // Check asks GitHub for the latest release.
 func (u *Updater) Check(ctx context.Context) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -117,10 +126,7 @@ func (u *Updater) Check(ctx context.Context) (Release, error) {
 	if err := json.Unmarshal(body, &in); err != nil || !semver.MatchString(in.Tag) {
 		return Release{}, errors.New("the latest release has no version number")
 	}
-	r := Release{Current: u.Version, Latest: strings.TrimPrefix(in.Tag, "v"), Newer: newer(u.Version, in.Tag), Page: in.Page}
-	if !semver.MatchString(u.Version) {
-		r.Newer = in.Published.After(u.Built)
-	}
+	r := Release{Current: u.Version, Latest: strings.TrimPrefix(in.Tag, "v"), Newer: u.newer(in.Tag, in.Published), Page: in.Page}
 	if u.Asset == "" || !strings.HasPrefix(r.Page, "https://github.com/") {
 		r.Page = "https://github.com/lostb053/Argus100/releases/latest"
 	}

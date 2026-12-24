@@ -51,6 +51,24 @@ func TestUnreleasedBuildsGoByDate(t *testing.T) {
 	}
 }
 
+func TestChangelog(t *testing.T) {
+	u := release(t, nil, "")
+	c, err := u.Changelog(context.Background())
+	if err != nil || c.Current != "1.0.0" || len(c.Releases) != 2 {
+		t.Fatalf("%+v, %v", c, err)
+	}
+	if r := c.Releases[0]; r.Version != "2.0.0" || !r.Newer || r.Notes != "**New**\r\n" || r.Published.Month() != time.May {
+		t.Errorf("the new release: %+v", r)
+	}
+	if r := c.Releases[1]; r.Version != "1.0.0" || r.Newer || r.Notes != "" {
+		t.Errorf("the installed release: %+v", r)
+	}
+	u.releases = u.latest // an object, not a list
+	if _, err := u.Changelog(context.Background()); err == nil {
+		t.Error("an answer that is no list was accepted")
+	}
+}
+
 // release serves version 2.0.0 with program under the name "agent".
 func release(t *testing.T, program []byte, sum string) *Updater {
 	t.Helper()
@@ -59,6 +77,9 @@ func release(t *testing.T, program []byte, sum string) *Updater {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
 	}
 	answer("/latest", `{"tag_name":"v2.0.0","html_url":"https://github.com/x","published_at":"2026-05-01T12:00:00Z"}`)
+	answer("/releases", `[{"tag_name":"v2.0.0","body":"**New**\r\n","published_at":"2026-05-01T12:00:00Z"},
+		{"tag_name":"v2.0.0-beta","prerelease":true},{"tag_name":"nightly"},
+		{"tag_name":"v1.0.0","body":null,"published_at":"2026-04-01T12:00:00Z"}]`)
 	answer("/dl/v2.0.0/agent", string(program))
 	answer("/dl/v2.0.0/SHA256SUMS.txt", sum+"  agent\n")
 	srv := httptest.NewServer(mux)
@@ -67,7 +88,7 @@ func release(t *testing.T, program []byte, sum string) *Updater {
 	if err := os.WriteFile(exe, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &Updater{Version: "1.0.0", Asset: "agent", exe: exe, latest: srv.URL + "/latest", downloads: srv.URL + "/dl", client: srv.Client()}
+	return &Updater{Version: "1.0.0", Asset: "agent", exe: exe, latest: srv.URL + "/latest", releases: srv.URL + "/releases", downloads: srv.URL + "/dl", client: srv.Client()}
 }
 
 func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }

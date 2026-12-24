@@ -23,6 +23,16 @@ class UpdatesTest {
         assertThrows(IOException::class.java) { Updates.parseLatest("<html>") }
     }
 
+    @Test fun readsTheChangelog() {
+        val notes = Updates.parseChangelog("""[
+            {"tag_name":"v1.4.0","body":"- One","published_at":"2026-12-24T18:23:17Z"},
+            {"tag_name":"v1.4.0-beta","prerelease":true},{"tag_name":"nightly"},
+            {"tag_name":"v1.3.0","body":null,"published_at":"2026-12-24T04:35:07Z"}]""")
+        assertEquals(listOf("1.4.0" to "- One", "1.3.0" to ""), notes.map { it.version to it.text })
+        assertThrows(IOException::class.java) { Updates.parseChangelog("""{"message":"rate limit"}""") }
+        assertThrows(IOException::class.java) { Updates.parseChangelog("""[{"tag_name":"v1.4.0","published_at":"soon"}]""") }
+    }
+
     @Test fun findsTheChecksum() {
         val sums = "aa  argus-agent-linux-amd64\nbb *Argus.apk\n"
         assertEquals("bb", Updates.checksum(sums, "Argus.apk"))

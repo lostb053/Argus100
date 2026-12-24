@@ -743,6 +743,33 @@ public sealed class AppTests
         await Until(() => Says(w, "The agent is not answering"));
         w.Close();
     }
+
+    [AvaloniaFact]
+    public async Task The_changelog_is_read_in_the_window()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        Click(w, "Changelog");
+        await Until(() => Says(w, "Logs you can read"));
+        Assert.True(Says(w, "1.3.6") && Says(w, "New") && Says(w, "Installed") && Says(w, "22 December 2026"));
+        Assert.False(Says(w, "What's Changed"));
+        await Picture(w, "changelog");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_changelog_that_does_not_come_says_so()
+    {
+        using var agent = new FakeAgent { NoGitHub = true };
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        Click(w, "Changelog");
+        await Until(() => Says(w, "The agent answered 404"));
+        w.Close();
+    }
 }
 
 public sealed class LicenceTests

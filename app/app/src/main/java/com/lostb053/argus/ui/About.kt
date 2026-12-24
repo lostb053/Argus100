@@ -28,7 +28,7 @@ import com.lostb053.argus.net.Updates
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-/** The installed version, updating it, and the licences of what it is built with. */
+/** The installed version, updating it, what changed in each, and the licences of what it is built with. */
 @Composable
 internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     val ctx = LocalContext.current
@@ -38,6 +38,7 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     var note by remember { mutableStateOf("Version $installed") }
     var found by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var changelog by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
 
     suspend fun checkOrInstall() {
@@ -54,8 +55,11 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     }
 
     Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
-        Text(note, style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(note, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = { changelog = true }) { Text("Changelog") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
             OutlinedButton(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
@@ -69,6 +73,7 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
             Switch(daily, { on -> if (on) onNeedNotifications(); vm.setUpdateCheck(on) })
         }
     }
+    if (changelog) ChangelogSheet(installed) { changelog = false }
     if (licences) LicencesDialog { licences = false }
 }
 

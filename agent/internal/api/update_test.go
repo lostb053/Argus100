@@ -12,10 +12,13 @@ import (
 )
 
 func TestUpdate(t *testing.T) {
-	restarts, installErr := 0, error(nil)
+	restarts, installErr, notesErr := 0, error(nil), error(nil)
 	h := Handler(staticSource{}, Logs{}, Services{Updates: Updates{
 		Check: func(context.Context) (update.Release, error) {
 			return update.Release{Latest: "2.0.0", Newer: true}, nil
+		},
+		Changelog: func(context.Context) (update.Changelog, error) {
+			return update.Changelog{Current: "1.0.0", Releases: []update.Notes{{Version: "2.0.0", Newer: true}}}, notesErr
 		},
 		Install: func(context.Context) (string, error) { return "2.0.0", installErr },
 		Restart: func() { restarts++ },
@@ -31,6 +34,16 @@ func TestUpdate(t *testing.T) {
 	}
 	if r := call(h, "GET", "/v1/update", "", here, token); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"newer":true`) {
 		t.Errorf("check: %d %s", r.Code, r.Body)
+	}
+	if c := call(h, "GET", "/v1/changelog", "", other, token).Code; c != http.StatusForbidden {
+		t.Errorf("changelog from another computer: %d", c)
+	}
+	if r := call(h, "GET", "/v1/changelog", "", here, token); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"version":"2.0.0"`) {
+		t.Errorf("changelog: %d %s", r.Code, r.Body)
+	}
+	notesErr = errors.New("GitHub answered 403")
+	if r := call(h, "GET", "/v1/changelog", "", here, token); r.Code != http.StatusBadGateway || !strings.Contains(r.Body.String(), "403") {
+		t.Errorf("no changelog: %d %s", r.Code, r.Body)
 	}
 	installErr = errors.New("damaged")
 	if c := call(h, "POST", "/v1/update", "", here, token).Code; c != http.StatusBadGateway || restarts != 0 {

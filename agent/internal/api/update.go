@@ -16,6 +16,8 @@ const updateTimeout = 5 * time.Minute
 // Updates looks for a newer release and installs it.
 type Updates struct {
 	Check func(context.Context) (update.Release, error)
+	// Changelog returns the notes of the latest releases.
+	Changelog func(context.Context) (update.Changelog, error)
 	// Install returns the new version, which runs after Restart.
 	Install func(context.Context) (string, error)
 	Restart func()
@@ -23,22 +25,16 @@ type Updates struct {
 
 // register adds, only for requests from the agent's own computer:
 //
-//	GET  /v1/update  the latest release, asked from GitHub
-//	POST /v1/update  install it and restart
+//	GET  /v1/update     the latest release, asked from GitHub
+//	POST /v1/update     install it and restart
+//	GET  /v1/changelog  the notes of the latest releases, asked from GitHub
 func (u Updates) register(mux *http.ServeMux, token string) {
 	if u.Check == nil {
 		return
 	}
 	var installing sync.Mutex
-	mux.Handle("GET /v1/update", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
-		slow(w)
-		rel, err := u.Check(r.Context())
-		if err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, rel)
-	})))
+	mux.Handle("GET /v1/update", requireToken(token, onlyLocal(fromGitHub(u.Check))))
+	mux.Handle("GET /v1/changelog", requireToken(token, onlyLocal(fromGitHub(u.Changelog))))
 	mux.Handle("POST /v1/update", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
 		if !installing.TryLock() {
 			fail(w, http.StatusConflict, "an update is already being installed")
@@ -59,4 +55,17 @@ func (u Updates) register(mux *http.ServeMux, token string) {
 		writeJSON(w, http.StatusOK, map[string]string{"version": version})
 		u.Restart() // the server finishes this answer before it stops
 	})))
+}
+
+// fromGitHub answers with what ask finds out there.
+func fromGitHub[T any](ask func(context.Context) (T, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		slow(w)
+		found, err := ask(r.Context())
+		if err != nil {
+			fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, found)
+	}
 }
