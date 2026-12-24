@@ -208,27 +208,32 @@ func restartService(ctx context.Context, name string) error {
 	return windows.StartService(h, 0, nil)
 }
 
+// stopAndWait stops a service that may still be busy with something else. While
+// it starts, for example, it can't be stopped yet.
 func stopAndWait(ctx context.Context, h windows.Handle) error {
 	var st windows.SERVICE_STATUS
-	if err := windows.QueryServiceStatus(h, &st); err != nil {
-		return err
-	}
-	if st.CurrentState != windows.SERVICE_STOPPED && st.CurrentState != windows.SERVICE_STOP_PENDING {
-		if err := windows.ControlService(h, windows.SERVICE_CONTROL_STOP, &st); err != nil {
+	for asked := false; ; {
+		if err := windows.QueryServiceStatus(h, &st); err != nil {
 			return err
 		}
-	}
-	for st.CurrentState != windows.SERVICE_STOPPED {
+		switch st.CurrentState {
+		case windows.SERVICE_STOPPED:
+			return nil
+		case windows.SERVICE_RUNNING, windows.SERVICE_PAUSED:
+			if asked {
+				break
+			}
+			if err := windows.ControlService(h, windows.SERVICE_CONTROL_STOP, &st); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+				return err
+			}
+			asked = true
+		}
 		select {
 		case <-ctx.Done():
 			return errors.New("it doesn't stop")
 		case <-time.After(250 * time.Millisecond):
 		}
-		if err := windows.QueryServiceStatus(h, &st); err != nil {
-			return err
-		}
 	}
-	return nil
 }
 
 func startProgram(ctx context.Context, w Way) error {
