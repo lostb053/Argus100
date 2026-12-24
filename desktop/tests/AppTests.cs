@@ -298,7 +298,7 @@ public sealed class AppTests
         Click(w, "Back to now");
         await Until(() => Says(w, "All is well"));
         Assert.Equal(1, Rows()[0].Opacity);
-        Assert.NotEqual(Palette.Surface3, Rows()[^2].Background);
+        await Until(() => Rows()[^2].Background != Palette.Surface3); // it fades
         Click(w, "Show fewer");
         Assert.Equal(6, Rows().Count);
         w.Close();
