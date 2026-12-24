@@ -178,7 +178,7 @@ class SshSession(
                 }
                 local("\r\n\u001b[2m[session closed]\u001b[0m\r\n")
                 _state.value = State.CLOSED
-            } catch (e: Exception) {
+            } catch (e: Exception) { // jsch can throw more than its own, and here that would crash the app. skipcq: KT-W1009
                 if (e.javaClass.simpleName != "JSchChangedHostKeyException" && e.message?.contains("HostKey has been changed") != true) {
                     failed(e)
                     return@launch
@@ -230,6 +230,7 @@ class SshSession(
     }
 }
 
+private const val TYPE_AT = 4
 private const val STRICT = "StrictHostKeyChecking"
 private const val CONNECT_MILLIS = 15_000
 
@@ -252,7 +253,7 @@ internal fun readHostKey(host: String, port: Int, user: String): String {
 /** The command that shows the fingerprint of this key on the server itself. */
 fun fingerprintCommand(base64Key: String): String {
     // It starts with the name of its type, after four bytes with the length of that.
-    val start = runCatching { java.util.Base64.getDecoder().decode(base64Key).decodeToString(4, 11) }.getOrDefault("")
+    val start = runCatching { java.util.Base64.getDecoder().decode(base64Key).decodeToString(TYPE_AT, TYPE_AT + 7) }.getOrDefault("")
     val type = when (start) { "ssh-rsa" -> "rsa"; "ecdsa-s" -> "ecdsa"; else -> "ed25519" }
     return "ssh-keygen -lf /etc/ssh/ssh_host_${type}_key.pub"
 }

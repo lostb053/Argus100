@@ -212,15 +212,7 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
             dismissButton = { TextButton(onClick = { req.handler.cancel(); BrowserTabs.auth.value = null }) { Text("Cancel") } },
         )
     }
-    BrowserTabs.leave.value?.let { req ->
-        AlertDialog(
-            onDismissRequest = { BrowserTabs.leave.value = null },
-            title = { Text("Open another app?") },
-            text = { Text("${req.site} wants to open this link outside Argus:\n\n${req.link.toString().take(200)}") },
-            confirmButton = { TextButton(onClick = { BrowserTabs.leave.value = null; BrowserTabs.openOutside(ctx, req) }) { Text("Open") } },
-            dismissButton = { TextButton(onClick = { BrowserTabs.leave.value = null }) { Text("Stay here") } },
-        )
-    }
+    LeaveDialog()
     BrowserTabs.ssl.value?.let { req ->
         AlertDialog(
             onDismissRequest = { req.handler.cancel(); BrowserTabs.ssl.value = null },
@@ -231,6 +223,23 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
         )
     }
 }
+
+/** Asks before a page opens another app. */
+@Composable
+private fun LeaveDialog() {
+    val req = BrowserTabs.leave.value ?: return
+    val ctx = LocalContext.current
+    fun close() { BrowserTabs.leave.value = null }
+    AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text("Open another app?") },
+        text = { Text("${req.site} wants to open this link outside Argus:\n\n${req.link}", maxLines = LINK_LINES, overflow = TextOverflow.Ellipsis) },
+        confirmButton = { TextButton(onClick = { close(); BrowserTabs.openOutside(ctx, req) }) { Text("Open") } },
+        dismissButton = { TextButton(onClick = ::close) { Text("Stay here") } },
+    )
+}
+
+private const val LINK_LINES = 8
 
 private fun hostOf(url: String) = Uri.parse(url).host ?: url
 

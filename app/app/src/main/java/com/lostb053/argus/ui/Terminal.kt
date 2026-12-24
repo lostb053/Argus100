@@ -217,13 +217,14 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
     askPassword?.let { t ->
         PasswordDialog(t, onDismiss = { askPassword = null }) { pw, rem -> askPassword = null; vm.openTerminal(t, pw, rem) }
     }
-    if (session != null) NewKeyDialog(session, tab?.title.orEmpty())
+    NewKeyDialog(session, tab?.title.orEmpty())
     LaunchedEffect(inputView, tab?.id) { if (tab != null) inputView?.showKeyboard() }
 }
 
 /** Shows the key of a server that isn't known yet. Until a person agrees to it, no password or key is sent. */
 @Composable
-private fun NewKeyDialog(s: SshSession, name: String) {
+private fun NewKeyDialog(session: SshSession?, name: String) {
+    val s = session ?: return
     val key = s.newKey.collectAsState().value ?: return
     AlertDialog(
         onDismissRequest = s::distrust,
