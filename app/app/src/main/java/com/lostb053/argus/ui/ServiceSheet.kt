@@ -1,5 +1,6 @@
 package com.lostb053.argus.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -166,6 +167,7 @@ internal data class LogSearch(val words: String = "", val pattern: Boolean = fal
 }
 
 /** Starts at the end. Whoever reads further up stays there when more comes. */
+@SuppressLint("ProduceStateDoesNotAssignValue") // it does, but after a wait
 @Composable
 private fun Lines(page: LogPage, want: Regex?) {
     val text = page.text

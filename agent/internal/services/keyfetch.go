@@ -68,7 +68,7 @@ func (m *Monitor) fetchKey(ctx context.Context, s Service, h *Host, user, pass s
 		return "", "", "offline right now"
 	}
 	jar, _ := cookiejar.New(nil) // never fails without options
-	f := &fetcher{ctx: ctx, base: base, user: user, pass: pass, client: newClient(jar)}
+	f := &fetcher{ctx: ctx, base: base, user: user, pass: pass, client: keyClient(jar)}
 	defer f.client.CloseIdleConnections()
 	key, err := f.fetch(s.Type)
 	switch {
@@ -109,13 +109,33 @@ func (m *Monitor) keysFromProwlarr(ctx context.Context, d list, targets []Servic
 		if !st.Online {
 			continue
 		}
-		known := prowlarrApps(&fetcher{ctx: ctx, base: base, client: newClient(nil)}, key)
+		known := prowlarrApps(&fetcher{ctx: ctx, base: base, client: keyClient(nil)}, key)
 		for _, i := range missing {
 			if k := known[strconv.Itoa(targets[i].Port)+targets[i].Path]; UsableKey(k) {
 				keys[i], results[i].Message = k, "key saved (from Prowlarr)"
 			}
 		}
 	}
+}
+
+// errElsewhere means that a service answered with a redirect to another computer.
+var errElsewhere = errors.New("it redirects to another address, which must not get the login or key")
+
+// keyClient sends logins and keys, so it follows a redirect only on the same
+// computer, and never from HTTPS to plain HTTP.
+func keyClient(jar http.CookieJar) *http.Client {
+	c := newClient(jar)
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		last := via[len(via)-1].URL
+		if !strings.EqualFold(req.URL.Hostname(), last.Hostname()) || last.Scheme == "https" && req.URL.Scheme != "https" {
+			return errElsewhere
+		}
+		if len(via) >= 10 {
+			return errors.New("it redirects in circles")
+		}
+		return nil
+	}
+	return c
 }
 
 // fetcher talks to one service, keeping its session cookies.

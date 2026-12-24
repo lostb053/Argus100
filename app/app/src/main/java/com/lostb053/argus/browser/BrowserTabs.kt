@@ -40,6 +40,8 @@ class WebTab(val id: String = UUID.randomUUID().toString(), initialUrl: String =
 }
 
 data class AuthRequest(val host: String, val handler: HttpAuthHandler)
+/** A page wants to open [link], which belongs to another app. [site] is the page's. */
+data class LeaveRequest(val site: String, val link: Uri)
 data class SslRequest(val url: String, val error: String, val handler: SslErrorHandler)
 
 /** Browser tabs; WebViews live for the whole process so pages keep their state between screens. */
@@ -60,6 +62,7 @@ object BrowserTabs {
     val active = mutableStateOf<String?>(null)
     val auth = mutableStateOf<AuthRequest?>(null)
     val ssl = mutableStateOf<SslRequest?>(null)
+    val leave = mutableStateOf<LeaveRequest?>(null)
     var fileChooser: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean)? = null
     private var restored = false
 
@@ -111,6 +114,14 @@ object BrowserTabs {
         persist(ctx)
     }
 
+    /** Opens the link of [request] in the app it belongs to. */
+    fun openOutside(ctx: Context, request: LeaveRequest) {
+        // Browsable: only what an app offers to web pages.
+        val open = Intent(Intent.ACTION_VIEW, request.link).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // There may be no such app, or one that doesn't let others open it.
+        runCatching { ctx.startActivity(open) }.onFailure { Toast.makeText(ctx, "No app here opens that link", Toast.LENGTH_SHORT).show() }
+    }
+
     fun close(ctx: Context, id: String) {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
@@ -131,12 +142,14 @@ object BrowserTabs {
         val app = activity.applicationContext
         val wv = WebView(MutableContextWrapper(activity))
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            allowContentAccess = false
+            allowFileAccess = false
             builtInZoomControls = true
             displayZoomControls = false
             useWideViewPort = true
@@ -147,7 +160,8 @@ object BrowserTabs {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
                 if (u.scheme == "http" || u.scheme == "https") return false
-                try { view.context.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                // Only after a tap, and only once a person agrees.
+                if (request.hasGesture()) leave.value = LeaveRequest(Uri.parse(view.url.orEmpty()).host ?: "This page", u)
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { tab.url.value = url; tab.progress.floatValue = 0.1f }

@@ -453,7 +453,7 @@ function fetchKeysDialog() {
   const missing = check("Only services without a key", true);
   openDialog({
     title: "Fetch API keys",
-    content: [el("p", { class: "muted" }, "The login you use for these services' own web pages. Leave it empty for services that ask for none on your network. It is kept only for AdGuard Home and Navidrome, where it is the key."),
+    content: [el("p", { class: "muted" }, "The login you use for these services' own web pages. It is tried on each of them, so check first that their addresses are right. Leave it empty for services that ask for none on your network. It is kept only for AdGuard Home and Navidrome, where it is the key."),
       field("Username", user), field("Password", pass), missing.node],
     save: "Fetch",
     onSave: async () => {

@@ -459,3 +459,25 @@ func TestParseBackup(t *testing.T) {
 	s, _, _ := openTest(t)
 	must(t, s.Import(hosts, list))
 }
+
+// A login or key stays with the computer it is meant for.
+func TestKeysDoNotFollowRedirects(t *testing.T) {
+	var got []string
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = append(got, r.Header.Get("X-Api-Key")) }))
+	t.Cleanup(elsewhere.Close)
+	_, port, _ := net.SplitHostPort(elsewhere.Listener.Addr().String())
+	target := "http://localhost:" + port // the service is 127.0.0.1
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+
+	f := &fetcher{ctx: t.Context(), base: srv.URL, client: keyClient(nil)}
+	if _, _, err := f.do(http.MethodGet, "/", nil, map[string]string{"X-Api-Key": key32}); !errors.Is(err, errElsewhere) || len(got) != 0 {
+		t.Errorf("to another address: %v, sent %q", err, got)
+	}
+	target = elsewhere.URL
+	if _, _, err := f.do(http.MethodGet, "/", nil, map[string]string{"X-Api-Key": key32}); err != nil || len(got) != 1 {
+		t.Errorf("on the same computer: %v, sent %q", err, got)
+	}
+}

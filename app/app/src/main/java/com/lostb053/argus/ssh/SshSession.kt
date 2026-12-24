@@ -2,6 +2,7 @@ package com.lostb053.argus.ssh
 
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
+import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
@@ -26,9 +27,9 @@ class SshSession(
     private val user: String,
     private val password: String,
     private val privateKey: String,
-    /** Pinned host key (base64), or blank to trust and pin on first use. */
-    private val pinnedKey: String = "",
-    /** Called once with the server key after a first-use connection succeeds. */
+    /** Pinned host key (base64), or blank to have a person look at it first. See [newKey]. */
+    @Volatile private var pinnedKey: String = "",
+    /** Called with the server's key once a person has agreed to it. */
     private val onPinKey: (String) -> Unit = {},
 ) {
     enum class State { CONNECTING, CONNECTED, CLOSED, FAILED }
@@ -82,6 +83,10 @@ class SshSession(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** The key of a server that isn't known yet, until [trust] or [distrust] says whether it is the right one. Nothing is sent before. */
+    private val _newKey = MutableStateFlow<String?>(null)
+    val newKey: StateFlow<String?> = _newKey
+
     private fun local(text: String) {
         val b = text.toByteArray()
         synchronized(lock) { emulator.append(b, b.size) }
@@ -90,28 +95,70 @@ class SshSession(
 
     fun connect() {
         local("Connecting to $user@$host:$port…\r\n")
+        if (pinnedKey.isBlank()) meet() else logIn()
+    }
+
+    /** Asks a server that isn't known yet for its key, and hangs up. */
+    private fun meet() {
         scope.launch {
             try {
-                val jsch = JSch()
-                if (privateKey.isNotBlank()) {
-                    jsch.addIdentity("key", privateKey.trim().toByteArray(), null, password.takeIf { it.isNotEmpty() }?.toByteArray())
-                }
+                val key = readHostKey(host, port, user)
+                local("The server's key is new here: ${fingerprint(key)}\r\n")
+                _newKey.value = key
+            } catch (e: JSchException) {
+                failed(e)
+            }
+        }
+    }
+
+    /** The new key is the right one: remembers it, and logs in to the server that has it. */
+    fun trust() {
+        val key = _newKey.value ?: return
+        _newKey.value = null
+        pinnedKey = key
+        onPinKey(key)
+        logIn()
+    }
+
+    fun distrust() {
+        if (_newKey.value == null) return
+        _newKey.value = null
+        _error.value = "Not connected"
+        local("Not connected. Neither password nor key was sent.\r\n")
+        _state.value = State.FAILED
+    }
+
+    private fun failed(e: Exception) {
+        _error.value = e.message ?: e.javaClass.simpleName
+        local("\r\n\u001b[31mConnection failed: ${_error.value}\u001b[0m\r\n")
+        _state.value = State.FAILED
+    }
+
+    private fun JSch.addKey() {
+        if (privateKey.isBlank()) return
+        try {
+            addIdentity("key", privateKey.trim().toByteArray(), null, password.takeIf { it.isNotEmpty() }?.toByteArray())
+        } catch (e: JSchException) {
+            // What was typed may be the password of the server, not the passphrase of the key.
+            local("\u001b[2mThe private key was not used: ${e.message}\u001b[0m\r\n")
+        }
+    }
+
+    private fun logIn() {
+        scope.launch {
+            try {
+                val jsch = JSch().apply { addKey() }
                 val s = jsch.getSession(user, host, port)
                 if (password.isNotEmpty()) s.setPassword(password)
-                val pins = PinnedKeys(pinnedKey)
-                s.hostKeyRepository = pins
+                s.hostKeyRepository = PinnedKeys(pinnedKey)
                 s.setConfig(Properties().apply {
-                    // With our repository, "yes" means: unknown keys are accepted once (first use) and a changed key aborts before any password is sent.
-                    put("StrictHostKeyChecking", "yes")
+                    // Any key but the pinned one ends the connection before a password is sent.
+                    put(STRICT, "yes")
                     put("PreferredAuthentications", "publickey,keyboard-interactive,password")
                 })
                 s.serverAliveInterval = 30_000
-                s.connect(15_000)
+                s.connect(CONNECT_MILLIS)
                 session = s
-                if (pinnedKey.isBlank()) pins.seen?.let { k ->
-                    onPinKey(k)
-                    local("\u001b[2mHost key pinned: ${fingerprint(k)}\u001b[0m\r\n")
-                }
                 val ch = s.openChannel("shell") as ChannelShell
                 ch.setPtyType("xterm-256color", cols, rows, 0, 0)
                 ch.setEnv("LANG", "en_US.UTF-8")
@@ -131,11 +178,9 @@ class SshSession(
                 }
                 local("\r\n\u001b[2m[session closed]\u001b[0m\r\n")
                 _state.value = State.CLOSED
-            } catch (e: Exception) {
+            } catch (e: Exception) { // jsch can throw more than its own, and here that would crash the app. skipcq: KT-W1009
                 if (e.javaClass.simpleName != "JSchChangedHostKeyException" && e.message?.contains("HostKey has been changed") != true) {
-                    _error.value = e.message ?: e.javaClass.simpleName
-                    local("\r\n\u001b[31mConnection failed: ${_error.value}\u001b[0m\r\n")
-                    _state.value = State.FAILED
+                    failed(e)
                     return@launch
                 }
                 _error.value = "Host key changed"
@@ -179,9 +224,38 @@ class SshSession(
         try { channel?.disconnect() } catch (_: Exception) {}
         try { session?.disconnect() } catch (_: Exception) {}
         outgoing.close()
+        _newKey.value = null
         if (_state.value == State.CONNECTING || _state.value == State.CONNECTED) _state.value = State.CLOSED
         scope.cancel()
     }
+}
+
+private const val TYPE_AT = 4
+private const val STRICT = "StrictHostKeyChecking"
+private const val CONNECT_MILLIS = 15_000
+
+/** The key that a server shows. It is unknown here, which ends the connection before any login. */
+internal fun readHostKey(host: String, port: Int, user: String): String {
+    val keys = PinnedKeys("")
+    val s = JSch().getSession(user, host, port)
+    s.hostKeyRepository = keys
+    s.setConfig(STRICT, "yes")
+    try {
+        s.connect(CONNECT_MILLIS)
+    } catch (e: JSchException) {
+        if (keys.seen == null) throw e
+    } finally {
+        s.disconnect()
+    }
+    return keys.seen ?: throw JSchException("The server showed no key")
+}
+
+/** The command that shows the fingerprint of this key on the server itself. */
+fun fingerprintCommand(base64Key: String): String {
+    // It starts with the name of its type, after four bytes with the length of that.
+    val start = runCatching { java.util.Base64.getDecoder().decode(base64Key).decodeToString(TYPE_AT, TYPE_AT + 7) }.getOrDefault("")
+    val type = when (start) { "ssh-rsa" -> "rsa"; "ecdsa-s" -> "ecdsa"; else -> "ed25519" }
+    return "ssh-keygen -lf /etc/ssh/ssh_host_${type}_key.pub"
 }
 
 /** SHA256 fingerprint in OpenSSH format, so it can be compared with `ssh-keygen -lf`. */
@@ -190,13 +264,13 @@ fun fingerprint(base64Key: String): String = runCatching {
     "SHA256:" + java.util.Base64.getEncoder().withoutPadding().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(raw))
 }.getOrDefault("?")
 
-/** A one-key host key repository: trust on first use, then only the pinned key. */
+/** A one-key host key repository: only the pinned key will do. Without one none does, but [seen] tells what the server showed. */
 internal class PinnedKeys(private val pinned: String) : com.jcraft.jsch.HostKeyRepository {
     var seen: String? = null
     override fun check(host: String?, key: ByteArray?): Int {
         val k = java.util.Base64.getEncoder().encodeToString(key ?: return com.jcraft.jsch.HostKeyRepository.NOT_INCLUDED)
         lastOffered = k
-        if (pinned.isBlank()) { seen = k; return com.jcraft.jsch.HostKeyRepository.OK }
+        if (pinned.isBlank()) { seen = k; return com.jcraft.jsch.HostKeyRepository.NOT_INCLUDED }
         return if (k == pinned) com.jcraft.jsch.HostKeyRepository.OK else com.jcraft.jsch.HostKeyRepository.CHANGED
     }
     override fun add(hostkey: com.jcraft.jsch.HostKey?, ui: com.jcraft.jsch.UserInfo?) = Unit

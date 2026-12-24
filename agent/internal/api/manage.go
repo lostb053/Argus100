@@ -178,7 +178,17 @@ func onlyLocal(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// forwarding are the headers that proxies and tunnels add to what they pass on.
+var forwarding = []string{
+	"Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Server", "X-Original-Forwarded-For",
+	"X-Real-Ip", "X-Client-Ip", "X-Cluster-Client-Ip", "True-Client-Ip", "Cf-Connecting-Ip", "Cf-Ray", "Fly-Client-Ip", "Tailscale-User-Login",
+}
+
 func fromThisMachine(r *http.Request) bool {
+	// Behind a proxy on this computer, every visitor would look local.
+	if slices.ContainsFunc(forwarding, func(name string) bool { return len(r.Header.Values(name)) > 0 }) {
+		return false
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	ip := net.ParseIP(host)
 	if err != nil || ip == nil {

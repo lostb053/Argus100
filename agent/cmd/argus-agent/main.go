@@ -286,6 +286,7 @@ func (a *agent) serve(ctx context.Context) error {
 	srv := &http.Server{
 		Handler:           api.Handler(a.poller, logs, svc, a.cfg.Token, version, time.Now()),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second, // with the body, so that a slow one can't hold a connection open
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

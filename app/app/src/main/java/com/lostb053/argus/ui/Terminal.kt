@@ -3,6 +3,7 @@ package com.lostb053.argus.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.PersistableBundle
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
@@ -73,6 +74,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.lostb053.argus.R
 import com.lostb053.argus.ssh.SshSession
 import com.lostb053.argus.ssh.Sessions
+import com.lostb053.argus.ssh.fingerprint
+import com.lostb053.argus.ssh.fingerprintCommand
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Menu
@@ -141,7 +144,7 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                             })
                             DropdownMenuItem(text = { Text("Copy all output") }, onClick = {
                                 menu = false
-                                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("terminal", session.transcript()))
+                                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(secretClip("terminal", session.transcript()))
                                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
                             })
                             DropdownMenuItem(text = { Text("Reconnect") }, onClick = {
@@ -214,7 +217,35 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
     askPassword?.let { t ->
         PasswordDialog(t, onDismiss = { askPassword = null }) { pw, rem -> askPassword = null; vm.openTerminal(t, pw, rem) }
     }
+    NewKeyDialog(session, tab?.title.orEmpty())
     LaunchedEffect(inputView, tab?.id) { if (tab != null) inputView?.showKeyboard() }
+}
+
+/** Shows the key of a server that isn't known yet. Until a person agrees to it, no password or key is sent. */
+@Composable
+private fun NewKeyDialog(session: SshSession?, name: String) {
+    val s = session ?: return
+    val key = s.newKey.collectAsState().value ?: return
+    AlertDialog(
+        onDismissRequest = s::distrust,
+        title = { Text("Is this the right server?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("This phone doesn't know $name yet. The server showed this fingerprint:")
+                Text(fingerprint(key), fontFamily = TermFont, fontWeight = FontWeight.Bold)
+                Text("To be sure, compare it with what this command shows on the server itself:", style = MaterialTheme.typography.bodySmall)
+                Text(fingerprintCommand(key), fontFamily = TermFont, style = MaterialTheme.typography.bodySmall)
+                Text("Your password or key is only sent once you agree. Argus then remembers this server.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = s::trust) { Text("Yes, connect") } },
+        dismissButton = { TextButton(onClick = s::distrust) { Text("Cancel") } },
+    )
+}
+
+/** Text that may hold secrets: Android 13 and later doesn't show it when it is copied. */
+private fun secretClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
+    description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
 }
 
 /** Sticky modifiers from the extra-keys row. */
