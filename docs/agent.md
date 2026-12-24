@@ -69,10 +69,12 @@ If a collection fails, the last good data is kept and marked: `ok: false`, the `
 | `GET /v1/reliability` | `Authorization: Bearer <token>` | how often each route broke, over 24 h, 7 days and 30 days |
 | `GET /v1/services` | `Authorization: Bearer <token>` | your services with state and uptime, and the user, address and port of each SSH host. No API keys, SSH keys or passwords. |
 | `GET /v1/keys` | `Authorization: Bearer <token>` | shared API keys and SSH keys, encrypted; 403 while sharing is off |
-| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again; 403 while that is off |
+| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, or `do` one of `start`, `restart`, `stop`, `auto-on` and `auto-off`; 403 while that is off |
+| `GET /v1/controls/{id}` | `Authorization: Bearer <token>` | how a service runs, what can be done with it, and the names of its logs |
+| `POST /v1/log` | `Authorization: Bearer <token>`, and proof of being paired | the end of one log, encrypted |
 | `GET /` | the page asks for the token | the page |
 
-Changing services and checks, switching fixes on, fetching keys and pairing only work from the agent's own computer; the routes are listed in [manage.go](../agent/internal/api/manage.go), [checks.go](../agent/internal/api/checks.go) and [fixes.go](../agent/internal/api/fixes.go).
+Changing services and checks, switching fixes on, fetching keys and pairing only work from the agent's own computer; the routes are listed in [manage.go](../agent/internal/api/manage.go), [checks.go](../agent/internal/api/checks.go), [fixes.go](../agent/internal/api/fixes.go) and [controls.go](../agent/internal/api/controls.go).
 
 Hosts are polled in the background on a fixed interval, so a request never waits on a slow host.
 
@@ -135,15 +137,48 @@ The addresses are opened from the agent's own network. Where a login is only ask
 
 Switch on **Settings > Fixes** in the window, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
 
-- **Nothing starts by itself.** Somebody has to ask for it, and the agent never ends a program: one that still runs but doesn't answer is left alone. Containers and services are restarted.
+Click a service in the window, or tap it in Argus, to start, restart or stop it at any time.
+
+- **Nothing starts by itself** unless you [switch that on](#starting-by-itself) for a service.
+- **Programs that hang.** One that still runs but doesn't answer is left alone until you press **Restart** or **Stop**. It is then asked to close, and ended if it can't be asked or takes longer than 10 seconds.
 - **Afterwards** the agent waits up to a minute for an answer and says how it went. Both good and bad ends show up when you look back.
 - **Programs on Windows** are started in the same folder with the same options, if they ran as the agent's own user.
-- **Services on Windows** need an administrator, unless the agent runs as a service itself. The agent shows a command that allows it exactly these restarts.
+- **Services on Windows** need an administrator, unless the agent runs as a service itself. The agent shows a command that allows it exactly these services.
 - **Containers** need [Docker switched on](#containers-and-services) for their host.
-- **Services on Linux** are restarted by root. The agent shows a command that allows it exactly the restarts it needs. Run it once on that machine; it puts the rule in `/etc/sudoers.d/argus-agent-fixes`, and deleting that file takes it back. Services of the agent's own user need no rule. A program that neither systemd nor Docker looks after can't be started again.
+- **Services on Linux** are restarted by root. The agent shows a command that allows it to restart and stop exactly these services. Run it once on that machine; it puts the rule in `/etc/sudoers.d/argus-agent-fixes`, and deleting that file takes it back. Services of the agent's own user need no rule. A program that neither systemd nor Docker looks after can't be started again.
 - **How things run** can include passwords, since some programs take them as options. It is kept encrypted, is left out of backups, and is forgotten when you switch this off.
 
 A phone has to prove that it was paired. The agent gives it a word that is good for one minute and one use, and the phone signs it, together with what it wants started, with a key made from the pairing secret. The token alone starts nothing.
+
+### Choosing how a service runs
+
+The agent finds most of this out. Where it doesn't, or is wrong, click the service and then **Change**:
+
+- **Program:** its file. The agent suggests what runs now and what it finds in the usual places. If it takes options and the agent never saw it run, add them.
+- **Service:** a systemd unit or a Windows service from the list, the closest names first.
+- **Container:** one from the list, again with the closest names first.
+
+What you choose stays until you change it, and is part of backups. In a terminal, that is `argus-agent runs NAME program FILE`, `service NAME`, `container NAME`, or `auto` to have it found out again.
+
+### Starting by itself
+
+With **Start it again by itself**, the agent starts a service 10 seconds after it noticed that it stopped. Services are checked once a minute, so it can take that much longer until it notices.
+
+- It tries three times at most. If the service still isn't well, Argus says so and leaves it alone until it runs again.
+- What you stop in Argus stays off. So does what wasn't running when the agent started.
+- A container or service that runs but doesn't answer is restarted once it counts as down. A program is never ended by itself.
+
+### Logs
+
+A container brings its own log, and a systemd unit its journal. For everything else, link log files under **Change**. A folder stands for the newest log in it, and so does a name with a `*`. The agent suggests what it finds beside the program and in the usual places.
+
+It shows the last 500 lines of a container or unit and the last 128 KB of a file. It reads only the files that you linked, and changes nothing about them. A phone gets a log encrypted, with a key made from the pairing secret.
+
+### From a Compose file
+
+**Services > More > Fill in from a Compose file** reads a `docker-compose.yml` and matches its entries to your services by port and name. You see the matches first and can change each one. Saving them links every service to its container, and to the log files it finds in the folders that the container shares with the host. What you had chosen by hand stays, unless you pick it in the list. The Compose file itself isn't changed.
+
+`argus-agent compose FILE` lists the matches in a terminal, and `-use` takes them over.
 
 ## Command line
 
@@ -156,6 +191,9 @@ sudo argus-agent find -add                       # services at their usual ports
 sudo argus-agent service add Blog -host Server -port 8080
 sudo argus-agent service edit Sonarr -key        # asks for the key
 sudo argus-agent address move Server 10.8.0.2 1  # try this one first
+sudo argus-agent runs Blog container blog        # how it runs, if the agent can't tell
+sudo argus-agent runs Blog -restart on           # start it again by itself
+sudo argus-agent log Blog                        # the end of its log
 sudo argus-agent pair                            # the QR code, in the terminal
 ```
 
