@@ -18,6 +18,7 @@ const (
 	// The agent started it because someone asked for that, or could not.
 	EventFix     = "fix"
 	EventUnfixed = "unfixed"
+	EventStopped = "stopped"
 	// The agent itself stopped looking, or started again.
 	EventAsleep = "asleep"
 	EventAwake  = "awake"

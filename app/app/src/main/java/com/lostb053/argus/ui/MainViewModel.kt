@@ -13,6 +13,7 @@ import com.lostb053.argus.net.AgentCatalog
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.Merged
 import com.lostb053.argus.net.Away
+import com.lostb053.argus.net.Controls
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Eyes
 import com.lostb053.argus.net.Fix
@@ -429,6 +430,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _alerts.value = on
         scheduleBackground()
     }
+
+    /** What the agents can do with a single service, for the sheet about it. */
+    val handling = Handling(viewModelScope, find = { id ->
+        Controls.behind(_config.value, catalogs, id) { _status.value[it]?.url }
+    }, done = {
+        refreshJob?.join() // it may have looked before
+        refresh()
+    })
 
     fun runAction(service: Service, action: QuickAction, onResult: (String) -> Unit) {
         val base = _status.value[service.id]?.url

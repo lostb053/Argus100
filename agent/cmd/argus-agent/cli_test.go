@@ -37,7 +37,7 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
 			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "checks": (*cli).checks,
-			"fixes": (*cli).fixes, "fix": (*cli).fix}[args[0]]
+			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
 	}
@@ -150,6 +150,17 @@ func TestFixCommands(t *testing.T) {
 		{[]string{"fix", "shop"}, "!doesn't know how"},
 		{[]string{"fix", "nobody"}, "!there is no"},
 		{[]string{"fix"}, "!argus-agent help"},
+		{[]string{"fix", "shop", "explode"}, "!argus-agent help"},
+		{[]string{"runs", "shop"}, "can't run anything on this machine"},
+		{[]string{"runs", "shop", "container", "x"}, "!can't run anything on this machine"},
+		{[]string{"runs", "shop", "magic", "x"}, "!argus-agent help"},
+		{[]string{"runs", "shop", "-restart", "maybe"}, "!on or off"},
+		{[]string{"runs", "shop", "-restart", "on"}, "by itself when it stops"},
+		{[]string{"runs", "shop", "-log", "shop.log"}, "!not the whole path"},
+		{[]string{"runs", "shop", "-log", "/var/log/shop.log", "-log", "/x.log"}, "/x.log"},
+		{[]string{"runs", "shop", "-no-logs"}, "by itself when it stops"},
+		{[]string{"log", "shop"}, "!no log"},
+		{[]string{"compose", "x.yaml", "-host", "server"}, "!can't read files on this machine"},
 		{[]string{"fixes", "off"}, "starts nothing again"},
 	} {
 		out, err := run("", step.args...)

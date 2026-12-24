@@ -17,7 +17,9 @@ import (
 
 // registerFixes adds the route to get something going again:
 //
-//	POST /v1/fix            what, by the key of its problem; answers when it is well
+//	POST /v1/fix            what, by the key of its problem; answers when it is well.
+//	                        With do, it is started, stopped or restarted, problem or
+//	                        not, or a service set to start again by itself
 //	POST /v1/fix/challenge  what a phone has to sign for that
 //
 // and, only for requests from the agent's own computer:
@@ -53,12 +55,14 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 	})
 
 	asked := &challenges{now: time.Now, open: map[string]time.Time{}}
+	s.registerControls(handle, local, asked)
 	handle("POST /v1/fix/challenge", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"challenge": asked.next()})
 	})
 	handle("POST /v1/fix", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Key       string
+			Do        string
 			Challenge string
 			Proof     []byte
 		}
@@ -68,7 +72,7 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 		from := ""
 		if !fromThisMachine(r) {
 			from = fix.FromPhone
-			if !asked.use(in.Challenge) || !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, in.Key) {
+			if !asked.use(in.Challenge) || !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking(in.Key, in.Do)) {
 				fail(w, http.StatusForbidden, "only a phone that was paired with the agent's code may do that; pair it again")
 				return
 			}
@@ -76,7 +80,7 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 		slow(w)
 		ctx, cancel := context.WithTimeout(r.Context(), slowTimeout-10*time.Second)
 		defer cancel()
-		text, err := s.Fixes.Fix(ctx, in.Key, from)
+		text, err := s.do(ctx, in.Key, in.Do, from)
 		switch {
 		case errors.Is(err, fix.ErrOff):
 			fail(w, http.StatusForbidden, err.Error())

@@ -28,6 +28,7 @@ const (
 	SecretMachineKey = "machine-key:"  // and a host's name in the config: its SSH private key
 	SecretHostKey    = "machine-host:" // likewise: its line in known_hosts
 	SecretWays       = "ways"          // how things run, for starting them again
+	SecretChoices    = "choices"       // what people set about that; there may be passwords in the options of a program
 )
 
 // create makes the database under another name first, so it is either complete

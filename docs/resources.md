@@ -19,4 +19,6 @@ Measured on 22 December 2026 with a build of 1.1 on a Windows 11 PC with 12 thre
 
 Version 1.2 needs about the same. On 23 December 2026 it ran on that PC next to 1.1, with the same settings and fixes switched on. Over the same two minutes it took 0.29% of a core itself, against 0.46%, and had 101 MB in use, against 99 MB. It had been running for only eight minutes and showed no icon.
 
+Version 1.3 took 0.40% of a core over two minutes on 24 December 2026, shortly after it started, against 0.17% to 0.27% for 1.2, which had been running for four hours with fixes switched off. It had 117 MB in use, 83 MB of that its own; 1.2 had 62 MB, and 86 MB of its own.
+
 Every CI run prints what a fresh agent uses on Linux and Windows, in the jobs "agent installs (Linux)" and "installer".

@@ -128,6 +128,9 @@ func TestFixProof(t *testing.T) {
 	if got := base64.StdEncoding.EncodeToString(fixProof(secret, "CHALLENGE", "service:shop")); got != "0ARYmhpevbJwmy2I+ZXqr8Z10Dx6/PwJ0Mmtu5Hx/ro=" {
 		t.Errorf("got %s", got)
 	}
+	if got := base64.StdEncoding.EncodeToString(fixProof(secret, "CHALLENGE", "service:shop\x00restart")); got != "7oMUX8HUDVyQbM8ri3XBoT4lKHLrdtFnrVUzcnaML64=" {
+		t.Errorf("proof of more = %s", got)
+	}
 }
 
 func TestChallenges(t *testing.T) {

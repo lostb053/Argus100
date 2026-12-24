@@ -1,6 +1,8 @@
 package main
 
 import (
+	"slices"
+
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
 )
@@ -67,16 +69,20 @@ func (c *cli) showFixes(l fix.List) error {
 
 // fix starts one thing again.
 func (c *cli) fix(args []string) error {
-	if len(args) != 1 {
+	if len(args) < 1 || len(args) > 2 || len(args) == 2 && !slices.Contains([]string{"start", "stop", "restart"}, args[1]) {
 		return errUsage
+	}
+	what := ""
+	if len(args) == 2 {
+		what = args[1]
 	}
 	key, err := c.whatToFix(args[0])
 	if err != nil {
 		return err
 	}
 	var out struct{ Text string }
-	c.say("Starting it. That can take a minute.")
-	if err := c.c.do("POST", "/v1/fix", map[string]string{"key": key}, &out); err != nil {
+	c.say("That can take a minute.")
+	if err := c.c.do("POST", "/v1/fix", map[string]string{"key": key, "do": what}, &out); err != nil {
 		return err
 	}
 	c.say("%s.", out.Text)

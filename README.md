@@ -16,7 +16,8 @@ You can use the app on its own. With the agent, you scan one QR code instead of 
 
 - **A hundred eyes.** Every service, machine, disk and container is a feather that lights up. It turns amber or red when something is wrong, and free places stay grey.
 - **Rewind.** Drag the waveform of the last day, week or month to see how everything was at that moment: what went down, came back, restarted or got an update.
-- **Going again with one tap.** Start a service that stopped, from its row or right from the alert. The agent finds out by itself how your programs, services and containers run. This is off until you switch it on.
+- **Going again with one tap.** Start, restart or stop a service, or start it right from the alert. The agent finds out how your programs, system services and containers run, or you choose it yourself. If you like, it starts a service again 10 seconds after it stopped. All of this is off until you switch it on.
+- **Logs at hand.** Read the end of a container's log or of any log file from the service it belongs to, on the phone too.
 - **Trouble that makes no sound.** Argus tells you when an address no longer asks for a login, when a backup no longer gets new files, and when a disk will be full within a week.
 - **"Your VPN is off."** When you are out and can't reach home, the app says so instead of showing everything as down. With WireGuard, it can switch the tunnel on for you.
 
@@ -31,6 +32,10 @@ The agent has a window of its own on Windows:
 <p>
   <img src="docs/pictures/machines.png" width="49%" alt="One machine: disks, drive health and containers">
   <img src="docs/pictures/services.png" width="49%" alt="Services with their last 24 hours">
+</p>
+<p>
+  <img src="docs/pictures/service.png" width="49%" alt="One service: its last day, what it can be asked to do, and how it runs">
+  <img src="docs/pictures/logs.png" width="49%" alt="The log of a service, with warnings and errors in colour">
 </p>
 
 ## Download
@@ -62,7 +67,7 @@ Both can update themselves from their settings.
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
-To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
+To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
 
 Everything else about the agent is in [docs/agent.md](docs/agent.md).
 
@@ -72,6 +77,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 
 ## Using the app
 
+- **Services:** tap one to see how it is doing, what it can be asked to do, how it runs, and its logs.
 - **Rearrange:** hold a card and move it. Hold it and let go to edit it.
 - **Addresses:** a host can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
 - **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Where the agent may start things again, the alert has a button for it.
@@ -85,7 +91,8 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 - There is no account and no tracking. The app talks to your own servers, and to GitHub when you check for updates.
 - Keys and passwords are stored encrypted on the phone. Backups are encrypted with a password you choose.
 - The agent shares API and SSH keys with your phone only if you switch that on. They travel encrypted.
-- The agent starts nothing by itself, and ends no program. Only phones that scanned its code can ask it to, and only once you allowed that on its own computer.
+- The agent starts, stops and restarts nothing until you allow that on its own computer. After that, only you and phones that scanned its code can ask it to. It starts something by itself only where you switched that on.
+- Logs travel to the phone encrypted, and only to phones that scanned its code.
 - The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional.
 
 ## Building
@@ -96,7 +103,7 @@ cd agent && go build ./cmd/argus-agent          # needs Go
 cd desktop && dotnet publish -r win-x64         # the Windows app; needs .NET 10 and the C++ build tools
 ```
 
-Pushing a tag such as `v1.2.0` builds and publishes a release.
+Pushing a tag such as `v1.3.0` builds and publishes a release.
 
 ## Licence
 

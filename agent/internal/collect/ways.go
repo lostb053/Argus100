@@ -355,7 +355,7 @@ func sudoArgs(s string) *regexp.Regexp {
 const linuxAllowScript = `id -un; command -v systemctl`
 
 // allowCommand gives sudo a rule that lets the user of linuxAllowScript restart
-// these services, and nothing else. It has a file of its own, as the rule for
+// and stop these services, and nothing else. It has a file of its own, as the rule for
 // drive health has one, and counts only once visudo finds no mistake in it.
 func allowCommand(out string, services []string) (string, error) {
 	user, systemctl, ok := strings.Cut(strings.TrimSpace(out), "\n")
@@ -363,12 +363,12 @@ func allowCommand(out string, services []string) (string, error) {
 		return "", errWay
 	}
 	escape := strings.NewReplacer(`\`, `\\`, `,`, `\,`, `:`, `\:`, `=`, `\=`)
-	commands := make([]string, len(services))
-	for i, name := range services {
+	var commands []string
+	for _, name := range services {
 		if !safeName.MatchString(name) {
 			return "", errWay
 		}
-		commands[i] = systemctl + " restart " + escape.Replace(name)
+		commands = append(commands, systemctl+" restart "+escape.Replace(name), systemctl+" stop "+escape.Replace(name))
 	}
 	rule := fmt.Sprintf("%s ALL=(root) NOPASSWD: %s", escape.Replace(user), strings.Join(commands, ", "))
 	return "printf '%s\\n' " + quote(rule) + " | sudo sh -c 'f=/etc/sudoers.d/argus-agent-fixes; cat >$f.new && chmod 440 $f.new && visudo -cf $f.new && mv $f.new $f'", nil

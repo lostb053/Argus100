@@ -51,6 +51,7 @@ class FixesTest {
     @Test fun provesThatItWasPaired() {
         val secret = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { it.toByte() })
         assertEquals("0ARYmhpevbJwmy2I+ZXqr8Z10Dx6/PwJ0Mmtu5Hx/ro=", Base64.getEncoder().encodeToString(Fixes.proof(secret, "CHALLENGE", "service:shop")))
+        assertEquals("7oMUX8HUDVyQbM8ri3XBoT4lKHLrdtFnrVUzcnaML64=", Base64.getEncoder().encodeToString(Fixes.proof(secret, "CHALLENGE", "service:shop\u0000restart")))
     }
 
     @Test fun needsThePairingCode() {

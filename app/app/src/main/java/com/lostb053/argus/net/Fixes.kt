@@ -60,17 +60,28 @@ object Fixes {
         return out
     }
 
-    /** Has the [agent] at [base] do something about [key], and waits for up to a minute and a half to hear how it went. */
-    fun ask(base: String, agent: Service, key: String): Outcome {
+    /**
+     * Has the [agent] at [base] do something about [key], and waits for up to a minute and a half to hear how it went.
+     * Without [what] that is whatever gets it going again.
+     */
+    fun ask(base: String, agent: Service, key: String, what: String = ""): Outcome {
+        val about = JSONObject().put("key", key)
+        if (what.isNotEmpty()) about.put("do", what)
+        return signed(base, agent, if (what.isEmpty()) key else "$key\u0000$what") { proof ->
+            proof.keys().forEach { about.put(it, proof.get(it)) }
+            Agent.attempt("starting something") { answer(StatusChecker.post("$base/v1/fix", about.toString(), Agent.auth(agent.apiKey), PATIENCE_SECONDS), "text") }
+                ?: Outcome(false, "The connection to the agent broke off. It may be done all the same.")
+        }
+    }
+
+    /** Asks the [agent] for a challenge, and hands the proof that this phone may ask for [what] to [send]. */
+    internal fun signed(base: String, agent: Service, what: String, send: (JSONObject) -> Outcome): Outcome {
         if (agent.pairing.isBlank()) return Outcome(false, "Only a phone that was paired with the agent's code may do that. Scan the code once more, under Settings.")
-        val auth = Agent.auth(agent.apiKey)
-        val given = Agent.attempt("asking to start something") { answer(StatusChecker.post("$base/v1/fix/challenge", "{}", auth), "challenge") }
+        val given = Agent.attempt("asking to do something") { answer(StatusChecker.post("$base/v1/fix/challenge", "{}", Agent.auth(agent.apiKey)), "challenge") }
             ?: return Outcome(false, "The agent doesn't answer right now.")
         if (!given.well) return given
-        val proof = Base64.getEncoder().encodeToString(proof(agent.pairing, given.text, key))
-        val body = JSONObject().put("key", key).put("challenge", given.text).put("proof", proof).toString()
-        return Agent.attempt("starting something") { answer(StatusChecker.post("$base/v1/fix", body, auth, PATIENCE_SECONDS), "text") }
-            ?: Outcome(false, "The connection to the agent broke off. It may be starting all the same.")
+        val proof = Base64.getEncoder().encodeToString(proof(agent.pairing, given.text, what))
+        return send(JSONObject().put("challenge", given.text).put("proof", proof))
     }
 
     /**
@@ -81,7 +92,7 @@ object Fixes {
         hmac(derive(secret, ByteArray(HASH_BYTES), PURPOSE), "$challenge\u0000$key".toByteArray())
 
     /** What the agent says under [name], or why it doesn't want to. */
-    private fun answer(answer: Pair<Int, String?>, name: String): Outcome {
+    internal fun answer(answer: Pair<Int, String?>, name: String): Outcome {
         val (code, body) = answer
         val said = try { JSONObject(body.orEmpty()) } catch (_: JSONException) { JSONObject() }
         return if (code in 200..299) Outcome(true, said.getString(name))
