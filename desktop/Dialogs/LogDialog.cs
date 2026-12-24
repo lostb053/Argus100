@@ -2,23 +2,29 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace Argus.Desktop.Dialogs;
 
 /// <summary>The end of a service's logs, which goes on while it is open.</summary>
-sealed partial class LogDialog : UserControl
+sealed class LogDialog : UserControl
 {
     static readonly TimeSpan Every = TimeSpan.FromSeconds(5);
 
     readonly Session session;
     readonly string id;
     readonly List<LogName> logs;
-    readonly SelectableTextBlock text = new() { FontFamily = Palette.Mono, FontSize = 12, LineHeight = 18, Foreground = Palette.InkMuted, TextWrapping = TextWrapping.Wrap };
+    // A pattern that takes longer than this for one line would freeze the window.
+    static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(100);
+
+    readonly LogPaper text = new() { FontFamily = Palette.Mono, FontSize = 12, LineHeight = 20, Padding = new Thickness(14, 0), Foreground = Palette.InkMuted, TextWrapping = TextWrapping.Wrap };
     readonly ScrollViewer paper;
     readonly TextBox search = Ui.Input("", "Only lines with");
+    readonly TextBlock count = Ui.Label("", "muted small");
+    readonly Button pattern;
+    bool patterns;
     readonly DispatcherTimer timer;
     string said = "";
     int chosen;
@@ -30,16 +36,28 @@ sealed partial class LogDialog : UserControl
         paper = new ScrollViewer { Content = text, Height = 440 };
         var tabs = Ui.Choice(logs.Select(l => l.Name), 0, i =>
         {
-            (chosen, said, text.Text) = (i, "", "");
+            (chosen, said) = (i, "");
+            text.Say("");
             _ = Read(true);
         });
         tabs.IsVisible = logs.Count > 1;
-        search.Width = 200;
+        search.Width = 240;
+        count.VerticalAlignment = VerticalAlignment.Center;
+        pattern = Ui.Button(".*", () =>
+        {
+            patterns = !patterns;
+            pattern!.Classes.Set("primary", patterns);
+            search.PlaceholderText = patterns ? "Lines that match, like 5\\d\\d|timeout" : "Only lines with";
+            Show(true);
+        });
+        pattern.FontFamily = Palette.Mono;
+        AutomationProperties.SetName(pattern, "Regular expression");
+        ToolTip.SetTip(pattern, "Search with a regular expression");
         AutomationProperties.SetName(search, "Only lines with");
         search.TextChanged += (_, _) => Show(true);
         AutomationProperties.SetName(text, "Log");
-        Content = Ui.Column(12, Ui.Spread(tabs, search),
-            new Border { Child = paper, Background = Palette.Canvas, BorderBrush = Palette.Hairline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10) });
+        Content = Ui.Column(12, Ui.Spread(tabs, count, search, pattern),
+            new Border { Child = paper, Background = Palette.Canvas, BorderBrush = Palette.Hairline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0, 10), ClipToBounds = true });
         timer = new DispatcherTimer(Every, DispatcherPriority.Background, (_, _) => _ = Read(false));
     }
 
@@ -84,7 +102,11 @@ sealed partial class LogDialog : UserControl
         }
         catch (Exception e) when (Sheet.Expected(e))
         {
-            if (which == chosen) (said, text.Text) = ("", Sheet.Explain(e));
+            if (which == chosen)
+            {
+                (said, count.Text) = ("", "");
+                text.Say(Sheet.Explain(e));
+            }
         }
         finally { asking = false; }
         if (which != chosen) await Read(true); // another one was chosen meanwhile
@@ -95,20 +117,23 @@ sealed partial class LogDialog : UserControl
     {
         toEnd |= paper.Offset.Y >= paper.Extent.Height - paper.Viewport.Height - 30;
         var want = (search.Text ?? "").Trim();
-        var lines = said.Split('\n').Where(l => want.Length == 0 || l.Contains(want, StringComparison.CurrentCultureIgnoreCase)).ToList();
-        var inlines = new InlineCollection();
-        foreach (var l in lines) inlines.Add(new Run(l + "\n") { Foreground = Colour(l) });
-        if (said.Length == 0) inlines.Add(new Run("There is nothing in it yet."));
-        else if (lines.Count == 0) inlines.Add(new Run("No line has that."));
-        text.Inlines = inlines;
+        count.Text = "";
+        if (said.Length == 0)
+        {
+            text.Say("There is nothing in it yet.");
+            return;
+        }
+        try
+        {
+            var wanted = want.Length == 0 ? null : new Regex(patterns ? want : Regex.Escape(want), RegexOptions.IgnoreCase, Patience);
+            var all = said.TrimEnd('\n').Split('\n');
+            var lines = wanted is null ? all : [.. all.Where(l => wanted.IsMatch(l))];
+            if (lines.Length == 0) text.Say("No line has that.");
+            else text.Show(lines, wanted);
+            if (wanted is not null) count.Text = $"{Text.Plain(lines.Length)} of {Text.Count(all.Length, "line")}";
+        }
+        catch (RegexParseException) { text.Say("That isn't a complete regular expression yet."); }
+        catch (RegexMatchTimeoutException) { text.Say("That regular expression takes too long. Try a simpler one."); }
         if (toEnd) Dispatcher.UIThread.Post(paper.ScrollToEnd, DispatcherPriority.Loaded);
     }
-
-    static IBrush Colour(string line) => Bad().IsMatch(line) ? Palette.Red : Worrying().IsMatch(line) ? Palette.Amber : Palette.InkMuted;
-
-    [GeneratedRegex(@"\b(error|fatal|critical|panic|ERR|exception)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex Bad();
-
-    [GeneratedRegex(@"\b(warn|warning|WRN)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex Worrying();
 }

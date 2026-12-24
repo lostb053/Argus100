@@ -36,12 +36,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,9 @@ import com.lostb053.argus.net.Control
 import com.lostb053.argus.net.Deed
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.LogName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** How a service runs, with everything its agent can do about that. [mending] is set when a button to start it is above already. */
 @Composable
@@ -131,52 +138,79 @@ internal fun LogSheet(name: String, logs: List<LogName>, page: LogPage, onPick: 
 }
 
 @Composable
-internal fun LogPart(name: String, logs: List<LogName>, page: LogPage, onPick: (String) -> Unit) {
-    var search by remember { mutableStateOf("") }
+internal fun LogPart(name: String, logs: List<LogName>, page: LogPage, onPick: (String) -> Unit, first: LogSearch = LogSearch()) {
+    var search by remember { mutableStateOf(first) }
+    val want = remember(search) { runCatching { search.regex() } }
     Column(Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp).navigationBarsPadding()) {
         Text("Logs of $name", style = MaterialTheme.typography.titleLarge, color = Tok.Ink)
         if (logs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             logs.forEach { l -> FilterChip(selected = l.id == page.id, onClick = { onPick(l.id) }, label = { Text(l.name) }) }
         }
-        OutlinedTextField(search, { search = it }, label = { Text("Only lines with") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).background(Tok.Canvas, RoundedCornerShape(10.dp)).padding(10.dp)) { Lines(page, search.trim()) }
+        OutlinedTextField(
+            search.words, { search = search.copy(words = it) }, singleLine = true, isError = want.isFailure, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            label = { Text(if (want.isFailure) "Not a complete regular expression yet" else if (search.pattern) "Lines that match" else "Only lines with") },
+            trailingIcon = {
+                FilterChip(selected = search.pattern, onClick = { search = search.copy(pattern = !search.pattern) }, label = { Text(".*", fontFamily = Mono) },
+                    modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Regular expression" })
+            },
+        )
+        Box(Modifier.fillMaxWidth().weight(1f).background(Tok.Canvas, RoundedCornerShape(10.dp)).padding(vertical = 8.dp)) { Lines(page, want.getOrNull()) }
         Spacer(Modifier.height(12.dp))
     }
 }
 
+/** What is looked for in a log. */
+internal data class LogSearch(val words: String = "", val pattern: Boolean = false) {
+    /** Null to have every line. Throws while a pattern isn't complete. */
+    fun regex(): Regex? = words.trim().takeIf { it.isNotEmpty() }?.let { Regex(if (pattern) it else Regex.escape(it), RegexOption.IGNORE_CASE) }
+}
+
 /** Starts at the end. Whoever reads further up stays there when more comes. */
 @Composable
-private fun Lines(page: LogPage, search: String) {
+private fun Lines(page: LogPage, want: Regex?) {
     val text = page.text
-    val lines = remember(text, search) { text.orEmpty().lines().filter { search.isEmpty() || it.contains(search, ignoreCase = true) } }
+    // A pattern can take its time, and the screen shouldn't wait for it.
+    val lines by produceState<List<LogLine>?>(null, text, want) {
+        value = withContext(Dispatchers.Default) {
+            try {
+                logLines(text.orEmpty(), want) { ensureActive() }
+            } catch (_: StackOverflowError) { // Android's way to say that a pattern has too many ways to match
+                emptyList()
+            }
+        }
+    }
+    val now = lines
     val said = when {
-        text == null -> "Reading it…"
+        text == null || now == null -> "Reading it…"
         !page.well -> text
         text.isEmpty() -> "There is nothing in it yet."
-        lines.isEmpty() -> "No line has that."
+        now.isEmpty() -> "No line has that."
         else -> null
     }
-    if (said != null) {
-        Text(said, style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted)
+    if (said != null || now == null) {
+        Text(said.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(horizontal = 12.dp))
         return
     }
-    val list = key(search) { rememberLazyListState() }
+    val list = key(want) { rememberLazyListState() }
     val atEnd = !list.canScrollForward // that is before the new lines are laid out
-    LaunchedEffect(lines) {
-        if (atEnd) list.scrollToItem(lines.lastIndex)
+    LaunchedEffect(now) {
+        if (atEnd) list.scrollToItem(now.lastIndex)
     }
     SelectionContainer {
-        LazyColumn(state = list) {
-            items(lines) { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp), color = lineColor(it)) }
-        }
+        LazyColumn(state = list) { items(now) { Line(it) } }
     }
 }
 
-private val bad = Regex("""\b(error|fatal|critical|panic|err|exception)\b""", RegexOption.IGNORE_CASE)
-private val worrying = Regex("""\b(warn|warning|wrn)\b""", RegexOption.IGNORE_CASE)
-
-private fun lineColor(line: String): Color = when {
-    bad.containsMatchIn(line) -> Offline
-    worrying.containsMatchIn(line) -> Tok.Warning
-    else -> Tok.InkMuted
+/** One line with a shade of its own, so that a long one is still one when it is wrapped. */
+@Composable
+private fun Line(line: LogLine) {
+    val (shade, edge) = when (line.weight) {
+        LogBit.BAD -> Tok.Danger.copy(alpha = 0.14f) to Tok.Danger
+        LogBit.WARNING -> Tok.Warning.copy(alpha = 0.12f) to Tok.Warning
+        else -> (if (line.shaded) Tok.Surface2 else Color.Transparent) to Color.Transparent
+    }
+    Text(
+        remember(line) { line.coloured() }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono, fontSize = 11.sp, lineHeight = 16.sp),
+        modifier = Modifier.fillMaxWidth().background(shade).drawBehind { drawRect(edge, size = Size(3.dp.toPx(), size.height)) }.padding(horizontal = 12.dp, vertical = 1.dp),
+    )
 }

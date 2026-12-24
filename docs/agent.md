@@ -181,7 +181,11 @@ With **Start it again by itself**, the agent starts a service 10 seconds after i
 
 A container brings its own log, and a systemd unit its journal. Reading that takes a login in the group `systemd-journal`, and the agent shows the command for that if it is missing. For everything else, link log files under **Change**. A folder stands for the newest log in it, and so does a name with a `*`. The agent suggests what it finds beside the program and in the usual places.
 
-It shows the last 500 lines of a container or unit and the last 128 KB of a file. It reads only the files that you linked, and changes nothing about them. A phone gets a log encrypted, with a key made from the pairing secret.
+It shows the last 500 lines of a container or unit and the last 128 KB of a file. It reads only the files that you linked, and changes nothing about them.
+
+Every entry has its own shade, so a long one is still one when it is wrapped, and indented lines, such as the trace of an error, belong to the entry before them. Errors are red and warnings amber. Times, addresses, levels and quoted text have their colours in any log, whichever program wrote it. The search shows only the lines that have your words. With `.*` it takes a regular expression, such as `5\d\d|timeout`, and capitals don't matter in either.
+
+A phone gets a log encrypted, with a key made from the pairing secret.
 
 ### From a Compose file
 

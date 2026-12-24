@@ -220,7 +220,14 @@ public sealed class FakeAgent : IDisposable
         services = new object[] { new { id = "s1", name = "Jellyfin" }, new { id = "s2", name = "Sonarr" }, new { id = "s5", name = "Navidrome" } },
     };
 
-    static string LogText() => string.Join('\n', Enumerable.Range(0, 60).Select(i => $"2026-12-24 02:{i:00}:07.4|{(i == 41 ? "Warn" : i == 43 ? "Error" : "Info")}|{(i == 41 ? "HttpClient|Request timed out, trying again" : i == 43 ? "DownloadService|Couldn't reach the download client" : "RssSyncService|Starting RSS sync")}"));
+    static string LogText() => string.Join('\n', Enumerable.Range(0, 60).Select(i => $"2026-12-24 02:{i:00}:07.4|" + i switch
+    {
+        41 => "Warn|HttpClient|Request to http://192.168.1.10:9696/api/v1/search timed out after 100 s, trying again",
+        43 => "Error|DownloadService|Couldn't reach the download client\n   at DownloadService.Connect(String host)\n   at DownloadService.Check()",
+        45 => "Info|ReleaseService|Release \"The.Long.Way.Home.S01E04.1080p.WEB.H264\" was looked at and left alone, since the one that is there already has the same quality and a better score, and nothing in the profile asks for another",
+        _ when i % 3 == 0 => $"Debug|Api|GET /api/v3/queue from 192.168.1.{i + 20}:51{i:000} took {i} ms",
+        _ => "Info|RssSyncService|Starting RSS sync",
+    }));
 
     object? Get(string request, int hours) => request switch
     {
