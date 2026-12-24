@@ -57,8 +57,11 @@ func TestAskingInVain(t *testing.T) {
 // onlyOnRunner is for what changes the computer.
 func onlyOnRunner(t *testing.T) {
 	t.Helper()
-	if os.Getenv("CI") == "" || !windows.GetCurrentProcessToken().IsElevated() {
+	if os.Getenv("CI") == "" {
 		t.Skip("not here")
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Fatal("the runner has no administrator's rights any more")
 	}
 }
 
