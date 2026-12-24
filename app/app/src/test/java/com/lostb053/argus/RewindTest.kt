@@ -39,6 +39,8 @@ class RewindTest {
     private val new = Eye("service:new", Eye.SERVICE, "New", "", Level.OK, "up")
     private val rewind = Rewind.parse(body()) { if (it == "a1") "phone1" else it }
 
+    private val zone = ZoneId.of("Europe/Berlin")
+
     @Test fun everythingIsAsItWas() {
         fun then(after: Long) = rewind.at(FROM + after, listOf(sonarr, new)).map { "${it.name}: ${it.level} ${it.note}" }
         assertEquals("the phone's own names and order, then what is gone", listOf("My Sonarr: OK up", "New: UNKNOWN nobody remembers", "redis: NONE not watched yet"), then(8_000))
@@ -63,9 +65,9 @@ class RewindTest {
 
     @Test fun theLatestComesFirstOnEachDay() {
         // It is from 13:30 to 13:30 there, so everything after 37,800 seconds was today.
-        val days = byDay(rewind.events, rewind.to, ZoneId.of("Europe/Berlin"))
+        val days = byDay(rewind.events, rewind.to, zone)
         assertEquals(listOf("Today" to listOf(80_000L, 43_600L, 40_060L, 40_000L), "Yesterday" to listOf(7_200L)), days.map { (day, those) -> day to those.map { it.at - FROM } })
-        assertEquals(emptyList<Any>(), byDay(emptyList(), rewind.to, ZoneId.of("Europe/Berlin")))
+        assertEquals(emptyList<Any>(), byDay(emptyList(), rewind.to, zone))
         assertEquals("Nothing happened in the last day", quiet(rewind))
     }
 
@@ -112,7 +114,6 @@ class RewindTest {
     }
 
     @Test fun timesAreEasyToRead() {
-        val zone = ZoneId.of("Europe/Berlin")
         val now = Instant.parse("2026-12-23T12:30:00Z").epochSecond
         assertEquals("Today at 03:14" to "10h 16m ago", whenText(now - 10 * 3600 - 16 * 60, now, zone))
         assertEquals("Yesterday at 23:30" to "14h 0m ago", whenText(now - 14 * 3600, now, zone))

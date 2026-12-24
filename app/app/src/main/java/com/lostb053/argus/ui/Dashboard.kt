@@ -151,10 +151,12 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 state = arrange.grid,
                 modifier = Modifier.fillMaxSize().then(arrange.watchFinger()),
             ) {
-                if (eyes.isNotEmpty()) wide("overview") {
-                    Overview(eyes, away, mending, vm, look) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                if (eyes.isNotEmpty()) {
+                    wide("overview") {
+                        Overview(eyes, away, mending, vm, look) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                    }
+                    happeningsSection(look) { scope.launch { arrange.grid.animateScrollToItem(0) } }
                 }
-                if (eyes.isNotEmpty()) happeningsSection(look) { scope.launch { arrange.grid.animateScrollToItem(0) } }
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                 healthSection(hosts) { title, count -> SectionTitle(title, count) }
                 checkSection(checks, { title, count -> SectionTitle(title, count) }) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
