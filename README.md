@@ -89,7 +89,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 
 ## Your data
 
-- There is no account and no tracking. The app talks to your own servers, and to GitHub when you check for updates or open the changelog.
+- There is no account and no tracking. The app talks to your own servers, and to GitHub when you check for updates or open the changelog. The [privacy policy](legal/PRIVACY.md) has the details, and is in the settings too.
 - Keys and passwords are stored encrypted on the phone. Backups are encrypted with a password you choose.
 - The agent shares API and SSH keys with your phone only if you switch that on. They travel encrypted.
 - The agent starts, stops and restarts nothing until you allow that on its own computer. After that, only you and phones that scanned its code can ask it to. It starts something by itself only where you switched that on.

@@ -87,8 +87,9 @@ private fun Version(release: Notes, installed: String) {
     }
 }
 
+/** A piece of the notes, or of the privacy policy. */
 @Composable
-private fun BlockText(block: Markdown.Block) = when (block.kind) {
+internal fun BlockText(block: Markdown.Block) = when (block.kind) {
     Markdown.Kind.HEADING -> Text(block.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp).semantics { heading() })
     Markdown.Kind.TEXT -> Text(styled(block.text), style = MaterialTheme.typography.bodyMedium, color = Tok.InkMuted)
     Markdown.Kind.POINT -> Row(Modifier.padding(start = (block.depth * 16).dp)) {

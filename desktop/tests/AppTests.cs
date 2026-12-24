@@ -760,6 +760,19 @@ public sealed class AppTests
     }
 
     [AvaloniaFact]
+    public async Task The_privacy_policy_is_read_in_the_window()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        Click(w, "Privacy policy");
+        await Until(() => Says(w, "What is sent, and where"));
+        await Picture(w, "privacy");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_changelog_that_does_not_come_says_so()
     {
         using var agent = new FakeAgent { NoGitHub = true };

@@ -9,13 +9,18 @@ namespace Argus.Desktop.Dialogs;
 /// <summary>What changed in each version, from the notes of the releases on GitHub.</summary>
 static class ChangelogDialog
 {
+    /// <summary>Keeps long text clear of the scroll bar.</summary>
+    public static readonly Thickness BesideTheBar = new(0, 0, 14, 0);
+
     public static async void Open(Control from, Session session)
     {
         var sheet = Sheet.Open(from, "Changelog", Ui.Label("Asking GitHub…", "muted"), width: 640);
         try
         {
             var log = await session.Client.Get("/v1/changelog", Json.Default.Changelog);
-            sheet.Replace(log.Releases.Count == 0 ? Ui.Label("There is no release yet.", "muted") : Ui.Column(26, [.. log.Releases.Select(r => Version(r, log.Current))]));
+            var versions = Ui.Column(26, [.. log.Releases.Select(r => Version(r, log.Current))]);
+            versions.Margin = BesideTheBar;
+            sheet.Replace(log.Releases.Count == 0 ? Ui.Label("There is no release yet.", "muted") : versions);
         }
         catch (Exception e) when (Sheet.Expected(e)) { sheet.Replace(Ui.Label(Sheet.Explain(e), "", Palette.Red, wrap: true)); }
     }
@@ -30,7 +35,8 @@ static class ChangelogDialog
         return Ui.Column(7, [Ui.Spread(Ui.Row(10, title, badge), Ui.Label(r.Published.ToLocalTime().ToString("d MMMM yyyy", CultureInfo.InvariantCulture), "muted small")), .. notes]);
     }
 
-    static Control Show(Block b)
+    /// <summary>A piece of the notes, or of the privacy policy.</summary>
+    public static Control Show(Block b)
     {
         if (b.Kind == BlockKind.Heading)
         {

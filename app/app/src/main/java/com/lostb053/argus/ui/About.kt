@@ -28,7 +28,7 @@ import com.lostb053.argus.net.Updates
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-/** The installed version, updating it, what changed in each, and the licences of what it is built with. */
+/** The installed version, updating it, what changed in each, the privacy policy, and the licences of what it is built with. */
 @Composable
 internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     val ctx = LocalContext.current
@@ -39,6 +39,7 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     var found by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var changelog by remember { mutableStateOf(false) }
+    var privacy by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
 
     suspend fun checkOrInstall() {
@@ -55,17 +56,16 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     }
 
     Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(note, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Text(note, style = MaterialTheme.typography.labelLarge)
+        OutlinedButton(enabled = !busy, modifier = Modifier.padding(top = 8.dp), onClick = {
+            busy = true
+            scope.launch {
+                try { checkOrInstall() } catch (e: IOException) { note = e.message ?: "GitHub can't be reached" } finally { busy = false }
+            }
+        }) { Text(if (found.isEmpty()) "Check for updates" else "Install $found") }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { changelog = true }) { Text("Changelog") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            OutlinedButton(enabled = !busy, onClick = {
-                busy = true
-                scope.launch {
-                    try { checkOrInstall() } catch (e: IOException) { note = e.message ?: "GitHub can't be reached" } finally { busy = false }
-                }
-            }) { Text(if (found.isEmpty()) "Check for updates" else "Install $found") }
+            TextButton(onClick = { privacy = true }) { Text("Privacy") }
             TextButton(onClick = { licences = true }) { Text("Licences") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -74,6 +74,7 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         }
     }
     if (changelog) ChangelogSheet(installed) { changelog = false }
+    if (privacy) PrivacySheet { privacy = false }
     if (licences) LicencesDialog { licences = false }
 }
 
