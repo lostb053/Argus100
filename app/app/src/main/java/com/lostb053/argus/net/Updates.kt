@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
 /** What a release says about itself. [text] is Markdown, as it was written on GitHub. */
 data class Notes(val version: String, val at: Instant, val text: String)
 
+private fun time(text: String): Instant =
+    try { Instant.parse(text) } catch (e: DateTimeParseException) { throw IOException("GitHub named a time that was not understood", e) }
+
 /** Looks for a newer Argus on GitHub, downloads it and hands it to Android to install. */
 object Updates {
     private const val LATEST = "https://api.github.com/repos/lostb053/Argus100/releases/latest"
@@ -57,10 +60,8 @@ object Updates {
         val all = JSONArray(json)
         (0 until all.length()).map { all.getJSONObject(it) }
             .filter { !it.optBoolean("prerelease") && parts(it.optString(TAG)) != null }
-            .map { Notes(it.getString(TAG).removePrefix("v"), Instant.parse(it.getString("published_at")), if (it.isNull("body")) "" else it.getString("body")) }
+            .map { Notes(it.getString(TAG).removePrefix("v"), time(it.getString("published_at")), if (it.isNull("body")) "" else it.getString("body")) }
     } catch (e: JSONException) {
-        throw IOException(PUZZLING, e)
-    } catch (e: DateTimeParseException) {
         throw IOException(PUZZLING, e)
     }
 
