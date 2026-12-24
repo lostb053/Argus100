@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,8 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +53,6 @@ import com.lostb053.argus.net.Happening
 import com.lostb053.argus.net.HostHealth
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.Rewind
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -135,9 +131,9 @@ internal enum class VpnStep { IDLE, WAITING, FAILED }
 /** The most trouble lines on the card; the rest is further down the dashboard. */
 private const val MOST_LINES = 4
 
-/** The time that can be looked back at: the last so many [days], as far as an agent remembers them. */
+/** How many [days] can be looked back at. */
 @Immutable
-internal data class Looking(val rewind: Rewind?, val days: Int, val onDays: (Int) -> Unit)
+internal data class Looking(val days: Int, val onDays: (Int) -> Unit)
 
 /**
  * How everything is, at a glance: a feather for each thing that is watched, what that means in words, and what is in
@@ -147,12 +143,10 @@ internal data class Looking(val rewind: Rewind?, val days: Int, val onDays: (Int
  */
 @Composable
 internal fun OverviewCard(
-    eyes: List<Eye>, headline: String, line: String, asleep: Boolean, onOpen: (Eye) -> Unit,
+    eyes: List<Eye>, headline: String, line: String, asleep: Boolean, look: LookBack, onOpen: (Eye) -> Unit,
     back: Looking? = null, mending: Mending = Mending(), extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     var picked by remember { mutableStateOf<String?>(null) }
-    val look = rememberLookBack()
-    LaunchedEffect(back?.rewind) { look.show(back?.rewind) }
     // The feather that something happened to says so. It is let go when time moves on.
     LaunchedEffect(look.news, look.at == null) { picked = look.news.minByOrNull { if (it.kind == Happening.WORSE) 0 else 1 }?.key }
 
@@ -190,26 +184,7 @@ private fun Happenings(look: LookBack, eyes: List<Eye>) {
     val (past, at) = (look.past ?: return) to (look.at ?: return)
     val time = remember(past) { DateTimeFormatter.ofPattern(if (past.to - past.from <= Rewind.DAY + 60) "HH:mm" else if (past.to - past.from <= 8 * Rewind.DAY) "EEE HH:mm" else "d MMM HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault()) }
     Spacer(Modifier.height(10.dp))
-    past.around(at, EVENTS).forEach { e ->
-        val lit = e in look.news
-        Row(
-            Modifier.fillMaxWidth().alpha(if (e.at <= at) 1f else 0.45f).clip(RoundedCornerShape(6.dp)).background(if (lit) Tok.Surface3 else Color.Transparent)
-                .clickable(onClickLabel = "Look back at it") { look.go(e.at) }.padding(horizontal = 2.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(6.dp).background(colorOf(e), CircleShape))
-            Spacer(Modifier.width(9.dp))
-            Text(time.format(Instant.ofEpochSecond(e.at)), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkSubtle)
-            Spacer(Modifier.width(9.dp))
-            Text(
-                buildAnnotatedString {
-                    append(e.title)
-                    withStyle(SpanStyle(color = Tok.InkSubtle)) { append("  ${e.says}") }
-                },
-                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    past.around(at, EVENTS).forEach { e -> HappeningRow(e, time, look, lines = 1) { look.go(e.at) } }
     val loads = past.loads(at)
     eyes.filter { it.kind == Eye.MACHINE && it.level != Level.NONE }.distinctBy { it.host }.forEach { m ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 5.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
@@ -224,14 +199,6 @@ private fun Happenings(look: LookBack, eyes: List<Eye>) {
 
 /** How many events are listed while looking back. */
 private const val EVENTS = 4
-
-private fun colorOf(e: Happening): Color = when (e.kind) {
-    Happening.WORSE, Happening.BETTER -> colorOf(e.level)
-    Happening.FIXED -> Online
-    Happening.UNFIXED -> Offline
-    "restart", "update" -> Tok.Sky
-    else -> Unknown
-}
 
 /** Under the words while the VPN is off: the button for it, and what to look at when that did nothing. */
 @Composable

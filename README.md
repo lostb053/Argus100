@@ -15,7 +15,7 @@ You can use the app on its own. With the agent, you scan one QR code instead of 
 ![The app: everything is well, a look back at this morning, and a service being started again](docs/pictures/app.png)
 
 - **A hundred eyes.** Every service, machine, disk and container is a feather that lights up. It turns amber or red when something is wrong, and free places stay grey.
-- **Rewind.** Drag the waveform of the last day, week or month to see how everything was at that moment: what went down, came back, restarted or got an update.
+- **Rewind.** Drag the waveform of the last day, week or month to see how everything was at that moment: what went down, came back, restarted or got an update. All of that is listed below it as well, and picking a line goes to that moment.
 - **Going again with one tap.** Start, restart or stop a service, or start it right from the alert. The agent finds out how your programs, system services and containers run, or you choose it yourself. If you like, it starts a service again 10 seconds after it stopped. All of this is off until you switch it on.
 - **Logs at hand.** Read the end of a container's log or of any log file from the service it belongs to, on the phone too.
 - **Trouble that makes no sound.** Argus tells you when an address no longer asks for a login, when a backup no longer gets new files, and when a disk will be full within a week.
@@ -82,6 +82,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 - **Addresses:** a host can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
 - **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Where the agent may start things again, the alert has a button for it.
 - **Feathers:** touch one to see what it is and how it is doing. Drag the waveform below them to look back, or press play.
+- **What happened:** the latest events of the day, week or month chosen above. Tap one to look back at it, or show all of them.
 - **WireGuard:** the button asks once for your tunnel's name, and needs **Allow remote control apps** switched on in WireGuard's settings. With any other VPN app it opens Android's VPN settings.
 - **AdGuard Home:** its card can switch protection off, or pause it for 10 minutes.
 - **Terminals:** log in with a password or a key file. Argus remembers each server's host key and refuses a changed one.

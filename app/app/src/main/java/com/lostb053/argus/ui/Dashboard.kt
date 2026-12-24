@@ -51,6 +51,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.lostb053.argus.net.ServiceStatus
 import androidx.compose.foundation.layout.statusBarsPadding
+import kotlinx.coroutines.launch
 
 /** Shown until there is a service or a terminal. */
 @Composable
@@ -115,6 +117,9 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val reports by vm.reports.collectAsState()
     val away by vm.away.collectAsState()
     val mending = rememberMending(vm)
+    val rewind by vm.rewind.collectAsState()
+    val scope = rememberCoroutineScope()
+    val look = rememberLookBack(rewind)
     val ctx = LocalContext.current
     var askPassword by remember { mutableStateOf<SshTarget?>(null) }
     var sheetFor by remember { mutableStateOf<Service?>(null) }
@@ -146,8 +151,11 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 state = arrange.grid,
                 modifier = Modifier.fillMaxSize().then(arrange.watchFinger()),
             ) {
-                if (eyes.isNotEmpty()) wide("overview") {
-                    Overview(eyes, away, mending, vm) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                if (eyes.isNotEmpty()) {
+                    wide("overview") {
+                        Overview(eyes, away, mending, vm, look) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                    }
+                    happeningsSection(look) { scope.launch { arrange.grid.animateScrollToItem(0) } }
                 }
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                 healthSection(hosts) { title, count -> SectionTitle(title, count) }
@@ -267,6 +275,18 @@ private fun OnlineBadge(cfg: Config, status: Map<String, ServiceStatus>, away: A
 
 /** One item over the whole width. */
 private fun LazyGridScope.wide(key: Any? = null, content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }, key = key) { content() }
+
+/** What happened in the time that can be looked back at, once an agent has told. [onGo] is called when something is picked. */
+private fun LazyGridScope.happeningsSection(look: LookBack, onGo: () -> Unit) {
+    val past = look.past ?: return
+    wide("happenings") {
+        Column {
+            SectionTitle("What happened", past.events.size.takeIf { it > 0 }?.toString())
+            Spacer(Modifier.height(6.dp))
+            HappeningsCard(look, past, onGo)
+        }
+    }
+}
 
 private fun LazyGridScope.nowSection(now: NowData, onService: (String) -> Unit) {
     if (now.isEmpty) return

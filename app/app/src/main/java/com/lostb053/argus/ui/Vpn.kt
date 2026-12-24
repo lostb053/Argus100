@@ -28,11 +28,10 @@ import com.lostb053.argus.net.WireGuard
 
 /** The card at the top of the dashboard, with a button for the VPN while that is what is missing. */
 @Composable
-internal fun Overview(eyes: List<Eye>, away: Away?, mending: Mending, vm: MainViewModel, onOpen: (Eye) -> Unit) {
+internal fun Overview(eyes: List<Eye>, away: Away?, mending: Mending, vm: MainViewModel, look: LookBack, onOpen: (Eye) -> Unit) {
     val status by vm.status.collectAsState()
     val step by vm.vpnStep.collectAsState()
     val cfg by vm.config.collectAsState()
-    val rewind by vm.rewind.collectAsState()
     val days by vm.days.collectAsState()
     val ctx = LocalContext.current
     var setUp by remember { mutableStateOf(false) }
@@ -46,7 +45,7 @@ internal fun Overview(eyes: List<Eye>, away: Away?, mending: Mending, vm: MainVi
         !WireGuard.allowed(ctx) -> permission.launch(WireGuard.PERMISSION)
         else -> vm.turnOnVpn()
     }
-    OverviewCard(eyes, headline(eyes, away), subline(eyes, away), asleep = away != null || status.isEmpty(), onOpen, Looking(rewind, days, vm::lookBack), mending) {
+    OverviewCard(eyes, headline(eyes, away), subline(eyes, away), asleep = away != null || status.isEmpty(), look, onOpen, Looking(days, vm::lookBack), mending) {
         if (away == Away.VPN_OFF || away == Away.ELSEWHERE && cfg.vpnTunnel.isNotBlank()) VpnSwitch(step, { turnOn(cfg.vpnTunnel) }, { setUp = true })
     }
     if (setUp) TunnelDialog(cfg.vpnTunnel, "Turn on", onDismiss = { setUp = false }) { name ->

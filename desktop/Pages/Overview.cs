@@ -26,6 +26,7 @@ public sealed class Overview : Page
     readonly Button play, back;
     readonly HappeningRow[] rows;
     readonly StackPanel happenings;
+    readonly HappeningList list;
     readonly StackPanel problems = new() { Spacing = 8 };
     readonly List<(Problem What, int At)> staying = []; // what was just started again says for a moment how it went
     readonly Keyed<Problem, ProblemRow> problemRows;
@@ -53,6 +54,11 @@ public sealed class Overview : Page
             else if (w.Host is { } host) window.OpenMachine(host);
         };
         rows = [.. Enumerable.Range(0, 4).Select(_ => new HappeningRow(at => wave.Go(at)))];
+        list = new HappeningList(at =>
+        {
+            tail.BringIntoView();
+            wave.Go(at);
+        });
         happenings = Ui.Column(1, rows);
         happenings.Margin = new Thickness(-8, 0, 0, 0);
         back = Ui.Button("Back to now", () => wave.Go(null));
@@ -82,12 +88,13 @@ public sealed class Overview : Page
         wave.Reached += all =>
         {
             foreach (var r in rows) r.Mark(all);
+            list.Mark(all);
             tail.Tell(all.OrderByDescending(e => e.Kind == "worse").FirstOrDefault());
         };
 
         var hero = Ui.Card(Ui.Column(14, Ui.Fill(new Tiles { MinTile = 380, Gap = 24, RowGap = 16 }, tail, words), timeline));
         hero.Padding = new Thickness(18, 14, 18, 8);
-        page = Ui.Column(14, hero, problems, welcome, machines);
+        page = Ui.Column(14, hero, problems, welcome, list, machines);
         Show(page);
         KeyDown += (_, e) =>
         {
@@ -185,6 +192,7 @@ public sealed class Overview : Page
             if (looking) return; // at the one before
             past = now;
             timeline.IsVisible = true;
+            list.Show(now);
             Refresh();
         }
         catch (Exception e) when (Sheet.Expected(e)) { readAt = default; } // the window says that the agent is gone
@@ -211,6 +219,7 @@ public sealed class Overview : Page
         about.Text = Text.When(when, DateTimeOffset.Now) + "  ·  " + Text.Ago(when, DateTimeOffset.Now);
         var around = past.Around(at, rows.Length);
         for (var i = 0; i < rows.Length; i++) rows[i].Show(i < around.Count ? around[i] : null, at, past.Length / 86400.0);
+        list.Look(at);
         foreach (var (name, card) in machineCards.Views) card.Show(past, at, name, [.. was.Where(w => w.Host == name)]);
     }
 
@@ -235,6 +244,7 @@ public sealed class Overview : Page
         // On one line, so that nothing moves while time goes by.
         (headline.TextWrapping, headline.TextTrimming) = back ? (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis) : (TextWrapping.Wrap, TextTrimming.None);
         if (back) return;
+        list.Look(null);
         tail.Asleep = false;
         tail.Watch(null);
         readAt = default;
@@ -275,7 +285,7 @@ sealed class Counter : UserControl
 }
 
 /// <summary>Something that happened. A click looks back at it.</summary>
-sealed class HappeningRow : Border
+public sealed class HappeningRow : Border
 {
     protected override Type StyleKeyOverride => typeof(Border);
 
@@ -315,6 +325,91 @@ sealed class HappeningRow : Border
 
     /// <summary>Lights up when it is one of those.</summary>
     public void Mark(IReadOnlyList<Happening> all) => Background = shown is not null && all.Contains(shown) ? Palette.Surface3 : Brushes.Transparent;
+}
+
+/// <summary>What happened in the time of the wave, the latest first. A click looks back at it.</summary>
+public sealed class HappeningList : Card
+{
+    const int Latest = 6;
+
+    readonly Action<long> go;
+    readonly TextBlock count = Ui.Mono("");
+    readonly StackPanel days = new() { Spacing = 1 };
+    readonly ScrollViewer scroll;
+    readonly Button more;
+    readonly List<(HappeningRow Row, Happening What)> rows = [];
+    Rewind? past;
+    bool all;
+
+    public HappeningList(Action<long> go)
+    {
+        this.go = go;
+        (Padding, IsVisible) = (new Thickness(18, 14, 18, 10), false);
+        scroll = new ScrollViewer { Content = days, MaxHeight = 420, Margin = new Thickness(-8, 0, 0, 0) };
+        more = Ui.Button("", () =>
+        {
+            all = !all;
+            Fill();
+        }, "small");
+        more.HorizontalAlignment = HorizontalAlignment.Left;
+        Child = Ui.Column(8, Ui.Spread(Ui.Label("What happened", "heading"), count), scroll, more);
+    }
+
+    public void Show(Rewind now)
+    {
+        // Every minute there is a new one, and mostly with the same in it.
+        var same = past is not null && past.Events.SequenceEqual(now.Events) && past.To.ToLocalTime().Date == now.To.ToLocalTime().Date && Days(past) == Days(now);
+        past = now;
+        if (!same) Fill();
+    }
+
+    /// <summary>Dims what came after that time.</summary>
+    public void Look(long? at)
+    {
+        foreach (var (row, what) in rows) row.Show(what, at ?? long.MaxValue, 1);
+        if (at is null) Mark([]);
+    }
+
+    public void Mark(IReadOnlyList<Happening> which)
+    {
+        foreach (var (row, _) in rows) row.Mark(which);
+    }
+
+    static double Days(Rewind r) => Math.Round(r.Length / 86400.0);
+
+    void Fill()
+    {
+        IsVisible = true;
+        rows.Clear();
+        days.Children.Clear();
+        var events = past!.Events;
+        count.Text = events.Count > 0 ? Text.Plain(events.Count) : "";
+        if (events.Count == 0) days.Children.Add(Named(Days(past) is 1 ? "Nothing happened in the last day" : $"Nothing happened in the last {Text.Plain((int)Days(past))} days", 0));
+        foreach (var day in events.TakeLast(all ? events.Count : Latest).Reverse().GroupBy(e => Local(e.At).Date))
+        {
+            days.Children.Add(Named(Text.Day(Local(day.First().At), past.To.ToLocalTime()), days.Children.Count > 0 ? 8 : 0));
+            foreach (var what in day)
+            {
+                var row = new HappeningRow(go);
+                row.Show(what, long.MaxValue, 1);
+                rows.Add((row, what));
+                days.Children.Add(row);
+            }
+        }
+        more.IsVisible = events.Count > Latest;
+        var name = all ? "Show fewer" : $"Show all {Text.Plain(events.Count)}";
+        more.Content = name;
+        AutomationProperties.SetName(more, name);
+    }
+
+    static DateTimeOffset Local(long at) => DateTimeOffset.FromUnixTimeSeconds(at).ToLocalTime();
+
+    static TextBlock Named(string text, double above)
+    {
+        var t = Ui.Label(text, "muted small");
+        t.Margin = new Thickness(8, above, 0, 2);
+        return t;
+    }
 }
 
 /// <summary>What is wrong, and a button for what the agent can start again.</summary>
