@@ -219,7 +219,11 @@ func TestComposes(t *testing.T) {
 
 func TestNoJournal(t *testing.T) {
 	const hint = "Hint: You are currently not seeing messages from other users and the system.\n      Users in groups 'adm' and 'systemd-journal' can see all messages.\n-- No entries --\n"
-	if _, err := parseLog(hint, nil); !errors.Is(err, errNoJournal) {
+	text, err := parseLog(hint, nil)
+	if _, err = journalHelp(text, err, "argus", "wait"); !errors.Is(err, errNoJournal) || !strings.HasSuffix(err.Error(), "\n\nsudo usermod -aG systemd-journal 'argus'") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := journalHelp("", ErrNoLog, "argus", "wait"); !errors.Is(err, ErrNoLog) || strings.Contains(err.Error(), "usermod") {
 		t.Errorf("got %v", err)
 	}
 	if got, err := parseLog("12:00 the program said: "+hint, nil); err != nil || got == "" {
