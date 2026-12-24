@@ -2,7 +2,6 @@ package com.lostb053.argus.browser
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
@@ -117,14 +116,10 @@ object BrowserTabs {
 
     /** Opens the link of [request] in the app it belongs to. */
     fun openOutside(ctx: Context, request: LeaveRequest) {
-        try {
-            // Browsable: only what an app offers to web pages.
-            ctx.startActivity(Intent(Intent.ACTION_VIEW, request.link).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(ctx, "No app here opens that link", Toast.LENGTH_SHORT).show()
-        } catch (_: SecurityException) {
-            Toast.makeText(ctx, "That app doesn't let others open it", Toast.LENGTH_SHORT).show()
-        }
+        // Browsable: only what an app offers to web pages.
+        val open = Intent(Intent.ACTION_VIEW, request.link).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // There may be no such app, or one that doesn't let others open it.
+        runCatching { ctx.startActivity(open) }.onFailure { Toast.makeText(ctx, "No app here opens that link", Toast.LENGTH_SHORT).show() }
     }
 
     fun close(ctx: Context, id: String) {
