@@ -166,6 +166,28 @@ public sealed class AppTests
         w.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData("service", "Windows has to allow it once", "Allow", "Argus may start and stop Paperless-svc now.")]
+    [InlineData("program", "Let it run as you", "Take over", "Paperless answers again after 4 seconds.")]
+    public async Task Windows_is_asked_for_an_administrator(string guarded, string title, string button, string said)
+    {
+        using var agent = new FakeAgent { Mends = true, Guarded = guarded };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Paperless");
+        await Until(() => Says(w, title));
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
+        await Picture(w, "allow-" + guarded);
+        Click(w, button);
+        await Until(() => Says(w, said) || Says(w, said.TrimEnd('.')));
+        await Until(() => Says(w, "paperless.exe") && !Says(w, title));
+        var (_, body) = agent.Changes.Single(c => c.Request == "POST /v1/fixes/allow");
+        Assert.Equal("service:s7", body.GetProperty("key").GetString());
+        Named<Button>(w, "Restart");
+        w.Close();
+    }
+
     // Services and checks lie on the left of the tail.
     static void PointAt(MainWindow w, string feather)
     {
@@ -405,14 +427,42 @@ public sealed class AppTests
         Press(w, "Sonarr");
         await Until(() => Says(w, "Ten seconds after it stops"));
         Click(w, "Logs");
-        string All() => string.Concat(Named<SelectableTextBlock>(w, "Log").Inlines!.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text));
-        await Until(() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Any(t => AutomationProperties.GetName(t) == "Log" && t.Inlines?.Count == 60));
+        LogPaper Log() => Named<LogPaper>(w, "Log");
+        string[] Lines() => string.Concat(Log().Inlines!.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text)).Split('\n');
+        await Until(() => w.GetVisualDescendants().OfType<LogPaper>().Any(t => t.Inlines?.Count > 60));
+        Assert.Equal(62, Lines().Length);
         await Task.Delay(100);
         await Picture(w, "logs");
-        Named<TextBox>(w, "Only lines with").Text = "couldn't reach";
-        await Until(() => Named<SelectableTextBlock>(w, "Log").Inlines!.Count == 1);
-        Assert.Contains("DownloadService", All(), StringComparison.Ordinal);
+        var search = Named<TextBox>(w, "Only lines with");
+        search.Text = "couldn't reach";
+        await Until(() => Lines().Length == 1 && Says(w, "1 of 62 lines"));
+        Assert.Contains("DownloadService", Lines()[0], StringComparison.Ordinal);
+        search.Text = @"192\.168\.1\.2\d:|warn";
+        await Until(() => Says(w, "No line has that."));
+        Click(w, "Regular expression");
+        await Until(() => Says(w, "5 of 62 lines")); // four addresses, and the warning
+        await Task.Delay(100);
+        await Picture(w, "logs-pattern");
+        search.Text = "(";
+        await Until(() => Says(w, "That isn't a complete regular expression yet."));
+        search.Text = "";
+        await Until(() => Lines().Length == 62);
         w.Close();
+    }
+
+    [Theory]
+    [InlineData("2026-12-24 02:41:07.4|Warn|Request to http://10.0.0.2:9696/a timed out", "Time 2026-12-24 02:41:07.4|Warning Warn|Address http://10.0.0.2:9696/a")]
+    [InlineData("time=\"2026-12-24T02:41:07Z\" level=error msg=\"no route\"", "Quote \"|Time 2026-12-24T02:41:07Z|Quote \"|Bad error|Quote \"no route\"")]
+    [InlineData("Dec  4 02:41:07 box app[12]: from 192.168.1.20:5123", "Time Dec  4 02:41:07|Address 192.168.1.20:5123")]
+    [InlineData("10.0.0.9 - - [24/Dec/2026:02:41:07 +0100] \"GET / HTTP/1.1\" 200", "Address 10.0.0.9|Time 24/Dec/2026:02:41:07 +0100|Quote \"GET / HTTP/1.1\"")]
+    [InlineData("[INF] listening on fe80::1c2:3 and 2001:db8:0:0:0:0:0:1", "Info INF|Address fe80::1c2:3|Address 2001:db8:0:0:0:0:0:1")]
+    [InlineData("v4.0.10.2544 found 0 errors in information.txt, 300.1.1.1", "")]
+    [InlineData("", "")]
+    public void A_log_line_is_taken_apart(string line, string parts)
+    {
+        var spans = LogLook.Read(line);
+        Assert.Equal(line, string.Concat(spans.Select(s => line[s.Start..s.End])));
+        Assert.Equal(parts, string.Join('|', spans.Where(s => s.Part != LogPart.Text).Select(s => $"{s.Part} {line[s.Start..s.End]}")));
     }
 
     [AvaloniaFact]

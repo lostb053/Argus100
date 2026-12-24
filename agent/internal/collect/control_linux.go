@@ -1,6 +1,9 @@
 package collect
 
-import "context"
+import (
+	"context"
+	"os/user"
+)
 
 // Do implements Controller.
 func (*Local) Do(ctx context.Context, w Way, what string) error {
@@ -42,7 +45,12 @@ func (*Local) Log(ctx context.Context, l Log) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return parseLog(sh(ctx, script))
+	text, err := parseLog(sh(ctx, script))
+	login := ""
+	if u, wrong := user.Current(); wrong == nil {
+		login = u.Username
+	}
+	return journalHelp(text, err, login, "restart the agent")
 }
 
 // Composes implements Controller.

@@ -86,6 +86,7 @@ func main() {
 	updateNow := flag.Bool("update", false, "install the latest release; restart the agent afterwards")
 	showLicences := flag.Bool("licences", false, "print the licences of the libraries used and exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	asAdmin := flag.Bool(strings.TrimPrefix(collect.AdminFlag, "-"), false, "what the agent starts itself to be allowed something, once Windows asked (administrator)")
 	flag.Usage = func() {
 		_, _ = fmt.Fprint(flag.CommandLine.Output(), usage, "\nOptions of the agent itself:\n")
 		flag.PrintDefaults()
@@ -98,6 +99,13 @@ func main() {
 	}
 	if *showLicences {
 		fmt.Print(licences.Text)
+		return
+	}
+	if *asAdmin {
+		if err := collect.AsAdmin(context.Background(), flag.Args()); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "argus-agent:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	path := resolveConfig(*cfgPath, *trayMode)

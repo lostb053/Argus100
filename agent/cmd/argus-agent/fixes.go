@@ -14,6 +14,8 @@ func (c *cli) fixes(args []string) error {
 	switch {
 	case len(args) == 0:
 		err = c.c.do("GET", "/v1/fixes", nil, &l)
+	case args[0] == "allow" && len(args) <= 2:
+		return c.allow(args[1:])
 	case len(args) > 1:
 		return errUsage
 	case args[0] == "find":
@@ -33,6 +35,24 @@ func (c *cli) fixes(args []string) error {
 		return err
 	}
 	return c.showFixes(l)
+}
+
+// allow has Windows ask for an administrator, for one thing or for all services.
+func (c *cli) allow(args []string) error {
+	key := ""
+	if len(args) == 1 {
+		var err error
+		if key, err = c.whatToFix(args[0]); err != nil {
+			return err
+		}
+	}
+	c.say("Windows asks for an administrator now.")
+	var out struct{ Text string }
+	if err := c.c.do("POST", "/v1/fixes/allow", map[string]string{"key": key}, &out); err != nil {
+		return err
+	}
+	c.say("%s.", out.Text)
+	return nil
 }
 
 func (c *cli) showFixes(l fix.List) error {
@@ -55,13 +75,17 @@ func (c *cli) showFixes(l fix.List) error {
 		return err
 	}
 	for _, a := range l.Allow {
+		if a.Ask {
+			c.say("\nTo let the agent do the rest on %s: argus-agent fixes allow", a.Host)
+			continue
+		}
 		where := "in a terminal"
 		if a.Windows {
 			where = "in a terminal as administrator"
 		}
 		c.say("\nTo let the agent do the rest on %s, run this there once, %s:\n\n%s", a.Host, where, a.Command)
 	}
-	if len(l.Allow) > 0 {
+	if slices.ContainsFunc(l.Allow, func(a fix.Allow) bool { return !a.Ask }) {
 		c.say("\nThen have it look again: argus-agent fixes find")
 	}
 	return nil

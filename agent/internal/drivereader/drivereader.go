@@ -6,7 +6,7 @@
 // and leaves its report in the same folder.
 package drivereader
 
-import "errors"
+import "github.com/lostb053/Argus100/agent/internal/elevated"
 
 // State says whether the drive reader can be, needs to be and is set up.
 type State struct {
@@ -16,4 +16,4 @@ type State struct {
 }
 
 // ErrDeclined means the Windows prompt was answered with No.
-var ErrDeclined = errors.New("not allowed: the Windows prompt was declined")
+var ErrDeclined = elevated.ErrDeclined

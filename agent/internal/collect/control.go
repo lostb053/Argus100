@@ -43,6 +43,22 @@ type Controller interface {
 	Composes(ctx context.Context) ([]string, error)
 }
 
+// AdminFlag starts a copy of this program that has an administrator's rights, for
+// one thing. After it come the pipe to answer on, who asks, and what to do.
+const AdminFlag = "-as-admin"
+
+// Elevator is a Controller that can have somebody at its computer allow more.
+type Elevator interface {
+	Controller
+	// CanAsk reports whether asking makes sense: somebody has to see it.
+	CanAsk() bool
+	// Let has this user start and stop these system services from now on.
+	Let(ctx context.Context, services []string) error
+	// TakeOver ends a program that runs with other rights, and starts it again as
+	// this user, with the same options in the same folder.
+	TakeOver(ctx context.Context, w Way) error
+}
+
 // Options is what there is to choose from on a machine.
 type Options struct {
 	// Kinds are those that can be started there.
@@ -269,7 +285,16 @@ const tail = "tail -c 131072"
 // noJournal is what journalctl says when it leaves out the log of a service.
 var noJournal = regexp.MustCompile(`^(Hint: You are currently not seeing messages from other users|No journal files were opened due to insufficient permissions)`)
 
-var errNoJournal = errors.New("the agent's login may not read the logs of system services there. On that machine, add it to the group systemd-journal: sudo usermod -aG systemd-journal NAME. Then restart the agent")
+var errNoJournal = errors.New("the agent's login may not read the logs of system services there")
+
+// journalHelp adds to errNoJournal what to run on that machine, and what to do
+// then.
+func journalHelp(text string, err error, login, then string) (string, error) {
+	if errors.Is(err, errNoJournal) && login != "" {
+		err = fmt.Errorf("%w. Run this on that machine, then %s:\n\nsudo usermod -aG systemd-journal %s", err, then, quote(login))
+	}
+	return text, err
+}
 
 // linuxFileScript prints the end of a file, or of the newest log of several.
 func linuxFileScript(p string) string {
@@ -470,7 +495,8 @@ func (s *SSH) Log(ctx context.Context, l Log) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return parseLog(s.aside(ctx, script))
+	text, err := parseLog(s.aside(ctx, script))
+	return journalHelp(text, err, s.cfg.User, "open the log again") // which logs in anew
 }
 
 // linuxReadScript prints a file, if it isn't too long.

@@ -315,7 +315,7 @@ func setPriority(process windows.Handle, kind int32, v uint32) error {
 
 // Allow implements Starter.
 func (*Local) Allow(_ context.Context, services []string) (string, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	sid, err := ownSID()
 	if err != nil {
 		return "", err
 	}
@@ -328,13 +328,21 @@ func (*Local) Allow(_ context.Context, services []string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", name, err)
 		}
-		commands = append(commands, fmt.Sprintf(`sc.exe sdset "%s" "%s"`, name, letRestart(sd, user.User.Sid)))
+		commands = append(commands, fmt.Sprintf(`sc.exe sdset "%s" "%s"`, name, letRestart(sd, sid)))
 	}
 	return strings.Join(commands, "\n"), nil
 }
 
+func ownSID() (string, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	return user.User.Sid.String(), nil
+}
+
 // letRestart adds to who may do what with a service that sid may see its state,
 // start it and stop it.
-func letRestart(sd *windows.SECURITY_DESCRIPTOR, sid *windows.SID) string {
-	return sd.String() + "(A;;LCRPWP;;;" + sid.String() + ")"
+func letRestart(sd *windows.SECURITY_DESCRIPTOR, sid string) string {
+	return sd.String() + "(A;;LCRPWP;;;" + sid + ")"
 }

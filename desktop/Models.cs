@@ -87,13 +87,16 @@ public sealed record Fix(string Key, string Name, string Host, string? Kind, str
     /// <summary>Whether one click is enough.</summary>
     [JsonIgnore] public bool Ready => !string.IsNullOrEmpty(Kind) && !Denied;
 }
-public sealed record Allow(string Host, string Command, bool Windows);
+/// <summary>Ask means that the agent can have Windows ask for an administrator, so that nobody has to run the command.</summary>
+public sealed record Allow(string Host, string Command, bool Windows, bool Ask);
+/// <summary>What Windows is asked about: a service or program by its key, or all services without one.</summary>
+public sealed record AllowThis(string Key);
 public sealed record Fixed(string Text);
 
 /// <summary>What can be done with one service. State is running, stopped, or empty when that isn't known.</summary>
 public sealed record Controlled(
     string Key, bool On, string? Kind, string? Name, string Host, string? State, List<string> Do, bool Busy, bool Auto, bool CanAuto, bool GaveUp, string? Note,
-    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, List<QuickAction> Actions, bool NeedsKey);
+    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, bool TakeOver, List<QuickAction> Actions, bool NeedsKey);
 public sealed record LogName(string Id, string Name);
 /// <summary>Something that the service itself can be asked to do.</summary>
 public sealed record QuickAction(string Id, string Label);
@@ -172,6 +175,7 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(CheckChange))]
 [JsonSerializable(typeof(FixList))]
 [JsonSerializable(typeof(FixThis))]
+[JsonSerializable(typeof(AllowThis))]
 [JsonSerializable(typeof(Fixed))]
 [JsonSerializable(typeof(Controlled))]
 [JsonSerializable(typeof(Choice))]

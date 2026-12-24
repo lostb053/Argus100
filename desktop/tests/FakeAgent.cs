@@ -103,6 +103,7 @@ public sealed class FakeAgent : IDisposable
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
+            "POST /v1/fixes/allow" => Allowed(Changes.Last().Body.GetProperty("key").GetString()!),
             "POST /v1/fix" when Changes.Last().Body.TryGetProperty("do", out var what) => Done(what.GetString()!),
             "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
             "POST /v1/compose" => Composed(),
@@ -158,11 +159,28 @@ public sealed class FakeAgent : IDisposable
         };
     }
 
+    /// <summary>What Paperless still needs: "service", "program", or nothing.</summary>
+    public string Guarded { get; set; } = "";
+
+    object Allowed(string key)
+    {
+        var program = key.Length > 0 && Guarded == "program";
+        Guarded = "";
+        return new { text = program ? "Paperless answers again after 4 seconds" : "Argus may start and stop Paperless-svc now" };
+    }
+
     /// <summary>Paperless is a program, and all others are containers.</summary>
     object Controlled(string id)
     {
         var program = id == "s7";
         var name = program ? "paperless.exe" : id == "s5" ? "navidrome" : "sonarr";
+        if (program && Guarded.Length > 0) return new
+        {
+            key = "service:" + id, on = Mends, kind = Guarded == "service" ? "windows" : "program", name = Guarded == "service" ? "Paperless-svc" : name, host = "desktop", @do = Array.Empty<string>(),
+            note = Guarded == "service" ? "Argus may not do that yet" : "It runs as administrator or as Windows itself, so Argus has to take it over first, on that computer",
+            allow = Guarded == "service" ? new { host = "desktop", command = "sc.exe sdset \"Paperless-svc\" \"D:\"", windows = true, ask = true } : null, takeOver = Guarded == "program",
+            logs = Array.Empty<object>(), choice = new { kind = "", auto = false, logs = Array.Empty<string>() }, actions = Array.Empty<object>(), needsKey = false,
+        };
         var stopped = Trouble && id == "s5" && !mended || Stopped;
         return new
         {
@@ -202,7 +220,14 @@ public sealed class FakeAgent : IDisposable
         services = new object[] { new { id = "s1", name = "Jellyfin" }, new { id = "s2", name = "Sonarr" }, new { id = "s5", name = "Navidrome" } },
     };
 
-    static string LogText() => string.Join('\n', Enumerable.Range(0, 60).Select(i => $"2026-12-24 02:{i:00}:07.4|{(i == 41 ? "Warn" : i == 43 ? "Error" : "Info")}|{(i == 41 ? "HttpClient|Request timed out, trying again" : i == 43 ? "DownloadService|Couldn't reach the download client" : "RssSyncService|Starting RSS sync")}"));
+    static string LogText() => string.Join('\n', Enumerable.Range(0, 60).Select(i => $"2026-12-24 02:{i:00}:07.4|" + i switch
+    {
+        41 => "Warn|HttpClient|Request to http://192.168.1.10:9696/api/v1/search timed out after 100 s, trying again",
+        43 => "Error|DownloadService|Couldn't reach the download client\n   at DownloadService.Connect(String host)\n   at DownloadService.Check()",
+        45 => "Info|ReleaseService|Release \"The.Long.Way.Home.S01E04.1080p.WEB.H264\" was looked at and left alone, since the one that is there already has the same quality and a better score, and nothing in the profile asks for another",
+        _ when i % 3 == 0 => $"Debug|Api|GET /api/v3/queue from 192.168.1.{i + 20}:51{i:000} took {i} ms",
+        _ => "Info|RssSyncService|Starting RSS sync",
+    }));
 
     object? Get(string request, int hours) => request switch
     {
