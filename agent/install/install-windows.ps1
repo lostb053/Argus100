@@ -9,7 +9,8 @@ installer instead: it is the same program, and both can't use the same port.
 
 The program goes to Program Files, and the config and data to
 ProgramData\argus-agent, which only administrators can open: the service runs as
-SYSTEM, so nobody else may change what it runs or reads. An SSH key and
+SYSTEM, so nobody else may change what it runs or reads. A folder that is there
+already is only used if it belongs to the administrators. An SSH key and
 known_hosts file named in the config have to be readable by SYSTEM.
 
 .EXAMPLE
@@ -32,6 +33,34 @@ function Invoke-Agent([string]$Option) {
     if ($LASTEXITCODE -ne 0) { throw "argus-agent $Option failed" }
 }
 
+$admins = '*S-1-5-32-544' # by SID, since names depend on the language
+
+# Everybody may create folders in ProgramData. The owner of one can always open it
+# again, and may have put a config in it, so it has to come from an administrator.
+function Assert-DataFolder {
+    $items = @(Get-Item -LiteralPath $dataDir -Force)
+    if (-not ($items[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { $items += @(Get-ChildItem -LiteralPath $dataDir -Recurse -Force) }
+    foreach ($i in $items) {
+        if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($i.FullName) is a link to another place. Remove it, then run this again." }
+        $owner = (Get-Acl -LiteralPath $i.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if ($owner -notin 'S-1-5-18', 'S-1-5-32-544') {
+            throw "$($i.FullName) belongs to $((Get-Acl -LiteralPath $i.FullName).Owner), not to the administrators, so somebody else may have prepared it. " +
+                "Delete or rename $dataDir and run this again. If you are sure that it is yours, keep it with: icacls `"$dataDir`" /setowner $admins /T"
+        }
+    }
+}
+
+# Leaves the data folder to SYSTEM and the administrators, whatever was allowed before.
+function Protect-DataFolder {
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    Set-Acl -LiteralPath $dataDir -AclObject $acl
+    if (Get-ChildItem -LiteralPath $dataDir -Force) {
+        icacls "$dataDir\*" /reset /T /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'could not restrict the files in the data folder' }
+    }
+}
+
 $installed = Get-Service argus-agent -ErrorAction SilentlyContinue
 if ($Remove) {
     if ($installed) { Invoke-Agent '-remove-service' }
@@ -46,11 +75,13 @@ foreach ($a in $Listen) {
 $source = Join-Path $PSScriptRoot 'argus-agent-tray-windows-amd64.exe'
 if (-not (Test-Path $source)) { throw "$source is missing; download it from the release first" }
 
+$kept = Test-Path -LiteralPath $dataDir
+if ($kept) { Assert-DataFolder }
 if ($installed) { Invoke-Agent '-remove-service' }
-New-Item -ItemType Directory -Force $programDir, $dataDir | Out-Null
-# SYSTEM and Administrators by SID, since their names depend on the language.
-icacls $dataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'could not restrict the data folder' }
+New-Item -ItemType Directory -Force $programDir | Out-Null
+if (-not $kept) { New-Item -ItemType Directory $dataDir | Out-Null } # fails if somebody was quicker
+Protect-DataFolder
+if (-not $kept -and (Get-ChildItem -LiteralPath $dataDir -Force)) { throw "somebody else put files in $dataDir; delete it and run this again" }
 Copy-Item $source $exe -Force
 
 if (-not (Test-Path $config)) {

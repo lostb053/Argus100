@@ -212,6 +212,15 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
             dismissButton = { TextButton(onClick = { req.handler.cancel(); BrowserTabs.auth.value = null }) { Text("Cancel") } },
         )
     }
+    BrowserTabs.leave.value?.let { req ->
+        AlertDialog(
+            onDismissRequest = { BrowserTabs.leave.value = null },
+            title = { Text("Open another app?") },
+            text = { Text("${req.site} wants to open this link outside Argus:\n\n${req.link.toString().take(200)}") },
+            confirmButton = { TextButton(onClick = { BrowserTabs.leave.value = null; BrowserTabs.openOutside(ctx, req) }) { Text("Open") } },
+            dismissButton = { TextButton(onClick = { BrowserTabs.leave.value = null }) { Text("Stay here") } },
+        )
+    }
     BrowserTabs.ssl.value?.let { req ->
         AlertDialog(
             onDismissRequest = { req.handler.cancel(); BrowserTabs.ssl.value = null },

@@ -21,10 +21,13 @@ object Backup {
     private const val ENCRYPTED = "encrypted"
     private const val ITER = 210_000
 
+    /** For new backups, as in the agent. Older ones with a shorter password can still be restored. */
+    const val MIN_PASSWORD = 8
+
     fun export(config: Config, password: String): String {
         val plain = config.toJson(includeSecrets = true).toString().toByteArray(Charsets.UTF_8)
         val o = JSONObject().put("format", FORMAT).put("version", 1).put("created", System.currentTimeMillis())
-        require(password.length >= 6) { "Use a password of at least 6 characters" }
+        require(password.length >= MIN_PASSWORD) { "Use a password of at least $MIN_PASSWORD characters" }
         run {
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }

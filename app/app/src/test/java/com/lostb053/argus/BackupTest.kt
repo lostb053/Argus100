@@ -44,7 +44,7 @@ class BackupTest {
     }
 
     @Test fun shortPasswordIsRefused() {
-        assertThrows(IllegalArgumentException::class.java) { Backup.export(sample(), "12345") }
+        assertThrows(IllegalArgumentException::class.java) { Backup.export(sample(), "1234567") }
     }
 
     @Test fun legacyPlainConfigStillImports() {

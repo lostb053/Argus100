@@ -47,6 +47,7 @@ object StatusChecker {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
+        .addNetworkInterceptor(KeyGuard)
         .build()
 
     fun baseUrl(service: Service, address: String): String {

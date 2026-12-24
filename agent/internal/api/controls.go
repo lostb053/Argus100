@@ -91,7 +91,7 @@ func (s Services) registerControls(handle, local func(string, http.HandlerFunc),
 		if !readJSON(w, r, &in) {
 			return
 		}
-		if !asked.use(in.Challenge) || !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking("service:"+in.Service, "log:"+in.Log)) {
+		if !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking("service:"+in.Service, "log:"+in.Log)) || !asked.use(in.Challenge) {
 			fail(w, http.StatusForbidden, "only a phone that was paired with the agent's code may read that; pair it again")
 			return
 		}

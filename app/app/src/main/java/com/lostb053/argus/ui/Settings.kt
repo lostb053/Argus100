@@ -1,8 +1,6 @@
 package com.lostb053.argus.ui
 
 import androidx.compose.material.icons.filled.Menu
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -62,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lostb053.argus.data.Address
+import com.lostb053.argus.data.Backup
 import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
@@ -269,7 +268,7 @@ private fun BackupDialogs(vm: MainViewModel, ui: SettingsUi) {
             }.onFailure { Toast.makeText(ctx, "Couldn't save: ${why(it)}", Toast.LENGTH_LONG).show() }
         }
     }
-    if (ui.exportAsk) PasswordPrompt("Encrypt backup", "Choose a password. You'll need it to restore; it can't be recovered.", confirm = true,
+    if (ui.exportAsk) PasswordPrompt("Encrypt backup", "Choose a password of at least ${Backup.MIN_PASSWORD} characters. You'll need it to restore; it can't be recovered.", confirm = true,
         onDismiss = { ui.exportAsk = false }) { pw ->
         runCatching {
             ui.pendingExport = vm.exportBackup(pw)
@@ -316,10 +315,6 @@ private fun ResetDialog(vm: MainViewModel, onDismiss: () -> Unit) {
 
 private fun <T> List<T>.upsert(item: T, id: (T) -> String): List<T> =
     if (any { id(it) == id(item) }) map { if (id(it) == id(item)) item else it } else this + item
-
-private fun copy(ctx: Context, text: String) {
-    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("argus", text))
-}
 
 @Composable
 private fun Header(title: String, hint: String, onAdd: (() -> Unit)?) {
@@ -494,7 +489,7 @@ private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete
         KeyFileButton { key = it.text; if (!it.encrypted) { pw = ""; save = true } }
         Text("Host key", style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle)
         if (hostKey.isBlank()) {
-            Text("Not pinned yet. It will be saved on the next successful connection, and a different key will be refused.",
+            Text("Not known yet. The terminal shows it before it connects for the first time and asks whether it is the right one. A different key is refused from then on.",
                 style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary)
         } else {
             Text(com.lostb053.argus.ssh.fingerprint(hostKey), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = Tok.InkMuted)
@@ -540,7 +535,7 @@ private fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val r = results
                 if (r == null) {
-                    Text("Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key.",
+                    Text("Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key. It is tried on every service listed here that has a key to read, so check first that their addresses are yours.",
                         style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
                     Field("Username", user) { user = it }
                     Field("Password", pass, secret = true) { pass = it }

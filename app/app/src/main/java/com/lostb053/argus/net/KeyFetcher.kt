@@ -43,7 +43,7 @@ object KeyFetcher {
 
     private fun client(jar: Jar) = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(true).cookieJar(jar).build()
+        .followRedirects(true).addNetworkInterceptor(KeyGuard).cookieJar(jar).build()
 
     private fun OkHttpClient.text(req: Request): Pair<Int, String> =
         newCall(req).execute().use { r -> r.code to (r.body?.string() ?: "") }

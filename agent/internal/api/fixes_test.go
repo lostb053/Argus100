@@ -135,19 +135,24 @@ func TestFixProof(t *testing.T) {
 
 func TestChallenges(t *testing.T) {
 	now := time.Unix(0, 0)
-	c := &challenges{now: func() time.Time { return now }, open: map[string]time.Time{}}
+	c := newChallenges(func() time.Time { return now })
 	old := c.next()
 	now = now.Add(2 * time.Minute)
 	if c.use(old) || c.use("") {
 		t.Error("an old one, or none, was accepted")
 	}
+	mine := c.next()
 	for range 1000 {
 		c.next()
 	}
-	if len(c.open) > maxChallenges {
-		t.Errorf("%d are open", len(c.open))
+	if !c.use(mine) || c.use(mine) {
+		t.Error("one that was given out counts, once, however many others were asked for")
 	}
-	if last := c.next(); !c.use(last) || c.use(last) {
-		t.Error("the last one counts, once")
+	if c.use("9"+c.next()) || c.use(newChallenges(c.now).next()) {
+		t.Error("one with another time, or of another agent, was accepted")
+	}
+	now = now.Add(2 * time.Minute)
+	if c.use(mine) || !c.use(c.next()) || len(c.used) != 1 {
+		t.Errorf("%d are remembered", len(c.used))
 	}
 }

@@ -6,9 +6,13 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,7 +70,7 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 		}
 	})
 
-	asked := &challenges{now: time.Now, open: map[string]time.Time{}}
+	asked := newChallenges(time.Now)
 	s.registerControls(handle, local, asked)
 	handle("POST /v1/fix/challenge", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"challenge": asked.next()})
@@ -84,7 +88,7 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 		from := ""
 		if !fromThisMachine(r) {
 			from = fix.FromPhone
-			if !asked.use(in.Challenge) || !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking(in.Key, in.Do)) {
+			if !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking(in.Key, in.Do)) || !asked.use(in.Challenge) {
 				fail(w, http.StatusForbidden, "only a phone that was paired with the agent's code may do that; pair it again")
 				return
 			}
@@ -126,37 +130,55 @@ func proven(proof, secret []byte, challenge, key string) bool {
 	return len(secret) > 0 && hmac.Equal(proof, fixProof(secret, challenge, key))
 }
 
-const (
-	challengeFor  = time.Minute
-	maxChallenges = 64
-)
+const challengeFor = time.Minute
 
-// challenges are the ones that were given out. Each can be used once.
+// challenges are the words that phones have to sign. Each can be used once.
+//
+// They carry their own time and are signed by the agent, so nothing is kept for
+// those that were only asked for: someone who has the token could ask for any
+// number of them, and must not push out the one that a phone is about to use.
 type challenges struct {
 	now func() time.Time
+	key []byte
 
 	mu   sync.Mutex
-	open map[string]time.Time
+	used map[string]time.Time // until when each could be tried again
+}
+
+func newChallenges(now func() time.Time) *challenges {
+	return &challenges{now: now, key: []byte(rand.Text()), used: map[string]time.Time{}}
+}
+
+func (c *challenges) sign(text string) string {
+	h := hmac.New(sha256.New, c.key)
+	_, _ = h.Write([]byte(text)) // never fails
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (c *challenges) next() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.now()
-	for k, at := range c.open {
-		if now.Sub(at) > challengeFor || len(c.open) >= maxChallenges {
-			delete(c.open, k)
-		}
-	}
-	k := rand.Text()
-	c.open[k] = now
-	return k
+	text := strconv.FormatInt(c.now().Add(challengeFor).UnixMilli(), 10) + "." + rand.Text()
+	return text + "." + c.sign(text)
 }
 
+// use reports whether k is one of these, still good and not used before. Call it
+// only for a request that was proven, so that nobody else can fill the list.
 func (c *challenges) use(k string) bool {
+	i := strings.LastIndexByte(k, '.')
+	if i < 0 || !hmac.Equal([]byte(k[i+1:]), []byte(c.sign(k[:i]))) {
+		return false
+	}
+	at, _, _ := strings.Cut(k, ".")
+	ms, err := strconv.ParseInt(at, 10, 64)
+	now, until := c.now(), time.UnixMilli(ms)
+	if err != nil || now.After(until) {
+		return false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	at, ok := c.open[k]
-	delete(c.open, k)
-	return ok && c.now().Sub(at) <= challengeFor
+	maps.DeleteFunc(c.used, func(_ string, end time.Time) bool { return now.After(end) })
+	if _, again := c.used[k]; again {
+		return false
+	}
+	c.used[k] = until
+	return true
 }

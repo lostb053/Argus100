@@ -43,7 +43,11 @@ sudo sh install-linux.sh --listen 192.168.1.10:7780 --docker
 
 On Linux the agent has its own user, and sudo lets it run only the [`smartctl` command](#drive-health-smart) and the restarts you [allow](#starting-things-again). On Windows it runs as SYSTEM. `--remove` and `-Remove` uninstall it.
 
+The Windows service keeps its config and data in `ProgramData\argus-agent`, which only administrators can open. The script doesn't use a folder there that somebody else made, and says so. `--docker` puts the agent's user in the `docker` group, which amounts to root on that machine.
+
 Listen on home network and VPN addresses only. The agent is not meant to be reachable from the internet.
+
+Don't put a reverse proxy or a tunnel to the outside on the agent's computer in front of it. To the agent, every visitor would then come from its own computer, where the token is enough to change everything. It refuses that where the proxy says that it is one, with a header such as `X-Forwarded-For`, but not every proxy does. An SSH tunnel for yourself is fine.
 
 ## What it reports
 
@@ -107,7 +111,7 @@ The agent checks your services once a minute and keeps 30 days of history, so th
 
 - Any HTTP answer counts as online, as in Argus. Two failed checks in a row, at least 30 seconds apart, count as down, which is a problem like any other.
 - To fill the list: import a backup from Argus (**Settings**), let the agent find services at their usual ports, or add them by hand.
-- **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins.
+- **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins. The login is tried on every service that has a key to read, so make sure that their addresses are right first. It never follows a service to another computer.
 - A host can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Settings > Service hosts > Edit**, or with `argus-agent address move`.
 
 ## Looking back

@@ -39,7 +39,7 @@ static class KeysDialog
         var (user, password) = (Ui.Input(""), Ui.Input("", secret: true));
         var missing = new CheckBox { Content = "Only services without a key", IsChecked = true };
         Sheet.Open(from, "Fetch API keys", Ui.Column(14,
-            Ui.Label("The agent signs in to each service once with this name and password and saves the key it gets. The password is not kept.", "muted", wrap: true),
+            Ui.Label("The agent signs in to each service once with this name and password and saves the key it gets, so check first that their addresses are right. The password is not kept.", "muted", wrap: true),
             Ui.Field("User name", user), Ui.Field("Password", password), missing), "Fetch", async () =>
         {
             var results = (await session.Client.Do(HttpMethod.Post, "/v1/keys/fetch", new FetchKeys((user.Text ?? "").Trim(), password.Text ?? "", missing.IsChecked == true), Json.Default.FetchKeys, Json.Default.KeyResults)).Results ?? [];

@@ -4,8 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val unreleased = "0.0.0"
+
 // Set for releases, such as 1.2.0.
-val release = System.getenv("ARGUS_VERSION")?.ifBlank { null } ?: "0.0.0"
+val release = System.getenv("ARGUS_VERSION")?.ifBlank { null } ?: unreleased
 val releaseParts = release.split(".").map { it.toInt() }
 
 android {
@@ -38,7 +40,12 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             val rel = signingConfigs.getByName("release")
-            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
+            signingConfig = when {
+                rel.storeFile != null -> rel
+                // Android would refuse it as an update, and anybody can have the debug key.
+                release != unreleased -> throw GradleException("Version $release needs the signing key: set SIGNING_KEYSTORE_PATH and the rest")
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
@@ -65,10 +72,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.security:security-crypto:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.github.mwiede:jsch:0.2.21")
+    implementation("com.github.mwiede:jsch:2.28.10")
     // JSch needs it for ed25519 keys and hosts: Android has no EdDSA of its own.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     // Scans the agent's pairing code on the phone itself, without Google Play services.

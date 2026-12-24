@@ -7,4 +7,12 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+    <!-- Updates come from here: only over HTTPS, and only with the certificates that Android itself trusts. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>
