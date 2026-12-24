@@ -126,6 +126,25 @@ func TestSurge(t *testing.T) {
 	}
 }
 
+// Files that were moved to a disk for a night are no trend once that is done.
+func TestSurgeThatIsOver(t *testing.T) {
+	w := newWorld(t)
+	const done = 11*60 + 40
+	var warned []int
+	for m := range 20 * 60 {
+		w.now = t0.Add(time.Duration(m) * time.Minute)
+		if w.see(500+25*float64(min(m, done))/60, disk).Disks[0].FullInDays != nil {
+			warned = append(warned, m)
+		}
+	}
+	if len(warned) == 0 || warned[0] > 7*60 || warned[len(warned)-1] < 11*60 {
+		t.Fatalf("it didn't warn while the files were moved: %v", warned)
+	}
+	if last := warned[len(warned)-1]; last > done+2*15 {
+		t.Errorf("it still warned %d minutes after the last file", last-done)
+	}
+}
+
 func TestAnotherDisk(t *testing.T) {
 	w := newWorld(t)
 	w.days(10, func(h int) float64 { return 700 + float64(h) })

@@ -27,6 +27,10 @@ const (
 	// A disk that grew every hour for so long is taken to go on like that, if
 	// it is then full within a day.
 	spurt = 6
+	// That is over, such as when files have been moved, once it takes less than
+	// this share of its pace for so long.
+	slack     = 0.25
+	calmAfter = 15 * time.Minute
 	// Once a disk was close enough to full to be a problem, it takes this many
 	// days until it is none, so the warning doesn't come and go.
 	settled = 1.5 * health.SoonDays
@@ -46,12 +50,25 @@ type Keeper struct {
 	complained time.Time
 	hours      map[string]int64   // when a disk or drive was last looked at
 	full       map[string]float64 // in how many days a disk is full, where that is in sight
-	newly      map[string]int64   // how many sectors a drive lost lately
+	surge      map[string]surge   // what fills up right now
+	recent     map[string]recent
+	newly      map[string]int64 // how many sectors a drive lost lately
+}
+
+// surge is a disk that fills up right now: in so many days, by so much an hour.
+type surge struct{ days, pace float64 }
+
+// recent is how full a disk was a few minutes ago, and whether it has kept its
+// pace since.
+type recent struct {
+	at   time.Time
+	used uint64
+	calm bool
 }
 
 // New returns a keeper that remembers in db.
 func New(db *data.DB, log *slog.Logger) *Keeper {
-	return &Keeper{db: db, log: log, now: time.Now, hours: map[string]int64{}, full: map[string]float64{}, newly: map[string]int64{}}
+	return &Keeper{db: db, log: log, now: time.Now, hours: map[string]int64{}, full: map[string]float64{}, surge: map[string]surge{}, recent: map[string]recent{}, newly: map[string]int64{}}
 }
 
 func diskKey(host string, d collect.Disk) string { return host + "\x00" + d.Mount }
@@ -93,6 +110,7 @@ func (k *Keeper) note(ctx context.Context, snaps []collect.Snapshot) error {
 		}
 		for _, d := range s.Disks {
 			key := diskKey(s.Name, d)
+			k.watch(key, d.Used, now)
 			if k.hours[key] == hour {
 				continue
 			}
@@ -124,6 +142,29 @@ func (k *Keeper) note(ctx context.Context, snaps []collect.Snapshot) error {
 	return err
 }
 
+// watch sees within minutes when a disk stops filling up. The hours show that
+// only later.
+func (k *Keeper) watch(key string, used uint64, now time.Time) {
+	r, ok := k.recent[key]
+	since := now.Sub(r.at)
+	switch {
+	case !ok || since > 2*time.Hour: // or nobody looked
+		k.recent[key] = recent{at: now, used: used}
+	case since >= calmAfter:
+		grew := float64(used) - float64(r.used)
+		k.recent[key] = recent{now, used, grew < slack*k.surge[key].pace*since.Hours()}
+	}
+}
+
+// soon says in how many days a disk will be full, if that is in sight.
+func (k *Keeper) soon(key string) (float64, bool) {
+	days, ok := k.full[key]
+	if s, now := k.surge[key]; now && !k.recent[key].calm && (!ok || s.days < days) {
+		return s.days, true
+	}
+	return days, ok
+}
+
 func (k *Keeper) noteDrive(ctx context.Context, key string, bad int64, now time.Time) error {
 	if _, err := k.db.ExecContext(ctx, `INSERT INTO drive_wear (drive, at, bad)
 		SELECT ?1, ?2, ?3 WHERE ?3 IS NOT (SELECT bad FROM drive_wear WHERE drive = ?1 ORDER BY at DESC LIMIT 1)
@@ -146,7 +187,7 @@ func (k *Keeper) annotate(snaps []collect.Snapshot) {
 		s := &snaps[i]
 		copied := false
 		for j, d := range s.Disks {
-			if days, ok := k.full[diskKey(s.Name, d)]; ok {
+			if days, ok := k.soon(diskKey(s.Name, d)); ok {
 				if !copied {
 					s.Disks, copied = slices.Clone(s.Disks), true
 				}
@@ -188,7 +229,12 @@ func (k *Keeper) forecast(ctx context.Context, key, host string, d collect.Disk,
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if days, ok := fullIn(past, size, now); ok {
+	if s, ok := surging(past, size); ok {
+		k.surge[key] = s
+	} else {
+		delete(k.surge, key)
+	}
+	if days, ok := steady(past, size, now); ok && days <= inSight {
 		before, had := k.full[key]
 		k.full[key] = steadied(before, had, days)
 	} else {
@@ -203,15 +249,6 @@ func steadied(before float64, had bool, days float64) float64 {
 		return min(days, health.SoonDays)
 	}
 	return days
-}
-
-// fullIn says in how many days a disk will be full, if that is in sight.
-func fullIn(past []use, size float64, now time.Time) (float64, bool) {
-	days, ok := steady(past, size, now)
-	if soon, sure := surging(past, size); sure && (!ok || soon < days) {
-		days, ok = soon, true
-	}
-	return days, ok && days <= inSight
 }
 
 // steady looks at what each day added for good. Files that come and go, as when
@@ -259,17 +296,18 @@ func steady(past []use, size float64, now time.Time) (float64, bool) {
 }
 
 // surging looks at the last hours, for something that fills the disk right now.
-func surging(past []use, size float64) (float64, bool) {
+func surging(past []use, size float64) (surge, bool) {
 	if len(past) <= spurt {
-		return 0, false
+		return surge{}, false
 	}
 	last := past[len(past)-spurt-1:]
 	for i := 1; i < len(last); i++ {
 		if last[i].used <= last[i-1].used || last[i].at-last[i-1].at != int64(time.Hour.Seconds()) {
-			return 0, false
+			return surge{}, false
 		}
 	}
 	now := float64(last[spurt].used)
-	hours := (size - now) / ((now - float64(last[0].used)) / spurt)
-	return max(0, hours/24), hours <= 24
+	pace := (now - float64(last[0].used)) / spurt
+	hours := (size - now) / pace
+	return surge{max(0, hours/24), pace}, hours <= 24 && now-float64(last[spurt-1].used) >= slack*pace
 }
