@@ -10,8 +10,11 @@ import (
 	"errors"
 )
 
-// keysInfo ties the derived key and the ciphertext to this one purpose.
-const keysInfo = "argus-agent keys v1"
+// These tie the derived key and the ciphertext to this one purpose.
+const (
+	keysInfo = "argus-agent keys v1"
+	logInfo  = "argus-agent log v1"
+)
 
 // ErrNotShared means key sharing is switched off.
 var ErrNotShared = errors.New("key sharing is off")
@@ -44,23 +47,29 @@ func (s *Store) SharedKeys(logins []Login) (*SealedKeys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sealKeys(d.Secret, plain)
+	return seal(d.Secret, plain, keysInfo)
 }
 
-func sealKeys(secret, plain []byte) (*SealedKeys, error) {
+// SealLog encrypts a log for paired apps, the same way as keys but with a key of
+// its own. It may say anything.
+func (s *Store) SealLog(text string) (*SealedKeys, error) {
+	return seal(s.snapshot().Secret, []byte(text), logInfo)
+}
+
+func seal(secret, plain []byte, info string) (*SealedKeys, error) {
 	out := &SealedKeys{Version: 1, Salt: make([]byte, 16), Nonce: make([]byte, 12)}
 	_, _ = rand.Read(out.Salt)
 	_, _ = rand.Read(out.Nonce)
-	gcm, err := keysCipher(secret, out.Salt)
+	gcm, err := sealCipher(secret, out.Salt, info)
 	if err != nil {
 		return nil, err
 	}
-	out.Data = gcm.Seal(nil, out.Nonce, plain, []byte(keysInfo))
+	out.Data = gcm.Seal(nil, out.Nonce, plain, []byte(info))
 	return out, nil
 }
 
-func keysCipher(secret, salt []byte) (cipher.AEAD, error) {
-	key, err := hkdf.Key(sha256.New, secret, salt, keysInfo, 32)
+func sealCipher(secret, salt []byte, info string) (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, secret, salt, info, 32)
 	if err != nil {
 		return nil, err
 	}

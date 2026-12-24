@@ -92,29 +92,12 @@ func allProcesses() (map[uint32]process, error) {
 
 // serviceProcesses returns the services that have a process for themselves.
 func serviceProcesses(all map[uint32]process) (map[uint32]string, error) {
-	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT|windows.SC_MANAGER_ENUMERATE_SERVICE)
+	list, _, err := listServices(windows.SERVICE_ACTIVE)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = windows.CloseServiceHandle(scm) }()
-	buf := make([]byte, 128<<10)
-	var n uint32
-	for {
-		var missing uint32
-		err := windows.EnumServicesStatusEx(scm, windows.SC_ENUM_PROCESS_INFO, windows.SERVICE_WIN32, windows.SERVICE_ACTIVE, &buf[0], uint32(len(buf)), &missing, &n, nil, nil) //nolint:gosec // it is short
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, windows.ERROR_MORE_DATA) {
-			return nil, err
-		}
-		buf = make([]byte, len(buf)+int(missing)+16<<10)
-	}
 	out := map[uint32]string{}
-	if n == 0 {
-		return out, nil
-	}
-	for _, s := range unsafe.Slice((*windows.ENUM_SERVICE_STATUS_PROCESS)(unsafe.Pointer(&buf[0])), n) { //nolint:gosec // how this call wants it
+	for _, s := range list {
 		if pid := s.ServiceStatusProcess.ProcessId; pid != 0 && !strings.EqualFold(all[pid].file, "svchost.exe") {
 			out[pid] = windows.UTF16PtrToString(s.ServiceName)
 		}
@@ -204,15 +187,7 @@ func sameUser(pid uint32) bool {
 func (*Local) Start(ctx context.Context, w Way) error {
 	switch w.Kind {
 	case UnitDocker:
-		if !safeName.MatchString(w.Name) {
-			return errWay
-		}
-		exe, err := exec.LookPath("docker.exe")
-		if err != nil {
-			return errNoDocker
-		}
-		out, err := hidden(ctx, exe, "restart", w.Name).CombinedOutput()
-		return startError(string(out), err)
+		return dockerDo(ctx, DoRestart, w.Name)
 	case UnitWindows:
 		return restartService(ctx, w.Name)
 	case WayProgram:
@@ -227,6 +202,13 @@ func restartService(ctx context.Context, name string) error {
 		return err
 	}
 	defer done()
+	if err := stopAndWait(ctx, h); err != nil {
+		return err
+	}
+	return windows.StartService(h, 0, nil)
+}
+
+func stopAndWait(ctx context.Context, h windows.Handle) error {
 	var st windows.SERVICE_STATUS
 	if err := windows.QueryServiceStatus(h, &st); err != nil {
 		return err
@@ -246,7 +228,7 @@ func restartService(ctx context.Context, name string) error {
 			return err
 		}
 	}
-	return windows.StartService(h, 0, nil)
+	return nil
 }
 
 func startProgram(ctx context.Context, w Way) error {
@@ -260,14 +242,19 @@ func startProgram(ctx context.Context, w Way) error {
 		}
 		return ErrRuns
 	}
-	for pid, its := range p.all {
-		if !strings.EqualFold(its.file, w.Name) {
-			continue
-		}
-		// The same program may also run for something else, as Java does.
-		if line, err := (&gops.Process{Pid: int32(pid)}).CmdlineWithContext(ctx); err == nil && line == w.Line { //nolint:gosec // a process ID
-			return ErrRuns
-		}
+	// The same program may also run for something else, as Java does.
+	if len(p.of(ctx, w)) > 0 {
+		return ErrRuns
+	}
+	var files []string
+	for _, its := range p.all {
+		files = append(files, its.file)
+	}
+	if updates(files, w.Name) {
+		return ErrUpdating
+	}
+	if w.Line == "" {
+		w.Line = `"` + w.Path + `"`
 	}
 	return withPriority(windows.ProcessIoPriority, ioNormal, func() error {
 		return withPriority(windows.ProcessPagePriority, pageNormal, func() error { return launch(w) })

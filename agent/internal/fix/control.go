@@ -1,0 +1,248 @@
+package fix
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/services"
+)
+
+// What Do doesn't do itself, but Set does.
+const (
+	AutoOn  = "auto-on"
+	AutoOff = "auto-off"
+)
+
+// OwnLog is the ID of the log that a container or systemd service has anyway.
+const OwnLog = "own"
+
+const (
+	// runsTimeout is for asking whether something runs. Without an answer in time
+	// everything is offered.
+	runsTimeout = 8 * time.Second
+	// optionsTimeout is for looking around on a machine.
+	optionsTimeout = 40 * time.Second
+	logTimeout     = 30 * time.Second
+)
+
+// Control is what can be done with a service.
+type Control struct {
+	Key string `json:"key"`
+	On  bool   `json:"on"` // whether fixes are
+	// Kind is how it runs, and empty if that isn't known. Name is that of the
+	// container, service or program.
+	Kind string `json:"kind,omitempty"`
+	Name string `json:"name,omitempty"`
+	Host string `json:"host,omitempty"`
+	// State is "running", "stopped", or empty if that isn't known.
+	State string `json:"state,omitempty"`
+	// Do is what can be done, in the words of Do.
+	Do   []string `json:"do"`
+	Busy bool     `json:"busy,omitempty"`
+	Auto bool     `json:"auto"`
+	// CanAuto means that Auto would do something.
+	CanAuto bool `json:"canAuto"`
+	// GaveUp means that starting it again by itself didn't help.
+	GaveUp bool `json:"gaveUp,omitempty"`
+	// Note says why something can't be done.
+	Note string    `json:"note,omitempty"`
+	Logs []LogName `json:"logs"`
+	// Choice and Allow are for the agent's own computer only.
+	Choice *Choice `json:"choice,omitempty"`
+	Does   string  `json:"does,omitempty"`
+	Allow  *Allow  `json:"allow,omitempty"`
+}
+
+// LogName is one log of a service.
+type LogName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ForPhones leaves out what is nobody's business elsewhere.
+func (c Control) ForPhones() Control {
+	c.Choice, c.Does, c.Allow = nil, "", nil
+	return c
+}
+
+func (f *Fixer) thing(id string) (thing, error) {
+	things := f.things()
+	i := slices.IndexFunc(things, func(t thing) bool { return t.key == "service:"+id })
+	if i < 0 {
+		return thing{}, services.ErrNotFound
+	}
+	return things[i], nil
+}
+
+func (m *Machine) controller() collect.Controller {
+	if m == nil {
+		return nil
+	}
+	c, _ := m.Starter.(collect.Controller)
+	return c
+}
+
+// Control says what can be done with a service.
+func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
+	t, err := f.thing(id)
+	if err != nil {
+		return Control{}, err
+	}
+	snaps := f.snaps()
+	f.mu.Lock()
+	k, ok := f.way(t.key, snaps)
+	c := f.chosen[id]
+	out := Control{Key: t.key, On: f.on, Host: t.host, Do: []string{}, Busy: f.busy[t.key], Auto: c.Auto, Choice: &c}
+	if w := f.watched[id]; w != nil {
+		out.GaveUp = w.gaveUp
+	}
+	if ok {
+		out.Kind, out.Name, out.Does = k.Way.Kind, k.Way.Name, does(k.Way)
+	}
+	allow := f.saved.Allow[k.Machine]
+	f.mu.Unlock()
+	if c.Logs == nil {
+		c.Logs = []string{}
+	}
+	out.Logs = logNames(k.Way, c)
+
+	ctl := t.machine.controller()
+	switch {
+	case ctl == nil:
+		out.Note = "The agent can't run anything on this machine"
+	case !t.machine.inReach(snaps):
+		out.Note = t.machine.Name + " doesn't answer right now"
+	case !ok && !out.On:
+		out.Note = "Choose how it runs, or switch on fixes to have Argus find out"
+	case !ok:
+		out.Note = "Argus couldn't find out how it runs. Choose it yourself"
+	case k.Way.Denied && allow != "":
+		out.Note = "Argus may not do that yet"
+		out.Allow = &Allow{Host: k.Machine, Command: allow, Windows: strings.HasPrefix(allow, "sc.exe")}
+	case k.Way.Denied:
+		out.Note = "It belongs to another user"
+	default:
+		out.CanAuto = true
+		ctx, cancel := context.WithTimeout(ctx, runsTimeout)
+		defer cancel()
+		out.ask(ctx, ctl, k.Way)
+	}
+	return out, nil
+}
+
+// ask finds out whether it runs, and so what can be done.
+func (c *Control) ask(ctx context.Context, ctl collect.Controller, w collect.Way) {
+	runs, err := ctl.Runs(ctx, w)
+	switch {
+	case ctx.Err() != nil:
+		c.Do = []string{collect.DoStart, collect.DoRestart, collect.DoStop}
+	case err != nil:
+		c.Note = sentence(err)
+		c.CanAuto = false
+	case runs:
+		c.State, c.Do = "running", []string{collect.DoRestart, collect.DoStop}
+	default:
+		c.State, c.Do = "stopped", []string{collect.DoStart}
+	}
+	if !c.On {
+		c.Do = []string{}
+	}
+}
+
+func sentence(err error) string {
+	s := err.Error()
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// logNames lists the logs of something that runs like w.
+func logNames(w collect.Way, c Choice) []LogName {
+	out := []LogName{}
+	switch w.Kind {
+	case collect.UnitDocker:
+		out = append(out, LogName{OwnLog, "Container"})
+	case collect.UnitSystemd:
+		out = append(out, LogName{OwnLog, "Journal"})
+	}
+	for i, l := range c.Logs {
+		out = append(out, LogName{strconv.Itoa(i), base(strings.TrimRight(l, `/\`))})
+	}
+	return out
+}
+
+// Log returns the end of a log of a service.
+func (f *Fixer) Log(ctx context.Context, id, log string) (string, error) {
+	t, err := f.thing(id)
+	if err != nil {
+		return "", err
+	}
+	ctl := t.machine.controller()
+	if ctl == nil {
+		return "", errors.New("the agent can't read anything on this machine")
+	}
+	f.mu.Lock()
+	k, _ := f.way(t.key, f.snaps())
+	logs := f.chosen[id].Logs
+	f.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, logTimeout)
+	defer cancel()
+	if log == OwnLog && k.Way.Kind != "" {
+		return ctl.Log(ctx, collect.Log{Kind: k.Way.Kind, Name: k.Way.Name, Own: k.Way.Own})
+	}
+	i, err := strconv.Atoi(log)
+	if err != nil || i < 0 || i >= len(logs) {
+		return "", collect.ErrNoLog
+	}
+	return ctl.Log(ctx, collect.Log{Path: logs[i]})
+}
+
+// Options lists what a service may be run by, on its machine.
+func (f *Fixer) Options(ctx context.Context, id string) (*collect.Options, error) {
+	t, err := f.thing(id)
+	if err != nil {
+		return nil, err
+	}
+	ctl := t.machine.controller()
+	if ctl == nil {
+		return nil, errors.New("the agent can't look around on this machine")
+	}
+	f.mu.Lock()
+	k, _ := f.way(t.key, f.snaps())
+	f.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, optionsTimeout)
+	defer cancel()
+	return ctl.Options(ctx, t.names, k.Way)
+}
+
+// Choose sets how a service runs.
+func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
+	t, err := f.thing(id)
+	if err != nil {
+		return err
+	}
+	if err := c.check(t.machine); err != nil {
+		return err
+	}
+	if err := f.choose(map[string]Choice{id: c}); err != nil {
+		return fmt.Errorf("saving it: %w", err)
+	}
+	f.find(ctx, false)
+	return nil
+}
+
+// Set switches starting a service again by itself on or off.
+func (f *Fixer) Set(id, what string) error {
+	if _, err := f.thing(id); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	c := f.chosen[id]
+	f.mu.Unlock()
+	c.Auto = what == AutoOn
+	return f.choose(map[string]Choice{id: c})
+}

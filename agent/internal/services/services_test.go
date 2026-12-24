@@ -262,7 +262,7 @@ func TestSharedKeys(t *testing.T) {
 	k, err := s.SharedKeys(nil)
 	must(t, err)
 	open := func() (string, error) {
-		gcm, err := keysCipher(s.snapshot().Secret, k.Salt)
+		gcm, err := sealCipher(s.snapshot().Secret, k.Salt, keysInfo)
 		must(t, err)
 		b, err := gcm.Open(nil, k.Nonce, k.Data, []byte(keysInfo))
 		return string(b), err
@@ -280,7 +280,7 @@ func TestSharedKeys(t *testing.T) {
 // known to derive the same key.
 func TestKeysVector(t *testing.T) {
 	secret, salt := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 16)
-	gcm, err := keysCipher(secret, salt)
+	gcm, err := sealCipher(secret, salt, keysInfo)
 	must(t, err)
 	got := base64.StdEncoding.EncodeToString(gcm.Seal(nil, bytes.Repeat([]byte{3}, 12), []byte(`{"sonarr":"abc"}`), []byte(keysInfo)))
 	const want = "vFVvm2Qyfen4gc+nhxbv/CbN4eegyfuPahbcLILMAAI="

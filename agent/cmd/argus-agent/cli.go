@@ -58,7 +58,16 @@ Get things going again
   fixes                               what the agent can start again, and how
   fixes on|off                        let it, for you and for paired phones
   fixes find                          find out again how everything runs
-  fix NAME                            start it again, now
+  fix NAME [start|stop|restart]       start it again, now, or do just that
+  runs NAME                           how a service runs, and what else it could be
+  runs NAME auto|program FILE|service NAME|container NAME [-options "..."] [-own]
+                                      say so yourself
+  runs NAME [-restart on|off] [-log FILE]... [-no-logs]
+                                      start it again by itself; where its logs are
+  log NAME [LOG]                      the end of its log
+  compose                             the Compose files that are known
+  compose FILE [-host HOST] [-use]    what a Compose file says about the services,
+                                      and take that over
 
 Keys and phones
   keys fetch [-user NAME] [-all]      read API keys from the services
@@ -101,7 +110,7 @@ func runCommand(cfgPath string, args []string) error {
 		"status": (*cli).status, "services": (*cli).services, "hosts": (*cli).hosts, "service": (*cli).service, "host": (*cli).host,
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
 		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
-		"fixes": (*cli).fixes, "fix": (*cli).fix,
+		"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)

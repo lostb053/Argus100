@@ -140,7 +140,67 @@ func TestProgram(t *testing.T) {
 		}
 	}
 	_ = windows.CloseHandle(h)
-	end(t, pid, port)
+
+	// Chosen by hand, only its file is known until it was seen.
+	w.Line, w.Port = "", 0
+	runs := func(want bool) {
+		t.Helper()
+		if got, err := l.Runs(t.Context(), w); err != nil || got != want {
+			t.Errorf("it runs: %v, %v", got, err)
+		}
+	}
+	runs(true)
+	if err := l.Do(t.Context(), w, DoStart); !errors.Is(err, ErrRuns) {
+		t.Errorf("while it runs: got %v", err)
+	}
+	o, err := l.Options(t.Context(), []string{"Served"}, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(o.Programs) == 0 || !o.Programs[0].Fits || !o.Programs[0].Runs || !samePath(o.Programs[0].Path, path) {
+		t.Errorf("the closest programs are %+v", o.Programs[:min(3, len(o.Programs))])
+	}
+	if !slices.ContainsFunc(o.Services, func(s Option) bool { return s.Name == "Spooler" && s.Title != "" }) {
+		t.Errorf("no print spooler among %d services", len(o.Services))
+	}
+	w.Line, w.Port = again[port].Line, port
+	if err := l.Do(t.Context(), w, DoRestart); err != nil {
+		t.Fatal(err)
+	}
+	if now := listener(t, port, true); now == pid {
+		t.Error("it is still the same process")
+	}
+	other = w
+	other.Line += " three"
+	other.Port = 0
+	if got, err := l.Runs(t.Context(), other); err != nil || got {
+		t.Errorf("with other options it is another one: %v, %v", got, err)
+	}
+	if err := l.Do(t.Context(), w, DoStop); err != nil {
+		t.Fatal(err)
+	}
+	runs(false)
+	if err := l.Do(t.Context(), w, DoStop); err != nil {
+		t.Errorf("stopping what doesn't run: %v", err)
+	}
+}
+
+func TestLogOptions(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{`logs\films.txt`, `logs\films.0.txt`, `bin\Films.exe`, `other\logs\more.log`} {
+		p := filepath.Join(dir, f)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("x"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := Way{Kind: WayProgram, Path: filepath.Join(dir, `bin\Films.exe`)}
+	if got := logOptions([]string{"no such name"}, w); !slices.Equal(got, []string{filepath.Join(dir, `logs\films.txt`)}) {
+		t.Errorf("got %q", got)
+	}
+	w.Line = `Films.exe /nobrowser /data="` + filepath.Join(dir, "other") + `"`
+	if got := logOptions([]string{"no such name"}, w); !slices.Contains(got, filepath.Join(dir, `other\logs\more.log`)) {
+		t.Errorf("got %q", got)
+	}
 }
 
 // Restarting a service needs an administrator, and a computer where it doesn't
@@ -154,6 +214,20 @@ func TestService(t *testing.T) {
 	}
 	if os.Getenv("CI") == "" || services[name].Denied {
 		t.Skip("not here")
+	}
+	for _, step := range []struct {
+		do   string
+		runs bool
+	}{{DoStop, false}, {DoStart, true}} {
+		if err := l.Do(t.Context(), services[name], step.do); err != nil {
+			t.Fatal(err)
+		}
+		if step.runs {
+			started(t, name)
+		}
+		if got, err := l.Runs(t.Context(), services[name]); err != nil || got != step.runs {
+			t.Errorf("after %s it runs: %v, %v", step.do, got, err)
+		}
 	}
 	before, err := pidOf(name)
 	if err != nil {
@@ -169,6 +243,18 @@ func TestService(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Error("it was not restarted")
+}
+
+// started waits until a service has a process.
+func started(t *testing.T, name string) {
+	t.Helper()
+	for range 100 {
+		if pid, err := pidOf(name); err == nil && pid != 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("it was not started")
 }
 
 func pidOf(service string) (uint32, error) {
