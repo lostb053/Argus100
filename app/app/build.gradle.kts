@@ -22,7 +22,7 @@ android {
     }
 
     // The privacy policy, which the agent's window shows as well.
-    sourceSets["main"].assets.srcDir("../../legal")
+    sourceSets["main"].assets.directories.add("../../legal")
 
     signingConfigs {
         create("release") {
