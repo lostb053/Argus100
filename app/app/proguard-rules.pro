@@ -26,3 +26,8 @@
 # Readable stack traces if something ever crashes.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# WorkManager instantiates WorkDatabase_Impl via reflection (AGP 9 R8 strips <init> otherwise).
+-keep class * extends androidx.room.RoomDatabase {
+    void <init>();
+}
