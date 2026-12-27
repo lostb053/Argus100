@@ -77,7 +77,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.security:security-crypto:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.github.mwiede:jsch:2.28.10")
     // JSch needs it for ed25519 keys and hosts: Android has no EdDSA of its own.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
