@@ -157,7 +157,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
             ) {
                 if (eyes.isNotEmpty()) {
                     wide("overview") {
-                        Overview(eyes, away, mending, vm, look) { e -> if (e.kind == Eye.SERVICE) sheetFor = cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else eyeFor = e }
+                        Overview(eyes, away, mending, vm, look) { e -> sheetFor = serviceOf(e, cfg); if (e.kind != Eye.SERVICE) eyeFor = e }
                     }
                     happeningsSection(look) { scope.launch { arrange.grid.animateScrollToItem(0) } }
                 }
@@ -211,6 +211,9 @@ private fun AboutEye(e: Eye, check: Check?, hosts: List<Pair<String, HostHealth>
     if (check != null) CheckSheet(check, onDismiss, onOpen, onOpenExternal)
     else EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second, mending, onDismiss)
 }
+
+/** The service that [e] is about, if it is about one. */
+private fun serviceOf(e: Eye, cfg: Config): Service? = if (e.kind == Eye.SERVICE) cfg.services.firstOrNull { Eyes.keyOf(it) == e.key } else null
 
 /** The latest about [e], which was picked a while ago. */
 private fun asItIs(e: Eye, eyes: List<Eye>): Eye = eyes.firstOrNull { it.key == e.key } ?: e
@@ -272,6 +275,7 @@ private fun OnlineBadge(cfg: Config, status: Map<String, ServiceStatus>, away: A
     when {
         status.isEmpty() -> Badge("Checking…", color = Tok.InkSubtle)
         away == Away.OFFLINE -> Badge("Offline", color = Tok.InkSubtle)
+        away == Away.NOT_ALLOWED -> Badge("Not allowed", color = Tok.InkSubtle)
         away == Away.VPN_OFF -> Badge("VPN off", color = Tok.InkSubtle)
         away == Away.ELSEWHERE -> Badge("Out of sight", color = Tok.InkSubtle)
         up == total -> Badge("All $total online", color = Online)

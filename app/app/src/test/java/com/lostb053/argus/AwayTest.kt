@@ -14,8 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AwayTest {
-    private fun judge(answered: Boolean = false, online: Boolean = true, vpn: Boolean = false, home: Boolean = false, vpnWorked: Boolean = false) =
-        Away.judge(answered, online, vpn, home, vpnWorked)
+    private fun judge(answered: Boolean = false, online: Boolean = true, vpn: Boolean = false, home: Boolean = false, vpnWorked: Boolean = false, allowed: Boolean = true) =
+        Away.judge(answered, online, vpn, home, vpnWorked, allowed)
 
     @Test fun silenceIsOnlyAnAlarmWhereSomethingShouldAnswer() {
         assertNull(judge(answered = true, online = true))
@@ -24,6 +24,15 @@ class AwayTest {
         assertEquals(Away.OFFLINE, judge(online = false, vpn = true))
         assertEquals(Away.VPN_OFF, judge(vpnWorked = true))
         assertEquals(Away.ELSEWHERE, judge())
+    }
+
+    @Test fun blamesAndroidOnlyWhenThatIsWhatIsInTheWay() {
+        assertEquals("not everything is down", Away.NOT_ALLOWED, judge(home = true, allowed = false))
+        assertEquals(Away.NOT_ALLOWED, judge(vpn = true, vpnWorked = true, allowed = false))
+        assertEquals(Away.OFFLINE, judge(online = false, allowed = false))
+        assertNull("reached through the VPN", judge(answered = true, vpn = true, allowed = false))
+        assertTrue(Away.looksAtHome(cfg))
+        assertFalse(Away.looksAtHome(cfg.copy(hosts = cfg.hosts.drop(1))))
     }
 
     @Test fun knowsAddressesThatOnlyWorkAtHome() {

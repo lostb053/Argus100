@@ -5,6 +5,10 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.Store
 import java.net.InetAddress
@@ -26,6 +30,14 @@ object WifiInfo {
         return ssid
     }
 
+    /** Whether Android lets Argus reach other devices on the network the phone is on. Before Android 17 any app may. */
+    fun mayReachLocalNetwork(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    /** On one that this is about: neither mobile data nor a VPN is. */
+    private fun onLocalNetwork(cm: ConnectivityManager): Boolean =
+        cm.allNetworks.any { cm.has(it, NetworkCapabilities.TRANSPORT_WIFI) || cm.has(it, NetworkCapabilities.TRANSPORT_ETHERNET) }
+
     fun onVpn(context: Context): Boolean = vpns(manager(context)).isNotEmpty()
 
     private fun vpns(cm: ConnectivityManager): List<Network> = cm.allNetworks.filter { cm.has(it, NetworkCapabilities.TRANSPORT_VPN) }
@@ -44,7 +56,8 @@ object WifiInfo {
         if (answered && !vpn && here != null) store.addHome(here)
         if (answered && vpn && !store.vpnWorked && homeAddress(cfg, st)?.let { throughVpn(cm, it) } == true) store.vpnWorked = true
         val home = here != null && here in store.homes || cfg.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() && it.ssid.equals(ssid, true) } }
-        return Away.judge(answered, online = cm.activeNetwork != null, vpn = vpn, home = home, vpnWorked = store.vpnWorked || cfg.vpnTunnel.isNotBlank())
+        return Away.judge(answered, online = cm.activeNetwork != null, vpn = vpn, home = home,
+            vpnWorked = store.vpnWorked || cfg.vpnTunnel.isNotBlank(), allowed = !onLocalNetwork(cm) || mayReachLocalNetwork(context))
     }
 
     /** An address at home that answered. */
@@ -62,7 +75,7 @@ object WifiInfo {
 
     /** Whether [address] can only have answered through the VPN: there is no other way from mobile data, or the VPN has a route just for it. */
     private fun throughVpn(cm: ConnectivityManager, address: String): Boolean {
-        if (cm.allNetworks.none { cm.has(it, NetworkCapabilities.TRANSPORT_WIFI) || cm.has(it, NetworkCapabilities.TRANSPORT_ETHERNET) }) return true
+        if (!onLocalNetwork(cm)) return true
         val ip = try { InetAddress.getByName(Resolver.stripHost(address)) } catch (_: UnknownHostException) { return false }
         return vpns(cm).any { vpn -> cm.getLinkProperties(vpn)?.routes.orEmpty().any { !it.isDefaultRoute && it.matches(ip) } }
     }

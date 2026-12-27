@@ -94,7 +94,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 - The agent shares API and SSH keys with your phone only if you switch that on. They travel encrypted.
 - The agent starts, stops and restarts nothing until you allow that on its own computer. After that, only you and phones that scanned its code can ask it to. It starts something by itself only where you switched that on.
 - Logs travel to the phone encrypted, and only to phones that scanned its code.
-- The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional.
+- The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional. Android 17 and newer also ask whether Argus may find devices nearby: without that it can't reach anything on your home network.
 
 ## Building
 

@@ -1,22 +1,19 @@
 package com.lostb053.argus.data
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import org.json.JSONException
 import org.json.JSONObject
 
 /** Keeps the whole config (including API keys and saved passwords) in encrypted storage. */
-class Store(context: Context) {
+class Store(private val context: Context) {
     /** Null when the Keystore can't be opened, not even at the second try. */
     private val encrypted = openEncrypted(context) ?: openEncrypted(context)
-    private val plain: SharedPreferences = context.getSharedPreferences("argus_fallback", Context.MODE_PRIVATE)
+    private val plain = context.getSharedPreferences("argus_fallback", Context.MODE_PRIVATE)
+    private val vault = encrypted ?: Vault(plain, null)
 
     /** False when the Keystore can't be used: then secrets are kept in memory only and never written in plain text. */
     val isEncrypted: Boolean get() = encrypted != null
-    private val prefs: SharedPreferences get() = encrypted ?: plain
 
     /** Set when something went wrong loading the saved config, so the UI can tell the user. */
     var problem: String? = null
@@ -28,47 +25,47 @@ class Store(context: Context) {
         } else {
             // Earlier versions fell back to plain storage with secrets included: move that over and erase it.
             plain.getString(KEY_CONFIG, null)?.let { old ->
-                if (encrypted.getString(KEY_CONFIG, null) == null) encrypted.edit(commit = true) { putString(KEY_CONFIG, old) }
+                if (!encrypted.has(KEY_CONFIG)) encrypted[KEY_CONFIG] = old
                 plain.edit(commit = true) { clear() }
+            }
+            if (!encrypted.has(KEY_CONFIG) && hasOldStore()) {
+                problem = "This version stores your settings in a new way and can't read the old ones. Restore a backup, or set Argus up again."
             }
         }
     }
 
-    fun load(): Config {
-        val raw = prefs.getString(KEY_CONFIG, null) ?: return Config.empty()
-        return try {
-            Config.fromJson(JSONObject(raw))
-        } catch (e: Exception) { // Whatever is wrong with it: the setup must not be lost. skipcq: KT-W1009
-            // Keep the unreadable copy instead of letting the next save overwrite it.
-            prefs.edit(commit = true) { putString("config_unreadable", raw).remove(KEY_CONFIG) }
-            problem = "Your saved settings couldn't be read (${e.message ?: e.javaClass.simpleName}), so Argus started empty. " +
-                "The old copy was kept; restore a backup to get your setup back."
-            Config.empty()
-        }
+    fun load(): Config = try {
+        vault.read(KEY_CONFIG)?.let { Config.fromJson(JSONObject(it)) } ?: Config.empty()
+    } catch (e: Exception) { // Whatever is wrong with it: the setup must not be lost. skipcq: KT-W1009
+        // Keep the unreadable copy instead of letting the next save overwrite it.
+        vault.setAside(KEY_CONFIG)
+        problem = "Your saved settings couldn't be read (${e.message ?: e.javaClass.simpleName}), so Argus started empty. " +
+            "The old copy was kept; restore a backup to get your setup back."
+        Config.empty()
     }
 
     var alertsEnabled: Boolean
-        get() = prefs.getBoolean("alerts", false)
-        set(v) { prefs.edit { putBoolean("alerts", v) } }
+        get() = vault["alerts"].toBoolean()
+        set(v) { vault["alerts"] = v.toString() }
 
     /** Whether to look for a new version once a day. */
     var updateCheck: Boolean
-        get() = prefs.getBoolean("update_check", false)
-        set(v) { prefs.edit { putBoolean("update_check", v) } }
+        get() = vault["update_check"].toBoolean()
+        set(v) { vault["update_check"] = v.toString() }
 
     /** When that was last done, in epoch milliseconds. */
     var updateCheckedAt: Long
-        get() = prefs.getLong("update_checked_at", 0)
-        set(v) { prefs.edit { putLong("update_checked_at", v) } }
+        get() = vault["update_checked_at"]?.toLongOrNull() ?: 0
+        set(v) { vault["update_checked_at"] = v.toString() }
 
     /** The version last notified about, so each is announced once. */
     var updateAnnounced: String
-        get() = prefs.getString("update_announced", null).orEmpty()
-        set(v) { prefs.edit { putString("update_announced", v) } }
+        get() = vault["update_announced"].orEmpty()
+        set(v) { vault["update_announced"] = v }
 
     /** Last known online state per service id, used by the background checker to detect changes. */
     fun lastStates(): Map<String, Boolean> {
-        val raw = prefs.getString("last_states", null) ?: return emptyMap()
+        val raw = vault["last_states"] ?: return emptyMap()
         return try {
             val o = JSONObject(raw); o.keys().asSequence().associateWith { o.getBoolean(it) }
         } catch (e: JSONException) {
@@ -79,60 +76,59 @@ class Store(context: Context) {
     }
 
     fun saveStates(states: Map<String, Boolean>) {
-        prefs.edit { putString("last_states", JSONObject(states as Map<*, *>).toString()) }
+        vault["last_states"] = JSONObject(states as Map<*, *>).toString()
     }
 
     /** Host health problems already notified (see Agent.problems), so each is announced once. */
-    fun lastHealth(): Set<String> =
-        prefs.getStringSet("last_health", null)?.toSet().orEmpty()
+    fun lastHealth(): Set<String> = vault.getSet("last_health")
 
     fun saveHealth(keys: Set<String>) {
-        prefs.edit { putStringSet("last_health", keys) }
+        vault.setSet("last_health", keys)
     }
 
     /** What the agents last reported (see AgentServices.toCache). It holds API keys, so it is only kept in encrypted storage. */
     var agentCache: String?
-        get() = encrypted?.getString("agent_cache", null)
-        set(v) { encrypted?.edit { putString("agent_cache", v) } }
+        get() = encrypted?.get("agent_cache")
+        set(v) { encrypted?.set("agent_cache", v) }
 
     /** What the agents were last seen to watch (see Eyes.toCache), so the dashboard starts with it. */
     var eyesCache: String?
-        get() = encrypted?.getString("eyes_cache", null)
-        set(v) { encrypted?.edit { putString("eyes_cache", v) } }
+        get() = encrypted?.get("eyes_cache")
+        set(v) { encrypted?.set("eyes_cache", v) }
 
     /** Networks the services were reached from without a VPN. */
-    val homes: Set<String> get() = prefs.getStringSet(KEY_HOMES, null)?.toSet().orEmpty()
+    val homes: Set<String> get() = vault.getSet(KEY_HOMES)
 
     fun addHome(network: String) {
         val known = homes
-        if (network !in known) prefs.edit { putStringSet(KEY_HOMES, known + network) }
+        if (network !in known) vault.setSet(KEY_HOMES, known + network)
     }
 
     /** The services were reached through a VPN before. */
     var vpnWorked: Boolean
-        get() = prefs.getBoolean(KEY_VPN_WORKED, false)
-        set(v) { prefs.edit { putBoolean(KEY_VPN_WORKED, v) } }
+        get() = vault[KEY_VPN_WORKED].toBoolean()
+        set(v) { vault[KEY_VPN_WORKED] = v.toString() }
 
-    fun forgetNetworks() = prefs.edit { remove(KEY_HOMES).remove(KEY_VPN_WORKED) }
+    fun forgetNetworks() = vault.remove(KEY_HOMES, KEY_VPN_WORKED)
 
     fun save(config: Config) {
-        prefs.edit { putString(KEY_CONFIG, config.toJson(includeSecrets = isEncrypted).toString()) }
+        vault[KEY_CONFIG] = config.toJson(includeSecrets = isEncrypted).toString()
+        if (isEncrypted && hasOldStore()) context.deleteSharedPreferences(OLD_STORE)
     }
+
+    /** What version 1.5 and older wrote. Only the library they used can read it. */
+    private fun hasOldStore() = context.getSharedPreferences(OLD_STORE, Context.MODE_PRIVATE).all.isNotEmpty()
 
     private companion object {
         const val KEY_CONFIG = "config"
         const val KEY_HOMES = "homes"
         const val KEY_VPN_WORKED = "vpn_worked"
+        const val OLD_STORE = "argus_secure"
 
         // Keystore failures come as many unrelated types (GeneralSecurityException, IOException, ProviderException,
         // vendor RuntimeExceptions), so any of them means "no secure storage" rather than a crash.
-        fun openEncrypted(context: Context): SharedPreferences? = try {
-            val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-            EncryptedSharedPreferences.create(
-                context, "argus_secure", key,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
+        fun openEncrypted(context: Context): Vault? = try {
+            Vault.open(context.getSharedPreferences("argus_vault", Context.MODE_PRIVATE))
         } catch (e: Exception) { // skipcq: KT-W1009, KT-W1005
             android.util.Log.w("Argus", "Secure storage unavailable", e)
             null

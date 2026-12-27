@@ -2,6 +2,8 @@ package com.lostb053.argus
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
+import com.lostb053.argus.net.Away
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -47,8 +49,11 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
-    private val locationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refresh() }
+    private val networkPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.refresh() }
+
+    /** What was asked for since the app was opened, so that a no is taken for one. */
+    private val asked = mutableSetOf<String>()
 
     private val notifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -71,6 +76,10 @@ class MainActivity : ComponentActivity() {
                 val termTabs by Sessions.tabs.collectAsState()
                 val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
                 fun go(s: String) { screen = s; scope.launch { drawer.close() } }
+                // Also after the first agent was paired or the first host added.
+                val cfg by vm.config.collectAsState()
+                val home = Away.looksAtHome(cfg)
+                LaunchedEffect(home) { if (home) askNetwork() }
                 BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
                 ModalNavigationDrawer(
                     drawerState = drawer,
@@ -125,7 +134,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (vm.config.value.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() } }) askLocation()
+        askNetwork()
         vm.startAutoRefresh()
     }
 
@@ -141,9 +150,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun askLocation() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+    private fun askLocation() = askFor(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+
+    /** Asks for what the hosts need, all at once: Android drops a question while another one is open. */
+    private fun askNetwork() {
+        val cfg = vm.config.value
+        val needed = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && Away.looksAtHome(cfg)) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            if (cfg.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() } }) add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
+        askFor(needed.filter { it !in asked })
+    }
+
+    private fun askFor(permissions: List<String>) {
+        val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        asked += missing
+        if (missing.isNotEmpty()) networkPermissions.launch(missing.toTypedArray())
     }
 }
