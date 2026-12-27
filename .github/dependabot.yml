@@ -1,0 +1,34 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "gomod"
+    directory: "/agent"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "gradle"
+    directory: "/app"
+    schedule:
+      interval: "weekly"
+    groups:
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+      androidx-lifecycle:
+        patterns:
+          - "androidx.lifecycle:*"
+
+  - package-ecosystem: "nuget"
+    directories:
+      - "/desktop"
+      - "/desktop/tests"
+    schedule:
+      interval: "weekly"
+    groups:
+      avalonia:
+        patterns:
+          - "Avalonia*"
