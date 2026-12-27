@@ -88,7 +88,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Applies the startup profiles Compose and friends ship, which sideloaded installs otherwise skip.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
     // Real org.json on the JVM (Android's copy is a stub in unit tests).
     testImplementation("org.json:json:20240303")
