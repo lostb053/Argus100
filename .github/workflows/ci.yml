@@ -58,7 +58,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ inputs.version && secrets.SIGNING_KEY_ALIAS || '' }}
           SIGNING_KEY_PASSWORD: ${{ inputs.version && secrets.SIGNING_KEY_PASSWORD || '' }}
         run: |
-          sh ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease
+          sh ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease
           mkdir dist && cp app/build/outputs/apk/release/app-release.apk dist/Argus.apk
       - name: Check the version and signature
         run: |
