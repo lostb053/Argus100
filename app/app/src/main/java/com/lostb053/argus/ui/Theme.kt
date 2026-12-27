@@ -135,7 +135,7 @@ fun Panel(
 
 /** Small pill badge. */
 @Composable
-fun Badge(text: String, color: Color = Tok.InkMuted, bg: Color = Tok.Surface2, modifier: Modifier = Modifier) {
+fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Tok.InkMuted, bg: Color = Tok.Surface2) {
     Box(modifier.clip(RoundedCornerShape(50)).background(bg).border(1.dp, Tok.Hairline, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)) {
         Text(text, color = color, style = MaterialTheme.typography.labelMedium)
     }

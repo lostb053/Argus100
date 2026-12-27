@@ -1,5 +1,6 @@
 package com.lostb053.argus.ui
 
+import androidx.core.net.toUri
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -161,7 +162,7 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                     DropdownMenuItem(text = { Text("Forward") }, onClick = { menu = false; tab?.webView?.goForward() })
                     DropdownMenuItem(text = { Text("Open in Chrome / other app") }, onClick = {
                         menu = false
-                        tab?.url?.value?.takeIf { it.isNotBlank() }?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+                        tab?.url?.value?.takeIf { it.isNotBlank() }?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) }
                     })
                     DropdownMenuItem(
                         text = { Text(if (tab?.desktop?.value == true) "Mobile site" else "Desktop site") },
@@ -241,7 +242,7 @@ private fun LeaveDialog() {
 
 private const val LINK_LINES = 8
 
-private fun hostOf(url: String) = Uri.parse(url).host ?: url
+private fun hostOf(url: String) = url.toUri().host ?: url
 
 /** "sonarr" → that service's current URL; "1.2.3.4:80" → http://1.2.3.4:80; full URLs pass through. */
 private fun resolveInput(vm: MainViewModel, input: String): String? {

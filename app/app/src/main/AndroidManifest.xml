@@ -27,6 +27,7 @@
 
     <application
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -49,6 +50,7 @@
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="fullSensor"
+            tools:ignore="DiscouragedApi"
             tools:replace="android:screenOrientation" />
         <!-- Lets Android's installer read a downloaded update, and nothing else. -->
         <provider

@@ -1,12 +1,13 @@
 package com.lostb053.argus.ui
 
+import android.os.Build
+import androidx.core.net.toUri
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.DisposableEffect
 import android.view.View
 import androidx.compose.material.icons.filled.Menu
 import android.content.Intent
-import android.net.Uri
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -127,6 +128,9 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val eyes = remember(cfg, status, reports) { Eyes.all(cfg, status, reports.values.map { it.eyes }) }
     val hosts = remember(cfg, reports) { agentHosts(cfg, reports) }
     val checks = remember(reports) { reports.values.flatMap { it.checks }.distinctBy { it.key } }
+    val runs by vm.runs.collectAsState()
+    val custom = remember(reports, runs) { runnables(reports, runs) }
+    val view = LocalView.current
     val own by vm.config.collectAsState()
     val edit = remember { SettingsUi() }
     val arrange = rememberArranging { key, target -> vm.move(key, target) }
@@ -149,7 +153,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 state = arrange.grid,
-                modifier = Modifier.fillMaxSize().then(arrange.watchFinger()),
+                modifier = with(arrange) { Modifier.fillMaxSize().watchFinger() },
             ) {
                 if (eyes.isNotEmpty()) {
                     wide("overview") {
@@ -160,6 +164,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                 healthSection(hosts) { title, count -> SectionTitle(title, count) }
                 checkSection(checks, { title, count -> SectionTitle(title, count) }) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
+                customSection(custom, { title, count -> SectionTitle(title, count) }) { r -> vm.run(r.agent, r.fix) { well -> view.feel(well) } }
                 terminalSection(cfg.ssh) { t ->
                     Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
                         SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
@@ -179,7 +184,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     EditDialogs(vm, own, edit) {}
 
-    fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     sheetFor?.let { s ->
         ServiceSheet(s, status[s.id], uptime[s.id], mend = { MendService(s, eyes, mending) }, runs = { HowItRuns(vm, s, mending) }, onDismiss = { sheetFor = null },
             onOpen = { url -> sheetFor = null; onOpenInTab(url) },
@@ -232,7 +237,8 @@ private fun HowItRuns(vm: MainViewModel, s: Service, mending: Mending) {
 }
 
 private fun View.feel(well: Boolean) {
-    performHapticFeedback(if (well) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT)
+    // Older phones have no such feedback.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) performHapticFeedback(if (well) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT)
 }
 
 /** What can be started again, and how that goes. The phone says in the hand whether it worked. */
@@ -358,9 +364,9 @@ private fun Dot(color: Color, size: Int = 10) {
 }
 
 @Composable
-private fun SshCard(t: SshTarget, reachable: Boolean?, gestures: Modifier, onClick: () -> Unit) {
+private fun SshCard(t: SshTarget, reachable: Boolean?, modifier: Modifier, onClick: () -> Unit) {
     val state = when (reachable) { true -> "reachable"; false -> "unreachable"; null -> "checking" }
-    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = state }, onClick = onClick, padding = 10.dp, gestures = gestures) {
+    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = state }, onClick = onClick, padding = 10.dp, gestures = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(">_", style = MaterialTheme.typography.labelLarge.copy(fontFamily = Mono), color = Tok.Sky)
             Spacer(Modifier.width(8.dp))
@@ -388,9 +394,9 @@ private fun lineOf(st: ServiceStatus?, type: String): String = when {
 }
 
 @Composable
-private fun ServiceCard(name: String, type: String, st: ServiceStatus?, up: History.Summary?, gestures: Modifier, onClick: () -> Unit) {
+private fun ServiceCard(name: String, type: String, st: ServiceStatus?, up: History.Summary?, modifier: Modifier, onClick: () -> Unit) {
     val accent = colorOf(st)
-    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = stateOf(st) }, onClick = onClick, padding = 10.dp, accent = accent, gestures = gestures) {
+    Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = stateOf(st) }, onClick = onClick, padding = 10.dp, accent = accent, gestures = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(accent, 7)
             Spacer(Modifier.width(8.dp))

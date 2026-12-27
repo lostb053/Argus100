@@ -72,7 +72,10 @@ data class UnitHealth(
 
 /** What one agent reports: its machines, an eye for each thing it watches, more about the checks among those, and what is wrong. */
 @androidx.compose.runtime.Immutable
-data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList(), val problems: List<Problem> = emptyList())
+data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList(), val problems: List<Problem> = emptyList(),
+    /** Fixes that somebody wrote on the agent's computer. */
+    val custom: List<CustomFix> = emptyList(),
+)
 
 /** Talks to argus-agent (https://github.com/lostb053/Argus100). */
 object Agent {
@@ -97,7 +100,7 @@ object Agent {
         val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
         return try {
             val hosts = parse(body)
-            Report(hosts, Eyes.parse(body), Check.parse(body), reported(body) ?: problems(hosts).map { Problem(it.key, it.value) })
+            Report(hosts, Eyes.parse(body), Check.parse(body), reported(body) ?: problems(hosts).map { Problem(it.key, it.value) }, CustomFix.parse(body))
         } catch (e: org.json.JSONException) {
             android.util.Log.w("Argus", "argus-agent at $base sent an unreadable status", e)
             null

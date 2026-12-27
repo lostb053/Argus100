@@ -149,7 +149,7 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                             })
                             DropdownMenuItem(text = { Text("Reconnect") }, onClick = {
                                 menu = false
-                                tab?.let { tb -> cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t -> Sessions.close(ctx, tb.id); open(t) } }
+                                tab.let { tb -> cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t -> Sessions.close(ctx, tb.id); open(t) } }
                             })
                         }
                         DropdownMenuItem(text = { Text("Larger text") }, onClick = { fontSize = (fontSize + 1).coerceAtMost(24f) })
@@ -191,7 +191,7 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                         },
                         modifier = Modifier.size(1.dp),
                     )
-                    key(tab?.id) { TerminalCanvas(session, fontSize, onTap = { inputView?.showKeyboard() }) }
+                    key(tab.id) { TerminalCanvas(session, fontSize, onTap = { inputView?.showKeyboard() }) }
                 }
                 ExtraKeys(session)
             }

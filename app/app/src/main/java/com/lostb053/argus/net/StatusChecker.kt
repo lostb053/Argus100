@@ -79,13 +79,13 @@ object StatusChecker {
         val b = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
         headers.forEach { (k, v) -> b.header(k, v) }
         val c = if (patience == null) client else client.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
-        c.newCall(b.build()).execute().use { r -> return r.code to r.body?.string() }
+        c.newCall(b.build()).execute().use { r -> return r.code to r.body.string() }
     }
 
     internal fun get(url: String, headers: Map<String, String> = emptyMap()): String? {
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body?.string() else null }
+        client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body.string() else null }
     }
 
     private fun detailsOrWhy(s: Service, base: String): List<Pair<String, String>> = try {

@@ -41,8 +41,6 @@ data class NowData(
 }
 
 object Activity {
-    private val dayFmt = DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())
-
     suspend fun fetch(cfg: Config, status: Map<String, ServiceStatus>): NowData = withContext(Dispatchers.IO) {
         val relevant = setOf(ServiceType.SABNZBD, ServiceType.SONARR, ServiceType.RADARR, ServiceType.JELLYFIN)
         val needsKey = cfg.services.filter { it.type in relevant && !KeyFetcher.usable(it.apiKey) }.map { it.name }
@@ -123,7 +121,7 @@ object Activity {
     private fun whenText(at: Instant): String {
         val d = at.atZone(ZoneId.systemDefault()).toLocalDate()
         val days = ChronoUnit.DAYS.between(LocalDate.now(), d)
-        return when (days) { 0L -> "Today"; 1L -> "Tomorrow"; else -> d.format(dayFmt) }
+        return when (days) { 0L -> "Today"; 1L -> "Tomorrow"; else -> d.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())) }
     }
 
     private fun sonarr(base: String, key: String, id: String): List<NowItem> {

@@ -77,8 +77,8 @@ private fun Version(release: Notes, installed: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(release.version, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.width(10.dp))
-            if (release.version == installed) Badge("Installed", Tok.Primary)
-            else if (Updates.isNewer(installed, release.version)) Badge("New", Tok.Sky)
+            if (release.version == installed) Badge("Installed", color = Tok.Primary)
+            else if (Updates.isNewer(installed, release.version)) Badge("New", color = Tok.Sky)
             Spacer(Modifier.weight(1f))
             Text(date(release.at), style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle)
         }

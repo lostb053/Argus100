@@ -2,6 +2,7 @@ package com.lostb053.argus.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONException
@@ -27,8 +28,8 @@ class Store(context: Context) {
         } else {
             // Earlier versions fell back to plain storage with secrets included: move that over and erase it.
             plain.getString(KEY_CONFIG, null)?.let { old ->
-                if (encrypted.getString(KEY_CONFIG, null) == null) encrypted.edit().putString(KEY_CONFIG, old).commit()
-                plain.edit().clear().commit()
+                if (encrypted.getString(KEY_CONFIG, null) == null) encrypted.edit(commit = true) { putString(KEY_CONFIG, old) }
+                plain.edit(commit = true) { clear() }
             }
         }
     }
@@ -39,7 +40,7 @@ class Store(context: Context) {
             Config.fromJson(JSONObject(raw))
         } catch (e: Exception) { // Whatever is wrong with it: the setup must not be lost. skipcq: KT-W1009
             // Keep the unreadable copy instead of letting the next save overwrite it.
-            prefs.edit().putString("config_unreadable", raw).remove(KEY_CONFIG).commit()
+            prefs.edit(commit = true) { putString("config_unreadable", raw).remove(KEY_CONFIG) }
             problem = "Your saved settings couldn't be read (${e.message ?: e.javaClass.simpleName}), so Argus started empty. " +
                 "The old copy was kept; restore a backup to get your setup back."
             Config.empty()
@@ -48,22 +49,22 @@ class Store(context: Context) {
 
     var alertsEnabled: Boolean
         get() = prefs.getBoolean("alerts", false)
-        set(v) { prefs.edit().putBoolean("alerts", v).apply() }
+        set(v) { prefs.edit { putBoolean("alerts", v) } }
 
     /** Whether to look for a new version once a day. */
     var updateCheck: Boolean
         get() = prefs.getBoolean("update_check", false)
-        set(v) { prefs.edit().putBoolean("update_check", v).apply() }
+        set(v) { prefs.edit { putBoolean("update_check", v) } }
 
     /** When that was last done, in epoch milliseconds. */
     var updateCheckedAt: Long
         get() = prefs.getLong("update_checked_at", 0)
-        set(v) { prefs.edit().putLong("update_checked_at", v).apply() }
+        set(v) { prefs.edit { putLong("update_checked_at", v) } }
 
     /** The version last notified about, so each is announced once. */
     var updateAnnounced: String
         get() = prefs.getString("update_announced", null).orEmpty()
-        set(v) { prefs.edit().putString("update_announced", v).apply() }
+        set(v) { prefs.edit { putString("update_announced", v) } }
 
     /** Last known online state per service id, used by the background checker to detect changes. */
     fun lastStates(): Map<String, Boolean> {
@@ -78,7 +79,7 @@ class Store(context: Context) {
     }
 
     fun saveStates(states: Map<String, Boolean>) {
-        prefs.edit().putString("last_states", JSONObject(states as Map<*, *>).toString()).apply()
+        prefs.edit { putString("last_states", JSONObject(states as Map<*, *>).toString()) }
     }
 
     /** Host health problems already notified (see Agent.problems), so each is announced once. */
@@ -86,36 +87,36 @@ class Store(context: Context) {
         prefs.getStringSet("last_health", null)?.toSet().orEmpty()
 
     fun saveHealth(keys: Set<String>) {
-        prefs.edit().putStringSet("last_health", keys).apply()
+        prefs.edit { putStringSet("last_health", keys) }
     }
 
     /** What the agents last reported (see AgentServices.toCache). It holds API keys, so it is only kept in encrypted storage. */
     var agentCache: String?
         get() = encrypted?.getString("agent_cache", null)
-        set(v) { encrypted?.edit()?.putString("agent_cache", v)?.apply() }
+        set(v) { encrypted?.edit { putString("agent_cache", v) } }
 
     /** What the agents were last seen to watch (see Eyes.toCache), so the dashboard starts with it. */
     var eyesCache: String?
         get() = encrypted?.getString("eyes_cache", null)
-        set(v) { encrypted?.edit()?.putString("eyes_cache", v)?.apply() }
+        set(v) { encrypted?.edit { putString("eyes_cache", v) } }
 
     /** Networks the services were reached from without a VPN. */
     val homes: Set<String> get() = prefs.getStringSet(KEY_HOMES, null)?.toSet().orEmpty()
 
     fun addHome(network: String) {
         val known = homes
-        if (network !in known) prefs.edit().putStringSet(KEY_HOMES, known + network).apply()
+        if (network !in known) prefs.edit { putStringSet(KEY_HOMES, known + network) }
     }
 
     /** The services were reached through a VPN before. */
     var vpnWorked: Boolean
         get() = prefs.getBoolean(KEY_VPN_WORKED, false)
-        set(v) { prefs.edit().putBoolean(KEY_VPN_WORKED, v).apply() }
+        set(v) { prefs.edit { putBoolean(KEY_VPN_WORKED, v) } }
 
-    fun forgetNetworks() = prefs.edit().remove(KEY_HOMES).remove(KEY_VPN_WORKED).apply()
+    fun forgetNetworks() = prefs.edit { remove(KEY_HOMES).remove(KEY_VPN_WORKED) }
 
     fun save(config: Config) {
-        prefs.edit().putString(KEY_CONFIG, config.toJson(includeSecrets = isEncrypted).toString()).apply()
+        prefs.edit { putString(KEY_CONFIG, config.toJson(includeSecrets = isEncrypted).toString()) }
     }
 
     private companion object {

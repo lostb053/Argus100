@@ -3,6 +3,7 @@ package com.lostb053.argus
 import com.lostb053.argus.alerts.FixWorker
 import com.lostb053.argus.net.Agent
 import com.lostb053.argus.net.AgentServices
+import com.lostb053.argus.net.CustomFix
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Eyes
 import com.lostb053.argus.net.Fix
@@ -14,6 +15,7 @@ import com.lostb053.argus.net.Way
 import com.lostb053.argus.ui.Beat
 import com.lostb053.argus.ui.Effort
 import com.lostb053.argus.ui.Mending
+import com.lostb053.argus.ui.runnables
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -91,6 +93,21 @@ class FixesTest {
         assertEquals(listOf("Start again" to start), FixWorker.labels(listOf(start)))
         assertEquals(listOf("Restart" to restart), FixWorker.labels(listOf(restart)))
         assertEquals(listOf("Start Sonarr" to start, "Restart web" to restart), FixWorker.labels(listOf(start, restart)))
+    }
+
+    @Test fun listsWhatSomebodyWrote() {
+        val body = """{"custom":[{"key":"custom:a","name":"Clear the cache","host":"server"},{"key":"custom:b","name":"Fetch","host":"pc","busy":true},{"key":"custom:c","name":"Sync","host":"pc"}]}"""
+        val fixes = CustomFix.parse(body)
+        assertEquals(CustomFix("custom:a", "Clear the cache", "server", false), fixes.first())
+        assertTrue("an agent before 1.6", CustomFix.parse("{}").isEmpty())
+
+        val reports = mapOf(AGENT to Report(emptyList(), emptyList(), custom = fixes))
+        assertEquals(listOf("server", "Running…", "pc"), runnables(reports, emptyMap()).map { it.line })
+        // What was asked for here is running, whatever the agent said before.
+        val runs = mapOf("agent/custom:a" to null, "agent/custom:c" to Outcome(false, "Sync didn't work."), "other/custom:b" to null)
+        val now = runnables(reports, runs)
+        assertEquals(listOf(true, true, false), now.map { it.running })
+        assertEquals("Sync didn't work.", now.last().line)
     }
 
     private companion object {
