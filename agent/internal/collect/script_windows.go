@@ -4,7 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strconv"
+
+	"golang.org/x/sys/windows"
 )
 
 // scriptHead has a script stop at the first thing that goes wrong, and scriptEnd
@@ -30,15 +31,37 @@ func (*Local) Script(ctx context.Context, script string) (string, error) {
 	out := &tailWriter{max: logBytes}
 	cmd := hidden(ctx, powershell(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, out, scriptGrace
-	// With what it has started, which would go on otherwise.
-	cmd.Cancel = func() error {
-		all := hidden(context.WithoutCancel(ctx), system("taskkill.exe"), "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
-		if err := all.Run(); err != nil {
-			return cmd.Process.Kill()
-		}
-		return nil
+	// A job holds the script and all it starts, so that they end together. Ended
+	// one by one, a script would go on to its next line in between.
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return "", err
 	}
-	return scriptDone(ctx, out, cmd.Run())
+	// What a script leaves running on purpose goes on: closing ends nothing.
+	defer func() { _ = windows.CloseHandle(job) }()
+	cmd.Cancel = func() error {
+		_ = windows.TerminateJobObject(job, 1)
+		return cmd.Process.Kill()
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	if err := join(job, cmd.Process.Pid); err != nil && ctx.Err() == nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return "", err
+	}
+	return scriptDone(ctx, out, cmd.Wait())
+}
+
+// join puts a program that has just started into a job.
+func join(job windows.Handle, pid int) error {
+	p, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid)) //nolint:gosec // Windows hands it out as one.
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(p) }()
+	return windows.AssignProcessToJobObject(job, p)
 }
 
 func powershell() string { return system("WindowsPowerShell", "v1.0", "powershell.exe") }
