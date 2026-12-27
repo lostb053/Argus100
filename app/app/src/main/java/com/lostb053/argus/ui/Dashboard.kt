@@ -141,8 +141,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
         containerColor = Tok.Canvas,
         topBar = {
             DashboardBar(openDrawer, onRefresh = { vm.refresh() }) {
-                if (cfg.services.isNotEmpty()) OnlineBadge(cfg, status, away)
-                if (network.isNotBlank()) Badge(network, color = Tok.InkSubtle)
+                BarBadges(cfg, status, away, network)
             }
         },
     ) { pad ->
@@ -157,7 +156,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
             ) {
                 if (eyes.isNotEmpty()) {
                     wide("overview") {
-                        Overview(eyes, away, mending, vm, look) { e -> sheetFor = serviceOf(e, cfg); if (e.kind != Eye.SERVICE) eyeFor = e }
+                        Overview(eyes, away, mending, vm, look) { e -> sheetFor = serviceOf(e, cfg); eyeFor = e.takeIf { it.kind != Eye.SERVICE } }
                     }
                     happeningsSection(look) { scope.launch { arrange.grid.animateScrollToItem(0) } }
                 }
@@ -266,6 +265,12 @@ private fun DashboardBar(openDrawer: () -> Unit, onRefresh: () -> Unit, badges: 
         }
         Row(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { badges() }
     }
+}
+
+@Composable
+private fun BarBadges(cfg: Config, status: Map<String, ServiceStatus>, away: Away?, network: String) {
+    if (cfg.services.isNotEmpty()) OnlineBadge(cfg, status, away)
+    if (network.isNotBlank()) Badge(network, color = Tok.InkSubtle)
 }
 
 @Composable

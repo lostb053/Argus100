@@ -39,6 +39,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -76,10 +77,7 @@ class MainActivity : ComponentActivity() {
                 val termTabs by Sessions.tabs.collectAsState()
                 val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
                 fun go(s: String) { screen = s; scope.launch { drawer.close() } }
-                // Also after the first agent was paired or the first host added.
-                val cfg by vm.config.collectAsState()
-                val home = Away.looksAtHome(cfg)
-                LaunchedEffect(home) { if (home) askNetwork() }
+                AskOnceNeeded()
                 BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
                 ModalNavigationDrawer(
                     drawerState = drawer,
@@ -148,6 +146,14 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    /** Asks as well after the first agent was paired or the first host added. */
+    @Composable
+    private fun AskOnceNeeded() {
+        val cfg by vm.config.collectAsState()
+        val home = Away.looksAtHome(cfg)
+        LaunchedEffect(home) { if (home) askNetwork() }
     }
 
     private fun askLocation() = askFor(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
