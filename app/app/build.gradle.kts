@@ -91,5 +91,5 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
     // Real org.json on the JVM (Android's copy is a stub in unit tests).
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
 }
