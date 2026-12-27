@@ -90,6 +90,9 @@ public sealed class Settings : Page
         var (ready, denied) = (list.Fixes.Count(f => f.Ready), list.Fixes.Count(f => f.Denied));
         fixes.Children.Add(Ui.Setting("What it can start", $"{ready} of {Text.Count(list.Fixes.Count, "thing")}" + (denied > 0 && list.Allow.Count > 0 ? $", and {denied} more once you allow it" : ""),
             Ui.Button("Show", () => FixesDialog.Open(this, Session, list, Take))));
+        if (list.Machines.Count == 0 && list.Custom.Count == 0) return;
+        fixes.Children.Add(Ui.Setting("Your own fixes", list.Custom.Count == 0 ? "A name, and the script that is run for it. Phones that were paired with the code can run it, too." : string.Join(", ", list.Custom.Select(c => c.Name)),
+            list.Custom.Count == 0 ? Ui.Button("Add a fix", () => CustomFixDialog.Edit(this, Session, list, null, Take)) : Ui.Button("Your fixes", () => CustomFixDialog.Open(this, Session, list, Take))));
     }
 
     async Task Launch(string? path)

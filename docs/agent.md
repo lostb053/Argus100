@@ -75,7 +75,7 @@ If a collection fails, the last good data is kept and marked: `ok: false`, the `
 | `GET /v1/reliability` | `Authorization: Bearer <token>` | how often each route broke, over 24 h, 7 days and 30 days |
 | `GET /v1/services` | `Authorization: Bearer <token>` | your services with state and uptime, and the user, address and port of each SSH host. No API keys, SSH keys or passwords. |
 | `GET /v1/keys` | `Authorization: Bearer <token>` | shared API keys and SSH keys, encrypted; 403 while sharing is off |
-| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, or `do` one of `start`, `restart`, `stop`, `auto-on` and `auto-off`; 403 while that is off |
+| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, run [a fix of your own](#your-own-fixes), or `do` one of `start`, `restart`, `stop`, `auto-on` and `auto-off`; 403 while that is off |
 | `GET /v1/controls/{id}` | `Authorization: Bearer <token>` | how a service runs, what can be done with it, and the names of its logs |
 | `POST /v1/log` | `Authorization: Bearer <token>`, and proof of being paired | the end of one log, encrypted |
 | `GET /` | the page asks for the token | the page |
@@ -174,6 +174,23 @@ The agent finds most of this out. Where it doesn't, or is wrong, click the servi
 - **Container:** one from the list, again with the closest names first.
 
 What you choose stays until you change it, and is part of backups. In a terminal, that is `argus-agent runs NAME program FILE`, `service NAME`, `container NAME`, or `auto` to have it found out again.
+
+### Your own fixes
+
+A fix of your own is a name and the script that is run for it, such as "Clear the cache". Add one under **Settings > Fixes** in the window, or in a terminal:
+
+```
+argus-agent fixes add "Clear the cache" clear-cache.sh -host server
+argus-agent fix "Clear the cache"
+argus-agent fixes remove "Clear the cache"
+```
+
+`-` in place of the file reads the script from the terminal. Adding one with a name that exists changes it.
+
+- **It runs only when somebody asks**, in the window, in a terminal, or in Argus on a phone that was paired. The phone asks once more before it does.
+- **Where:** on the agent's own computer, or on a host it reaches over SSH. That is PowerShell on Windows and `sh` elsewhere, with the rights that the agent or the SSH user has there. A script can't ask anything, and is ended after 3 minutes.
+- **How it went:** exit code 0 is good, everything else is not. The window shows what the script printed the last time, for as long as the agent runs.
+- **What phones see** is the name, the host and whether it worked. The script and what it prints stay on the agent's computer, where alone it can be changed. The script is kept encrypted, and is part of backups.
 
 ### Starting by itself
 

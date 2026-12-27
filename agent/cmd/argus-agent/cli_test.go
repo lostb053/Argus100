@@ -136,6 +136,10 @@ func TestCheckCommands(t *testing.T) {
 
 func TestFixCommands(t *testing.T) {
 	run := testAgent(t)
+	script := filepath.Join(t.TempDir(), "clear.sh")
+	if err := os.WriteFile(script, []byte("rm -rf cache\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, step := range []struct {
 		args []string
 		want string // in the output, or in the error after "!"
@@ -161,6 +165,11 @@ func TestFixCommands(t *testing.T) {
 		{[]string{"runs", "shop", "-no-logs"}, "by itself when it stops"},
 		{[]string{"log", "shop"}, "!no log"},
 		{[]string{"compose", "x.yaml", "-host", "server"}, "!can't read files on this machine"},
+		{[]string{"fixes", "add", "Clear the cache"}, "!give a name"},
+		{[]string{"fixes", "add", "Clear the cache", filepath.Join(t.TempDir(), "none.sh")}, "!none.sh"},
+		{[]string{"fixes", "add", "Clear the cache", "-"}, "!write what it should run"},
+		{[]string{"fixes", "add", "Clear the cache", script, "-host", "nas"}, "!can't run a script on \"nas\""},
+		{[]string{"fixes", "remove", "Clear the cache"}, "!there is no"},
 		{[]string{"fixes", "off"}, "starts nothing again"},
 	} {
 		out, err := run("", step.args...)

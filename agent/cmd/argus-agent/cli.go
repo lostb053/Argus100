@@ -60,7 +60,11 @@ Get things going again
   fixes find                          find out again how everything runs
   fixes allow [NAME]                  have Windows ask you whether the agent may do
                                       what it can't yet
-  fix NAME [start|stop|restart]       start it again, now, or do just that
+  fixes add NAME FILE [-host HOST]    add a fix of your own: the script in FILE, or - to
+                                      type it. PowerShell on Windows, the shell elsewhere
+  fixes remove NAME
+  fix NAME [start|stop|restart]       start it again, now, or do just that; or run a
+                                      fix of your own
   runs NAME                           how a service runs, and what else it could be
   runs NAME auto|program FILE|service NAME|container NAME [-options "..."] [-own]
                                       say so yourself

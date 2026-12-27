@@ -80,7 +80,11 @@ public sealed record NewestFile(string Name, DateTimeOffset Modified);
 public sealed record CheckMachine(string Name, bool Local);
 
 /// <summary>What the agent can start again, and what has to be run once so that it may start more.</summary>
-public sealed record FixList(bool On, List<Fix> Fixes, List<Allow> Allow);
+public sealed record FixList(bool On, List<Fix> Fixes, List<Allow> Allow, List<CustomFix> Custom, List<string> Machines);
+/// <summary>A fix that somebody wrote. Last is how it went the last time, since the agent was started.</summary>
+public sealed record CustomFix(string Id, string Name, string Host, string Script, string Key, bool Busy, Ran? Last);
+public sealed record Ran(DateTimeOffset At, bool Well, string Output);
+public sealed record CustomChange(string Name, string Host, string Script);
 /// <summary>Does is what is run for it. Denied means that the agent may not do that yet. Note says why nothing can be done.</summary>
 public sealed record Fix(string Key, string Name, string Host, string? Kind, string? Does, bool Denied, string? Note)
 {
@@ -177,6 +181,7 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(CheckChange))]
 [JsonSerializable(typeof(FixList))]
 [JsonSerializable(typeof(FixThis))]
+[JsonSerializable(typeof(CustomChange))]
 [JsonSerializable(typeof(AllowThis))]
 [JsonSerializable(typeof(Fixed))]
 [JsonSerializable(typeof(Controlled))]

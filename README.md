@@ -67,7 +67,7 @@ Both can update themselves from their settings, and show there what changed in e
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
-To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
+To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. You can also add [your own fixes](docs/agent.md#your-own-fixes) there: a name, and the script that is run for it. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
 
 Everything else about the agent is in [docs/agent.md](docs/agent.md).
 

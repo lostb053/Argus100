@@ -105,8 +105,11 @@ public sealed class FakeAgent : IDisposable
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
             "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
+            _ when request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(Changes.Last().Body, request.Split('/')[^1]),
+            _ when request.StartsWith("DELETE /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(null, ""),
             "POST /v1/fixes/allow" => Allowed(Changes.Last().Body.GetProperty("key").GetString()!),
             "POST /v1/fix" when Changes.Last().Body.TryGetProperty("do", out var what) => Done(what.GetString()!),
+            "POST /v1/fix" when Changes.Last().Body.GetProperty("key").GetString()!.StartsWith("custom:", StringComparison.Ordinal) => Ran(),
             "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
             "POST /v1/compose" => Composed(),
             _ when request.StartsWith("PUT /v1/controls/", StringComparison.Ordinal) => Controlled(request.Split('/')[^1]),
@@ -145,12 +148,39 @@ public sealed class FakeAgent : IDisposable
     }
 
     // The agent on the server runs as somebody who may restart its containers, but not its services.
+    object Fixes(JsonElement? custom, string id)
+    {
+        (own, ownId, ran) = (custom, id, false);
+        return Fixes();
+    }
+
+    JsonElement? own;
+    string ownId = "";
+    bool ran;
+
+    object Ran()
+    {
+        ran = true;
+        return new { text = "Clear the cache is done after 2 seconds: 1.4 GB freed" };
+    }
+
+    object[] Own() => own is not { } o ? [] :
+    [
+        new
+        {
+            id = ownId, name = o.GetProperty("name").GetString(), host = o.GetProperty("host").GetString(), script = o.GetProperty("script").GetString(), key = "custom:" + ownId,
+            last = ran ? new { at = DateTimeOffset.Now, well = true, output = "Looking\n1.4 GB freed" } : null,
+        },
+    ];
+
     object Fixes()
     {
         object Fix(string id, string name, string host, string kind, string does, bool denied = false, string note = "") => new { key = "service:" + id, name, host, kind, does, denied, note };
-        return !Mends ? new { on = false, fixes = Array.Empty<object>(), allow = Array.Empty<object>() } : new
+        return !Mends ? new { on = false, fixes = Array.Empty<object>(), allow = Array.Empty<object>(), custom = Own(), machines = new[] { "desktop", "server" } } : new
         {
             on = true,
+            custom = Own(),
+            machines = new[] { "desktop", "server" },
             fixes = new[]
             {
                 Fix("s1", "Jellyfin", "server", "docker", "docker restart jellyfin"), Fix("s2", "Sonarr", "server", "docker", "docker restart sonarr"), Fix("s4", "Vaultwarden", "server", "docker", "docker restart vaultwarden"),

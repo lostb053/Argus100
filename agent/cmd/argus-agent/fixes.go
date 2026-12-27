@@ -1,7 +1,12 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
 	"slices"
+	"strings"
 
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
@@ -16,6 +21,10 @@ func (c *cli) fixes(args []string) error {
 		err = c.c.do("GET", "/v1/fixes", nil, &l)
 	case args[0] == "allow" && len(args) <= 2:
 		return c.allow(args[1:])
+	case args[0] == "add":
+		return c.addFix(args[1:])
+	case args[0] == "remove" && len(args) == 2:
+		return c.removeFix(args[1])
 	case len(args) > 1:
 		return errUsage
 	case args[0] == "find":
@@ -55,6 +64,72 @@ func (c *cli) allow(args []string) error {
 	return nil
 }
 
+// addFix adds a fix that is a script, or changes the one with that name.
+func (c *cli) addFix(args []string) error {
+	fs := options("fixes add")
+	host := fs.String("host", "", "")
+	rest, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(rest) != 2 {
+		return fmt.Errorf("give a name, in quotes if it has spaces, and the file with the script; %w", errUsage)
+	}
+	var raw []byte
+	if rest[1] == "-" {
+		raw, err = io.ReadAll(c.in)
+	} else {
+		raw, err = os.ReadFile(rest[1])
+	}
+	if err != nil {
+		return err
+	}
+	var l fix.List
+	if err := c.c.do("GET", "/v1/fixes", nil, &l); err != nil {
+		return err
+	}
+	k := fix.Custom{ID: newID(), Name: rest[0], Host: *host, Script: strings.TrimPrefix(string(raw), "\uFEFF")}
+	if old, err := findCustom(l, k.Name); err == nil {
+		k.ID = old.ID // changed, then
+		if k.Host == "" {
+			k.Host = old.Host
+		}
+	}
+	for _, m := range l.Machines {
+		if strings.EqualFold(m, k.Host) {
+			k.Host = m
+		}
+	}
+	if err := c.c.do("PUT", "/v1/fixes/custom/"+k.ID, k, &l); err != nil {
+		return err
+	}
+	c.say("Saved. To run it: argus-agent fix %q", k.Name)
+	if !l.On {
+		c.say("Fixes are switched off. To allow them, also for phones that are paired: argus-agent fixes on")
+	}
+	return nil
+}
+
+func (c *cli) removeFix(name string) error {
+	var l fix.List
+	if err := c.c.do("GET", "/v1/fixes", nil, &l); err != nil {
+		return err
+	}
+	k, err := findCustom(l, name)
+	if err != nil {
+		return err
+	}
+	if err := c.c.do("DELETE", "/v1/fixes/custom/"+k.ID, nil, &l); err != nil {
+		return err
+	}
+	c.say("Removed %s.", k.Name)
+	return nil
+}
+
+func findCustom(l fix.List, name string) (fix.PublicCustom, error) {
+	return byName(l.Custom, name, func(k fix.PublicCustom) (string, string) { return k.ID, k.Name })
+}
+
 func (c *cli) showFixes(l fix.List) error {
 	if !l.On {
 		c.say("The agent starts nothing again. To allow it, also for phones that are paired: argus-agent fixes on")
@@ -73,6 +148,20 @@ func (c *cli) showFixes(l fix.List) error {
 	}
 	if err := c.table(rows); err != nil {
 		return err
+	}
+	if len(l.Custom) > 0 {
+		rows := [][]string{{"YOUR OWN", "WHERE", "WHAT IT RUNS"}}
+		for _, k := range l.Custom {
+			first, more, _ := strings.Cut(k.Script, "\n")
+			if more != "" {
+				first += " ..."
+			}
+			rows = append(rows, []string{k.Name, k.Host, first})
+		}
+		c.say("")
+		if err := c.table(rows); err != nil {
+			return err
+		}
 	}
 	for _, a := range l.Allow {
 		if a.Ask {
@@ -106,6 +195,9 @@ func (c *cli) fix(args []string) error {
 	}
 	var out struct{ Text string }
 	c.say("That can take a minute.")
+	if what != "" && strings.HasPrefix(key, "custom:") {
+		return errors.New("a fix of your own can only be run, so leave out what to do")
+	}
 	if err := c.c.do("POST", "/v1/fix", map[string]string{"key": key, "do": what}, &out); err != nil {
 		return err
 	}
@@ -122,6 +214,9 @@ func (c *cli) whatToFix(name string) (string, error) {
 	}
 	if f, err := byName(l.Fixes, name, func(f fix.Public) (string, string) { return f.Key, f.Name }); err == nil {
 		return f.Key, nil
+	}
+	if k, err := findCustom(l, name); err == nil {
+		return k.Key, nil
 	}
 	st, err := c.c.status()
 	if err != nil {

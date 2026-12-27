@@ -119,11 +119,16 @@ type Fixer struct {
 	// those that start again by themselves. Both are by the service's ID.
 	chosen  map[string]Choice
 	watched map[string]*watched
+	// custom are the fixes that people wrote. With customErr they are there, but
+	// can't be read. last is how each went, by its ID.
+	custom    []Custom
+	customErr error
+	last      map[string]*Outcome
 }
 
 // New returns a fixer. snaps are the latest snapshots of all machines.
 func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.Snapshot, log *slog.Logger) (*Fixer, error) {
-	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}}
+	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}, last: map[string]*Outcome{}}
 	if err := data.Setting(db, data.SettingFixes, &f.on); err != nil {
 		return nil, err
 	}
@@ -137,6 +142,7 @@ func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.S
 	}
 	f.saved.fill()
 	f.loadChoices()
+	f.loadCustom()
 	return f, nil
 }
 
@@ -631,6 +637,9 @@ type List struct {
 	On    bool     `json:"on"`
 	Fixes []Public `json:"fixes"`
 	Allow []Allow  `json:"allow"`
+	// Custom are those that people wrote, and Machines where a script can run.
+	Custom   []PublicCustom `json:"custom"`
+	Machines []string       `json:"machines"`
 }
 
 // List returns what can be done about everything that is watched.
@@ -638,7 +647,7 @@ func (f *Fixer) List() List {
 	things := f.things()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	l := List{On: f.on, Fixes: []Public{}, Allow: []Allow{}}
+	l := List{On: f.on, Fixes: []Public{}, Allow: []Allow{}, Custom: f.customs(), Machines: f.scriptable()}
 	if !f.on {
 		return l
 	}
@@ -709,6 +718,12 @@ func (f *Fixer) Fix(ctx context.Context, key, from string) (string, error) {
 // Do starts, stops or restarts something, whether or not there is a problem.
 // Without what it is Fix.
 func (f *Fixer) Do(ctx context.Context, key, what, from string) (string, error) {
+	if id, ok := strings.CutPrefix(key, customPrefix); ok {
+		if what != "" {
+			return "", ErrUnknown // a script is only run
+		}
+		return f.runCustom(ctx, id, from)
+	}
 	if what != "" && !slices.Contains([]string{collect.DoStart, collect.DoStop, collect.DoRestart}, what) {
 		return "", ErrUnknown
 	}

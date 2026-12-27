@@ -166,6 +166,43 @@ public sealed class AppTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public async Task A_fix_of_ones_own_is_a_name_and_a_script()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Your own fixes"));
+        Click(w, "Add a fix");
+        await Until(() => Says(w, "What it runs"));
+        Named<TextBox>(w, "Name").Text = "Clear the cache";
+        Named<ComboBox>(w, "On").SelectedIndex = 1;
+        Named<TextBox>(w, "What it runs").Text = "cd /srv/cache\nrm -rf old";
+        await Picture(w, "fix-new");
+        Click(w, "Save");
+        await Until(() => Says(w, "Clear the cache"));
+        Click(w, "Your fixes");
+        await Until(() => Says(w, "has not been run yet"));
+        var (request, body) = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal));
+        Assert.Equal("Clear the cache", body.GetProperty("name").GetString());
+        Assert.Equal("server", body.GetProperty("host").GetString());
+        Assert.Equal("cd /srv/cache\nrm -rf old", body.GetProperty("script").GetString());
+
+        Click(w, "Run Clear the cache");
+        await Until(() => Says(w, "1.4 GB freed"));
+        Assert.Equal("custom:" + request.Split('/')[^1], Body(agent, "POST /v1/fix").GetProperty("key").GetString());
+        await Picture(w, "fix-own");
+
+        Click(w, "Change Clear the cache");
+        await Until(() => Says(w, "What it runs"));
+        Click(w, "Delete");
+        await Until(() => Says(w, "Delete Clear the cache?"));
+        Click(w, "Delete");
+        await Until(() => agent.Changes.Any(c => c.Request == "DELETE " + request["PUT ".Length..]));
+        await Until(() => Says(w, "There is none yet"));
+        w.Close();
+    }
+
     [AvaloniaTheory]
     [InlineData("service", "Windows has to allow it once", "Allow", "Argus may start and stop Paperless-svc now.")]
     [InlineData("program", "Let it run as you", "Take over", "Paperless answers again after 4 seconds.")]

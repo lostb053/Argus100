@@ -29,6 +29,7 @@ const (
 	SecretHostKey    = "machine-host:" // likewise: its line in known_hosts
 	SecretWays       = "ways"          // how things run, for starting them again
 	SecretChoices    = "choices"       // what people set about that; there may be passwords in the options of a program
+	SecretCustom     = "custom-fixes"  // the fixes that people wrote; there may be passwords in a script
 )
 
 // create makes the database under another name first, so it is either complete
