@@ -121,7 +121,7 @@ type Fixer struct {
 	watched map[string]*watched
 	// custom are the fixes that people wrote and that belong to no service. With
 	// customErr they are there, but can't be read. last is how each went, by its ID,
-	// and how that of a service went, by the service's key.
+	// and how those of services went, see ranKey.
 	custom    []Custom
 	customErr error
 	last      map[string]*Outcome
@@ -587,7 +587,7 @@ func (f *Fixer) Mark(problems []health.Problem, snaps []collect.Snapshot) {
 			p.Fix = whatFor(k, snaps)
 		}
 		if id, ok := strings.CutPrefix(p.Key, "service:"); ok && f.watched[id] != nil && f.watched[id].gaveUp {
-			if f.chosen[id].AutoFix {
+			if f.chosen[id].AutoFix != "" {
 				p.Text += ". Argus ran its fix, which didn't help"
 			} else {
 				p.Text += fmt.Sprintf(". Argus tried %d times to start it", maxTries)
@@ -721,7 +721,7 @@ func (f *Fixer) Fix(ctx context.Context, key, from string) (string, error) {
 }
 
 // Do starts, stops or restarts something, whether or not there is a problem, or
-// runs the fix of a service. Without what it is Fix.
+// runs a fix of a service. Without what it is Fix.
 func (f *Fixer) Do(ctx context.Context, key, what, from string) (string, error) {
 	if id, ok := strings.CutPrefix(key, customPrefix); ok {
 		if what != "" {
@@ -729,8 +729,8 @@ func (f *Fixer) Do(ctx context.Context, key, what, from string) (string, error) 
 		}
 		return f.runCustom(ctx, id, from)
 	}
-	if what == DoFix {
-		return f.runOwn(ctx, key, from)
+	if own, ok := strings.CutPrefix(what, DoFix); ok {
+		return f.runOwn(ctx, key, own, from)
 	}
 	if what != "" && !slices.Contains([]string{collect.DoStart, collect.DoStop, collect.DoRestart}, what) {
 		return "", ErrUnknown

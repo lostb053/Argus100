@@ -16,9 +16,9 @@ import (
 
 // What Do doesn't do itself, but Set does.
 const (
-	AutoOn  = "auto-on"  // it is started again
-	AutoFix = "auto-fix" // its own fix is run, instead of that
+	AutoOn  = "auto-on" // it is started again
 	AutoOff = "auto-off"
+	AutoFix = "auto-fix:" // the one of its fixes with the ID that follows is run instead
 )
 
 // OwnLog is the ID of the log that a container or systemd service has anyway.
@@ -50,22 +50,21 @@ type Control struct {
 	Auto bool     `json:"auto"`
 	// CanAuto means that Auto would do something.
 	CanAuto bool `json:"canAuto"`
-	// Fix is the one that somebody wrote for it, and AutoFix means that this is run
-	// by itself. Then Auto is not set.
-	Fix     *PublicOwn `json:"fix,omitempty"`
-	AutoFix bool       `json:"autoFix"`
+	// Fixes are those that somebody wrote for it, and AutoFix is the ID of the one that
+	// is run by itself. Then Auto is not set.
+	Fixes   []PublicOwn `json:"fixes"`
+	AutoFix string      `json:"autoFix,omitempty"`
 	// GaveUp means that what was done by itself didn't help.
 	GaveUp bool `json:"gaveUp,omitempty"`
 	// Note says why something can't be done.
 	Note string    `json:"note,omitempty"`
 	Logs []LogName `json:"logs"`
-	// Choice, with the script of its fix, and all that follows are for the agent's own
-	// computer only. CanWrite means that a fix can be written, and Ran is how it went.
-	Choice   *Choice  `json:"choice,omitempty"`
-	CanWrite bool     `json:"canWrite,omitempty"`
-	Ran      *Outcome `json:"ran,omitempty"`
-	Does     string   `json:"does,omitempty"`
-	Allow    *Allow   `json:"allow,omitempty"`
+	// Choice, with the scripts of its fixes, and all that follows are for the agent's own
+	// computer only. CanWrite means that a fix can be written.
+	Choice   *Choice `json:"choice,omitempty"`
+	CanWrite bool    `json:"canWrite,omitempty"`
+	Does     string  `json:"does,omitempty"`
+	Allow    *Allow  `json:"allow,omitempty"`
 	// TakeOver means that Argus can have it run as its own user, once an
 	// administrator agrees.
 	TakeOver bool `json:"takeOver,omitempty"`
@@ -79,7 +78,11 @@ type LogName struct {
 
 // ForPhones leaves out what is nobody's business elsewhere.
 func (c Control) ForPhones() Control {
-	c.Choice, c.CanWrite, c.Ran, c.Does, c.Allow, c.TakeOver = nil, false, nil, "", nil, false
+	c.Choice, c.CanWrite, c.Does, c.Allow, c.TakeOver = nil, false, "", nil, false
+	c.Fixes = slices.Clone(c.Fixes)
+	for i := range c.Fixes {
+		c.Fixes[i].Ran = nil
+	}
 	return c
 }
 
@@ -111,10 +114,11 @@ func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
 	f.mu.Lock()
 	k, ok := f.way(t.key, snaps)
 	c := f.chosen[id]
-	out := Control{Key: t.key, On: f.on, Host: t.host, Do: []string{}, Busy: f.busy[t.key], Auto: c.Auto, AutoFix: c.AutoFix, Choice: &c, CanWrite: t.machine.scripter() != nil, Ran: f.last[t.key]}
-	if c.Fix != nil {
-		_, err := c.Fix.runsOn(t.machine)
-		out.Fix = &PublicOwn{Name: c.Fix.Name, Can: err == nil && f.on && t.machine.inReach(snaps)}
+	out := Control{Key: t.key, On: f.on, Host: t.host, Do: []string{}, Busy: f.busy[t.key], Auto: c.Auto, AutoFix: c.AutoFix, Choice: &c, CanWrite: t.machine.scripter() != nil, Fixes: []PublicOwn{}}
+	for i := range c.Fixes {
+		o := &c.Fixes[i]
+		_, err := o.runsOn(t.machine)
+		out.Fixes = append(out.Fixes, PublicOwn{ID: o.ID, Name: o.Name, Can: err == nil && f.on && t.machine.inReach(snaps), Ran: f.last[ranKey(t.key, o.ID)]})
 	}
 	if w := f.watched[id]; w != nil {
 		out.GaveUp = w.gaveUp
@@ -304,7 +308,10 @@ func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
 	f.mu.Lock()
 	was := f.chosen[id]
 	f.mu.Unlock()
-	c.Fix, c.AutoFix = was.Fix, was.AutoFix && !c.Auto
+	c.Fixes, c.AutoFix = was.Fixes, was.AutoFix
+	if c.Auto {
+		c.AutoFix = ""
+	}
 	if err := f.choose(map[string]Choice{id: c}); err != nil {
 		return fmt.Errorf("saving it: %w", err)
 	}
@@ -312,8 +319,8 @@ func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
 	return nil
 }
 
-// Set says what is done by itself once a service is down: it is started again, its
-// fix is run, or nothing.
+// Set says what is done by itself once a service is down: it is started again,
+// one of its fixes is run, or nothing.
 func (f *Fixer) Set(id, what string) error {
 	if _, err := f.thing(id); err != nil {
 		return err
@@ -321,9 +328,12 @@ func (f *Fixer) Set(id, what string) error {
 	f.mu.Lock()
 	c := f.chosen[id]
 	f.mu.Unlock()
-	if what == AutoFix && c.Fix == nil {
+	own, byFix := strings.CutPrefix(what, AutoFix)
+	if !byFix {
+		own = ""
+	} else if c.own(own) == nil {
 		return errNoFix
 	}
-	c.Auto, c.AutoFix = what == AutoOn, what == AutoFix
+	c.Auto, c.AutoFix = what == AutoOn, own
 	return f.choose(map[string]Choice{id: c})
 }

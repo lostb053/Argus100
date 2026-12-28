@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,17 +13,23 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 )
 
-// DoFix has the fix run that somebody wrote for a service.
-const DoFix = "fix"
+// DoFix has one of the fixes run that somebody wrote for a service. The ID of that
+// follows.
+const DoFix = "fix:"
 
-// maxFixTries is how often that is done by itself, before it is given up.
-const maxFixTries = 1
+const (
+	// maxFixTries is how often that is done by itself, before it is given up.
+	maxFixTries = 1
+	// maxOwn is how many fixes a service can have.
+	maxOwn = 20
+)
 
-var errNoFix = errors.New("no fix was written for this service")
+var errNoFix = errors.New("this service has no such fix")
 
-// Own is the fix that somebody wrote for one service: a name, and the script that
-// is run on the service's machine. The others, see Custom, belong to no service.
+// Own is one of the fixes that somebody wrote for one service: a name, and the script
+// that is run on the service's machine. Others, see Custom, belong to no service.
 type Own struct {
+	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Script string `json:"script"`
 	// Host is the machine it was written for. It doesn't run on another one, should
@@ -32,9 +39,22 @@ type Own struct {
 
 // PublicOwn is what everybody may know who may see how things are.
 type PublicOwn struct {
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Can means that it can be run right now.
 	Can bool `json:"can"`
+	// Ran is how it went the last time. That is for the agent's own computer only.
+	Ran *Outcome `json:"ran,omitempty"`
+}
+
+// own returns the fix of the service with this ID, or nil.
+func (c Choice) own(id string) *Own {
+	for i := range c.Fixes {
+		if c.Fixes[i].ID == id {
+			return &c.Fixes[i]
+		}
+	}
+	return nil
 }
 
 // checkScript completes a name and a script, or says what is wrong with them.
@@ -67,7 +87,7 @@ func (o *Own) runsOn(m *Machine) (collect.Scripter, error) {
 	return s, nil
 }
 
-// PutOwn sets the fix of a service.
+// PutOwn adds a fix to a service, or changes the one with the same ID.
 func (f *Fixer) PutOwn(id string, o Own) error {
 	t, err := f.thing(id)
 	if err != nil {
@@ -76,39 +96,68 @@ func (f *Fixer) PutOwn(id string, o Own) error {
 	if t.machine.scripter() == nil {
 		return errors.New("the agent can't run a script on this machine")
 	}
+	if !customID.MatchString(o.ID) {
+		return errors.New("that is not an ID")
+	}
 	if o.Name, o.Script, err = checkScript(o.Name, o.Script); err != nil {
 		return err
 	}
 	o.Host = t.machine.Name
-	return f.setOwn(id, &o)
-}
-
-// DeleteOwn removes it. The service is then left alone if it was run by itself.
-func (f *Fixer) DeleteOwn(id string) error {
-	if _, err := f.thing(id); err != nil {
-		return err
-	}
-	return f.setOwn(id, nil)
-}
-
-func (f *Fixer) setOwn(id string, o *Own) error {
 	f.mu.Lock()
 	c := f.chosen[id]
 	f.mu.Unlock()
-	c.Fix, c.AutoFix = o, c.AutoFix && o != nil
+	fixes := slices.Clone(c.Fixes)
+	if slices.ContainsFunc(fixes, func(x Own) bool { return x.ID != o.ID && strings.EqualFold(x.Name, o.Name) }) {
+		return fmt.Errorf("this service has a fix called %s already", o.Name)
+	}
+	if i := slices.IndexFunc(fixes, func(x Own) bool { return x.ID == o.ID }); i >= 0 {
+		fixes[i] = o
+	} else if fixes = append(fixes, o); len(fixes) > maxOwn {
+		return fmt.Errorf("no more than %d fixes for one service", maxOwn)
+	}
+	c.Fixes = fixes
+	return f.setOwn(id, c, o.ID)
+}
+
+// DeleteOwn removes a fix. If it was the one that is run by itself, the service is
+// left alone from then on.
+func (f *Fixer) DeleteOwn(id, own string) error {
+	if _, err := f.thing(id); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	c := f.chosen[id]
+	f.mu.Unlock()
+	if c.own(own) == nil {
+		return errNoFix
+	}
+	c.Fixes = slices.DeleteFunc(slices.Clone(c.Fixes), func(x Own) bool { return x.ID == own })
+	if c.AutoFix == own {
+		c.AutoFix = ""
+	}
+	return f.setOwn(id, c, own)
+}
+
+// setOwn saves c, in which one fix is another now.
+func (f *Fixer) setOwn(id string, c Choice, own string) error {
 	if err := f.choose(map[string]Choice{id: c}); err != nil {
 		return fmt.Errorf("saving it: %w", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.last, "service:"+id)
-	delete(f.watched, id) // another script may help
+	delete(f.last, ranKey("service:"+id, own))
+	if c.AutoFix == own {
+		delete(f.watched, id) // another script may help
+	}
 	return nil
 }
 
-// runOwn runs the fix of a service and waits until that is well.
-func (f *Fixer) runOwn(ctx context.Context, key, from string) (string, error) {
-	j, o, s, err := f.beginOwn(key)
+// ranKey is where the outcome of a service's fix is kept.
+func ranKey(key, own string) string { return key + "/" + own }
+
+// runOwn runs a fix of a service and waits until that is well.
+func (f *Fixer) runOwn(ctx context.Context, key, own, from string) (string, error) {
+	j, o, s, err := f.beginOwn(key, own)
 	if err != nil {
 		return "", err
 	}
@@ -138,7 +187,7 @@ func (f *Fixer) runOwn(ctx context.Context, key, from string) (string, error) {
 	return text, nil
 }
 
-func (f *Fixer) beginOwn(key string) (*job, *Own, collect.Scripter, error) {
+func (f *Fixer) beginOwn(key, own string) (*job, *Own, collect.Scripter, error) {
 	id, ok := strings.CutPrefix(key, "service:")
 	t, err := f.thing(id)
 	if !ok || err != nil {
@@ -149,7 +198,7 @@ func (f *Fixer) beginOwn(key string) (*job, *Own, collect.Scripter, error) {
 	if !f.on {
 		return nil, nil, nil, ErrOff
 	}
-	o := f.chosen[id].Fix
+	o := f.chosen[id].own(own)
 	s, err := o.runsOn(t.machine)
 	switch {
 	case err != nil:
@@ -158,7 +207,7 @@ func (f *Fixer) beginOwn(key string) (*job, *Own, collect.Scripter, error) {
 		return nil, nil, nil, fmt.Errorf("something is being done about %s already", t.name)
 	}
 	f.busy[key] = true
-	return &job{Fixer: f, thing: t, what: DoFix}, o, s, nil
+	return &job{Fixer: f, thing: t, what: DoFix + own}, o, s, nil
 }
 
 func (f *Fixer) endOwn(j *job, o *Own, from string, ran *Outcome, err error) {
@@ -175,7 +224,7 @@ func (f *Fixer) endOwn(j *job, o *Own, from string, ran *Outcome, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.busy, j.thing.key)
-	f.last[j.thing.key] = ran
+	f.last[ranKey(j.thing.key, o.ID)] = ran
 	if from != ByItself {
 		f.byHand(j, err)
 	}
@@ -193,16 +242,16 @@ func outcome(began time.Time, out string, err error) *Outcome {
 	return &Outcome{At: began, Well: err == nil, Output: out}
 }
 
-// readyForFix reports whether the fix of a service should be run by itself. As there
+// readyForFix reports whether a fix of a service should be run by itself. As there
 // is only one try, the service has to count as down for that, and not just be
 // missing for a moment.
-func (f *Fixer) readyForFix(id string) (ready bool, later time.Duration) {
+func (f *Fixer) readyForFix(id, own string) (ready bool, later time.Duration) {
 	t, err := f.thing(id)
 	if err != nil || !t.machine.inReach(f.snaps()) {
 		return false, time.Minute
 	}
 	f.mu.Lock()
-	o := f.chosen[id].Fix
+	o := f.chosen[id].own(own)
 	f.mu.Unlock()
 	if _, err := o.runsOn(t.machine); err != nil {
 		return false, time.Minute

@@ -58,13 +58,14 @@ import com.lostb053.argus.net.Control
 import com.lostb053.argus.net.Deed
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.LogName
+import com.lostb053.argus.net.OwnFix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** How a service runs, with everything its agent can do about that. [mending] is set when a button to start it is above already. */
 @Composable
-internal fun ControlPart(name: String, h: Handled, mending: Boolean, onDeed: (Deed) -> Unit, onAuto: (ByItself) -> Unit, onLogs: () -> Unit) {
+internal fun ControlPart(name: String, h: Handled, mending: Boolean, onDeed: (Deed) -> Unit, onRun: (OwnFix) -> Unit, onAuto: (ByItself) -> Unit, onLogs: () -> Unit) {
     val c = h.control ?: return
     var asking by remember { mutableStateOf<Deed?>(null) }
     Spacer(Modifier.height(16.dp))
@@ -77,14 +78,15 @@ internal fun ControlPart(name: String, h: Handled, mending: Boolean, onDeed: (De
         if (c.logs.isNotEmpty()) FilledTonalButton(onClick = onLogs) { Text("Logs") }
     }
     whyNot(c)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(top = 4.dp)) }
-    DeedsPart(h, c.deeds.filter { !mending || it == Deed.STOP || it == Deed.FIX }) { if (c.wantsAsking(it)) asking = it else onDeed(it) }
+    DeedsPart(h, c.deeds.filter { !mending || it == Deed.STOP }) { if (c.wantsAsking(it)) asking = it else onDeed(it) }
+    if (c.on && c.fixes.isNotEmpty()) FixesPart(c, h.doing == null, onRun)
     if (c.on && c.choices.size > 1) AutoPart(c, onAuto)
     asking?.let { deed ->
         AlertDialog(
             onDismissRequest = { asking = null },
-            title = { Text(if (deed == Deed.FIX) "Run ${c.fix?.name}?" else "${deed.label} $name?") },
+            title = { Text("${deed.label} $name?") },
             text = { Text(question(c, deed)) },
-            confirmButton = { TextButton(onClick = { asking = null; onDeed(deed) }) { Text(if (deed == Deed.FIX) "Run" else deed.label) } },
+            confirmButton = { TextButton(onClick = { asking = null; onDeed(deed) }) { Text(deed.label) } },
             dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
         )
     }
@@ -102,7 +104,6 @@ private fun whyNot(c: Control): String? = when {
 }
 
 private fun question(c: Control, deed: Deed): String {
-    if (deed == Deed.FIX) return "Its script runs on ${c.host}. You can read and change it on the agent's computer."
     val how = if (c.kind == "program") "The agent asks ${c.name} to close, and ends it if it can't be asked or takes longer than 10 seconds. " else ""
     return how + if (deed == Deed.STOP) "It stays off until somebody starts it." else "Then it starts it again."
 }
@@ -122,7 +123,31 @@ private fun DeedsPart(h: Handled, deeds: List<Deed>, onDeed: (Deed) -> Unit) {
 private fun aboutByItself(c: Control): String = when (c.byItself) {
     ByItself.NOTHING -> "Argus only tells you."
     ByItself.RESTART -> if (c.gaveUp) "Three tries didn't help, so it is left alone until it runs again." else "Ten seconds after it stops, three times at most. Not if you stop it here."
-    ByItself.FIX -> if (c.gaveUp) "${c.fix?.name} didn't help, so it is left alone until it runs again." else "${c.fix?.name}, once, as soon as it counts as down. Not if you stop it here."
+    else -> if (c.gaveUp) "That fix didn't help, so it is left alone until it runs again." else "That fix is run once, as soon as it counts as down. Not if you stop it here."
+}
+
+/** The fixes that somebody wrote for this service, each with a button that runs it. */
+@Composable
+private fun FixesPart(c: Control, idle: Boolean, onRun: (OwnFix) -> Unit) {
+    var asked by remember { mutableStateOf<OwnFix?>(null) }
+    Column(Modifier.padding(top = 10.dp)) {
+        Text("Its own fixes", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
+        c.fixes.forEach { f ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted)
+                TextButton(onClick = { asked = f }, enabled = idle && f.can, modifier = Modifier.semantics { contentDescription = "Run ${f.name}" }) { Text(Deed.FIX.label) }
+            }
+        }
+    }
+    asked?.let { f ->
+        AlertDialog(
+            onDismissRequest = { asked = null },
+            title = { Text("Run ${f.name}?") },
+            text = { Text("Its script runs on ${c.host}. You can read and change it on the agent's computer.") },
+            confirmButton = { TextButton(onClick = { asked = null; onRun(f) }) { Text(Deed.FIX.label) } },
+            dismissButton = { TextButton(onClick = { asked = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 /** One of them at most is ever on. */

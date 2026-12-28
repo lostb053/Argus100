@@ -93,13 +93,13 @@ func (w *watched) see(st services.Status, now time.Time) bool {
 }
 
 // again starts a service once more, or runs its fix.
-func (f *Fixer) again(ctx context.Context, id, name string, w *watched, byFix bool) {
+func (f *Fixer) again(ctx context.Context, id, name string, w *watched, own string) {
 	key := "service:" + id
 	most, what, end := maxTries, "", fmt.Sprintf("is still down after Argus started it %d times, so it leaves it alone", maxTries)
 	look := func() (bool, time.Duration) { return f.gone(ctx, id, key) }
-	if byFix {
-		most, what, end = maxFixTries, DoFix, "is down although Argus ran its fix, so it leaves it alone"
-		look = func() (bool, time.Duration) { return f.readyForFix(id) }
+	if own != "" {
+		most, what, end = maxFixTries, DoFix+own, "is down although Argus ran its fix, so it leaves it alone"
+		look = func() (bool, time.Duration) { return f.readyForFix(id, own) }
 	}
 	wait, tried, well := time.Duration(0), false, false
 	if ready, later := look(); !ready {
@@ -113,7 +113,7 @@ func (f *Fixer) again(ctx context.Context, id, name string, w *watched, byFix bo
 			wait = time.Minute
 		default:
 			// A script may say that it failed and have helped all the same.
-			tried, well = true, err == nil || byFix && f.services.Check(ctx, id)
+			tried, well = true, err == nil || own != "" && f.services.Check(ctx, id)
 		}
 	} else {
 		tried = true // that was all, and it is down once more

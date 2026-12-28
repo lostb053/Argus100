@@ -233,7 +233,7 @@ private fun HowItRuns(vm: MainViewModel, s: Service, mending: Mending) {
         onDispose { vm.handling.close() }
     }
     val h = now?.takeIf { it.id == s.id } ?: return
-    ControlPart(s.name, h, mending.beat(Eyes.keyOf(s)) != null, onDeed = { d -> vm.handling.act(d) { well -> view.feel(well) } }, onAuto = vm.handling::auto,
+    ControlPart(s.name, h, mending.beat(Eyes.keyOf(s)) != null, onDeed = { d -> vm.handling.act(d) { well -> view.feel(well) } }, onRun = { f -> vm.handling.run(f) { well -> view.feel(well) } }, onAuto = vm.handling::auto,
         onLogs = { h.control?.logs?.firstOrNull()?.let { vm.handling.read(it.id) } })
     h.log?.let { LogSheet(s.name, h.control?.logs.orEmpty(), it, vm.handling::read, vm.handling::closeLog) }
 }

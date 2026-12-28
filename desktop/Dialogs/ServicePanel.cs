@@ -125,22 +125,38 @@ sealed class ServicePanel : UserControl
         }
         var buttons = Ui.Row(8, [.. c.Do.Select(Button)]);
         if (buttons.Children.Count > 0) runs.Children.Add(buttons);
-        if (c.CanWrite || c.Fix is not null) runs.Children.Add(OwnFix(c));
-        if (c.CanAuto || c.Auto || c.Fix is not null) runs.Children.Add(ByItself(c));
+        if (c.CanWrite || c.Fixes is { Count: > 0 }) runs.Children.Add(OwnFixes(c));
+        if (c.CanAuto || c.Auto || c.Fixes is { Count: > 0 }) runs.Children.Add(ByItself(c));
         Rest();
     }
 
-    // The fix that was written for this service only.
-    StackPanel OwnFix(Controlled c)
+    // The fixes that were written for this service only.
+    StackPanel OwnFixes(Controlled c)
     {
-        void Write() => CustomFixDialog.Edit(this, session, Service!, c.Host, c.Choice.Fix, Show);
-        if (c.Fix is not { } fix) return Ui.Column(0, Ui.Setting("Its own fix", "A script that gets this service going again.", Ui.Button("Write one", Write, "small")));
-        var run = Ui.Button("Run", () => Ask("fix", "Run"), "small", Icons.Play);
-        run.IsEnabled = fix.Can;
-        var change = Ui.Button("Change", Write, "small");
-        AutomationProperties.SetName(run, "Run " + fix.Name);
-        AutomationProperties.SetName(change, "Change " + fix.Name);
-        return Ui.Column(6, Ui.Setting(fix.Name, "Its own fix  ·  " + CustomFixDialog.How(c.Ran), run, change), CustomFixDialog.Output(c.Ran));
+        void Write(OwnFix? old) => CustomFixDialog.Edit(this, session, Service!, c.Host, old, Show);
+        var add = Ui.Button("Add a fix", () => Write(null), "small", Icons.Add);
+        add.IsVisible = c.CanWrite;
+        var all = Ui.Column(12, Ui.Setting("Its own fixes", "Scripts that get this service going again.", add));
+        foreach (var fix in c.Fixes ?? [])
+        {
+            var run = Ui.Button("Run", () => AskToRun(fix), "small", Icons.Play);
+            run.IsEnabled = fix.Can;
+            var change = Ui.Button("Change", () => Write(c.Choice.Fixes?.Find(f => f.Id == fix.Id)), "small");
+            AutomationProperties.SetName(run, "Run " + fix.Name);
+            AutomationProperties.SetName(change, "Change " + fix.Name);
+            all.Children.Add(Ui.Column(6, Ui.Setting(fix.Name, Text.Capital(CustomFixDialog.How(fix.Ran)), run, change), CustomFixDialog.Output(fix.Ran)));
+        }
+        return all;
+    }
+
+    void AskToRun(OwnFixName fix)
+    {
+        var c = control!;
+        Sheet.Ask(this, $"Run {fix.Name}?", $"Its script runs on {c.Host}.", "Run", () =>
+        {
+            _ = Do("fix", () => session.Client.Do(HttpMethod.Post, "/v1/fix", new FixThis(c.Key, "fix:" + fix.Id), Json.Default.FixThis, Json.Default.Fixed));
+            return Task.CompletedTask;
+        });
     }
 
     // One thing at most is done by itself.
@@ -148,17 +164,19 @@ sealed class ServicePanel : UserControl
     {
         List<(string Name, string Word)> ways = [("Nothing", "auto-off")];
         if (c.CanAuto || c.Auto) ways.Add(("Start it again", "auto-on"));
-        if (c.Fix is not null) ways.Add(("Run its fix", "auto-fix"));
-        var now = c.AutoFix ? "auto-fix" : c.Auto ? "auto-on" : "auto-off";
+        ways.AddRange((c.Fixes ?? []).Select(f => ("Run: " + f.Name, "auto-fix:" + f.Id)));
+        var byFix = !string.IsNullOrEmpty(c.AutoFix);
+        var now = byFix ? "auto-fix:" + c.AutoFix : c.Auto ? "auto-on" : "auto-off";
         var about = now switch
         {
-            "auto-fix" => c.GaveUp ? "Its fix didn't help, so Argus leaves it alone until it runs again." : "Once, as soon as it counts as down. Not if you stop it here.",
+            _ when byFix => c.GaveUp ? "That fix didn't help, so Argus leaves it alone until it runs again." : "Once, as soon as it counts as down. Not if you stop it here.",
             "auto-on" => c.GaveUp ? "Three tries didn't help, so Argus leaves it alone until it runs again." : "Ten seconds after it stops, three times at most. Not if you stop it here.",
             _ => "Argus only tells you.",
         };
-        var choice = Ui.Choice(ways.Select(w => w.Name), ways.FindIndex(w => w.Word == now), i => _ = Set(ways[i].Word));
+        var choice = new ComboBox { ItemsSource = ways.Select(w => w.Name).ToList(), SelectedIndex = ways.FindIndex(w => w.Word == now), MaxWidth = 240 };
+        choice.SelectionChanged += (_, _) => { if (choice.SelectedIndex >= 0) _ = Set(ways[choice.SelectedIndex].Word); };
         AutomationProperties.SetName(choice, "When it goes down");
-        return Ui.Column(8, Ui.Column(2, Ui.Label("When it goes down", "", Palette.Ink), Ui.Label(about, "muted small", wrap: true)), choice);
+        return Ui.Column(0, Ui.Setting("When it goes down", about, choice));
     }
 
     async Task Set(string word)
@@ -189,8 +207,7 @@ sealed class ServicePanel : UserControl
             return Task.CompletedTask;
         }
         var program = c.Kind == "program";
-        if (what == "fix") Sheet.Ask(this, $"Run {c.Fix!.Name}?", $"Its script runs on {c.Host}.", name, Go);
-        else if (what == "start" || what == "restart" && !program) _ = Go();
+        if (what == "start" || what == "restart" && !program) _ = Go();
         else
             Sheet.Ask(this, $"{name} {s.Name}?", (program ? $"Argus asks {c.Name} to close, and ends it if it can't be asked or takes longer than 10 seconds. " : "") + (what == "stop" ? "It stays off until somebody starts it." : "Then it starts it again."), name, Go);
     }

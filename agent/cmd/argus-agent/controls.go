@@ -67,8 +67,15 @@ func (c *cli) runs(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.writeFix(id, &now, *script, *scriptName, *noFix); err != nil {
+	if err := c.writeFix(id, &now, *script, *scriptName, *noFix, do == fix.AutoFix); err != nil {
 		return err
+	}
+	if do == fix.AutoFix {
+		o, err := ownFix(now, *scriptName)
+		if err != nil {
+			return err
+		}
+		do += o.ID
 	}
 	choice := *now.Choice
 	if len(rest) > 1 {
@@ -120,32 +127,51 @@ func whatByItself(restart, byItself string) (string, error) {
 	return fix.AutoOff, err
 }
 
-// writeFix sets or removes the fix of a service. now is how it is, and then how it
-// is after that.
-func (c *cli) writeFix(id string, now *fix.Control, file, name string, remove bool) error {
+// ownFix finds a fix of a service by its name, or the only one without that.
+func ownFix(now fix.Control, name string) (fix.PublicOwn, error) {
 	switch {
-	case remove && (file != "" || name != ""), file == "" && name != "" && now.Choice.Fix == nil:
-		return fmt.Errorf("give a file with the script, or -no-fix; %w", errUsage)
+	case len(now.Fixes) == 0:
+		return fix.PublicOwn{}, errors.New("this service has no fix; add one with -fix FILE -fix-name TEXT")
+	case name == "" && len(now.Fixes) == 1:
+		return now.Fixes[0], nil
+	case name == "":
+		var names []string
+		for _, o := range now.Fixes {
+			names = append(names, o.Name)
+		}
+		return fix.PublicOwn{}, fmt.Errorf("this service has several fixes, so say which: %s", strings.Join(names, ", "))
+	}
+	return byName(now.Fixes, name, func(o fix.PublicOwn) (string, string) { return o.ID, o.Name })
+}
+
+// writeFix adds, changes or removes a fix of a service. now is how it is, and then how
+// it is after that. With picked, a name alone says which one is run by itself.
+func (c *cli) writeFix(id string, now *fix.Control, file, name string, remove, picked bool) error {
+	switch {
+	case remove && (file != "" || picked), file != "" && name == "", file == "" && name != "" && !remove && !picked:
+		return fmt.Errorf("give -fix FILE and -fix-name TEXT, or -no-fix; %w", errUsage)
 	case remove:
-		*now = fix.Control{} // what is gone isn't in the answer
-		return c.c.do("DELETE", controlPath(id)+"/fix", nil, now)
-	case file == "" && name == "":
-		return nil
-	}
-	o := fix.Own{Name: "Own fix"}
-	if now.Choice.Fix != nil {
-		o = *now.Choice.Fix
-	}
-	if name != "" {
-		o.Name = name
-	}
-	if file != "" {
-		var err error
-		if o.Script, err = c.readScript(file); err != nil {
+		o, err := ownFix(*now, name)
+		if err != nil {
 			return err
 		}
+		*now = fix.Control{} // what is gone isn't in the answer
+		return c.c.do("DELETE", controlPath(id)+"/fixes/"+o.ID, nil, now)
+	case file == "":
+		return nil
 	}
-	return c.c.do("PUT", controlPath(id)+"/fix", o, now)
+	script, err := c.readScript(file)
+	if err != nil {
+		return err
+	}
+	o := fix.Own{ID: newID(), Name: name, Script: script}
+	for _, x := range now.Fixes {
+		if strings.EqualFold(x.Name, name) {
+			o.ID = x.ID
+		}
+	}
+	*now = fix.Control{}
+	return c.c.do("PUT", controlPath(id)+"/fixes/"+o.ID, o, now)
 }
 
 // choose reads "auto", or a kind and what it is.
@@ -194,14 +220,15 @@ func (c *cli) showControl(name string, now fix.Control) error {
 	case now.Allow != nil:
 		c.say("  To allow it, run this there once:\n\n%s\n", now.Allow.Command)
 	}
-	if now.Fix != nil {
-		c.say("  Its own fix: %s", now.Fix.Name)
-	}
-	switch {
-	case now.Auto:
+	if now.Auto {
 		c.say("  It is started by itself when it stops")
-	case now.AutoFix:
-		c.say("  Its own fix is run by itself, once, when it is down")
+	}
+	for _, o := range now.Fixes {
+		if o.ID == now.AutoFix {
+			c.say("  Its own fix: %s, run by itself, once, when it is down", o.Name)
+		} else {
+			c.say("  Its own fix: %s", o.Name)
+		}
 	}
 	for i, l := range now.Choice.Logs {
 		c.say("  Log %d: %s", i+1, l)

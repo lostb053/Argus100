@@ -24,24 +24,24 @@ class ControlsTest {
         assertEquals(listOf(Deed.RESTART, Deed.STOP), c.deeds)
         assertEquals(listOf(LogName("own", "sonarr"), LogName("0", "sonarr.txt")), c.logs)
         assertEquals("Container", c.kindText)
-        assertTrue(c.running == true && c.byItself == ByItself.RESTART && c.canAuto && !c.gaveUp && c.fix == null)
+        assertTrue(c.running == true && c.byItself == ByItself.RESTART && c.canAuto && !c.gaveUp && c.fixes.isEmpty())
         assertEquals(listOf(ByItself.NOTHING, ByItself.RESTART), c.choices)
         assertTrue(c.wantsAsking(Deed.STOP))
         assertFalse("it is only gone for a moment", c.wantsAsking(Deed.RESTART))
         assertTrue("a program may have to be ended", c.copy(kind = "program").wantsAsking(Deed.RESTART))
     }
 
-    @Test fun readsTheFixOfAService() {
+    @Test fun readsTheFixesOfAService() {
         val c = Controls.parse("""{"key":"service:s1","on":true,"kind":"docker","host":"Server","state":"running","do":["restart"],
-            "auto":false,"autoFix":true,"canAuto":true,"fix":{"name":"Remove stale locks","can":true}}""")
-        assertEquals(OwnFix("Remove stale locks", true), c.fix)
-        assertEquals(listOf(Deed.RESTART, Deed.FIX), c.deeds)
-        assertEquals(ByItself.FIX, c.byItself)
-        assertEquals("one of three, never two", ByItself.entries, c.choices)
-        assertTrue("a script can do anything", c.wantsAsking(Deed.FIX))
-        val stuck = Controls.parse("""{"key":"service:s1","on":true,"fix":{"name":"Remove stale locks","can":false}}""")
-        assertTrue(stuck.deeds.isEmpty())
-        assertEquals("the agent doesn't know how to start it", listOf(ByItself.NOTHING, ByItself.FIX), stuck.choices)
+            "auto":false,"autoFix":"b","canAuto":true,"fixes":[{"id":"a","name":"Remove stale locks","can":true},{"id":"b","name":"Clear the cache","can":false}]}""")
+        val (locks, cache) = c.fixes
+        assertEquals(OwnFix("a", "Remove stale locks", true), locks)
+        assertEquals("fix:a", locks.word)
+        assertEquals(ByItself("auto-fix:b", "Clear the cache"), c.byItself)
+        assertEquals("one of them, never two", listOf(ByItself.NOTHING, ByItself.RESTART, ByItself.run(locks), ByItself.run(cache)), c.choices)
+        val stuck = Controls.parse("""{"key":"service:s1","on":true,"autoFix":"gone","fixes":[{"id":"a","name":"Remove stale locks","can":false}]}""")
+        assertEquals("the agent doesn't know how to start it", listOf(ByItself.NOTHING, ByItself.run(stuck.fixes.single())), stuck.choices)
+        assertEquals(ByItself.NOTHING, stuck.byItself)
     }
 
     @Test fun knowsLittleAboutWhatIsNotSetUp() {
@@ -63,7 +63,7 @@ class ControlsTest {
 
     @Test fun asksNothingWithoutThePairingCode() {
         val k = Keeper(agent.copy(pairing = ""), "http://127.0.0.1:1", "s1")
-        listOf(Controls.ask(k, Deed.STOP), Controls.auto(k, ByItself.FIX), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan the code" in it.text) }
+        listOf(Controls.ask(k, Deed.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan the code" in it.text) }
     }
 
     private companion object {

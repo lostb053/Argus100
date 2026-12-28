@@ -185,9 +185,32 @@ func (c *cli) showFixes(l fix.List) error {
 	return nil
 }
 
+// runOwnFix runs a fix of a service, by its name if there are several.
+func (c *cli) runOwnFix(service string, own []string) error {
+	if len(own) > 1 {
+		return errUsage
+	}
+	id, err := c.serviceID(service)
+	if err != nil {
+		return err
+	}
+	var now fix.Control
+	if err := c.c.do("GET", controlPath(id), nil, &now); err != nil {
+		return err
+	}
+	o, err := ownFix(now, strings.Join(own, ""))
+	if err != nil {
+		return err
+	}
+	return c.askFor("service:"+id, fix.DoFix+o.ID)
+}
+
 // fix starts one thing again.
 func (c *cli) fix(args []string) error {
-	if len(args) < 1 || len(args) > 2 || len(args) == 2 && !slices.Contains([]string{"start", "stop", "restart", fix.DoFix}, args[1]) {
+	if len(args) > 1 && args[1] == "fix" {
+		return c.runOwnFix(args[0], args[2:])
+	}
+	if len(args) < 1 || len(args) > 2 || len(args) == 2 && !slices.Contains([]string{"start", "stop", "restart"}, args[1]) {
 		return errUsage
 	}
 	what := ""
@@ -198,11 +221,15 @@ func (c *cli) fix(args []string) error {
 	if err != nil {
 		return err
 	}
-	var out struct{ Text string }
-	c.say("That can take a minute.")
 	if what != "" && strings.HasPrefix(key, "custom:") {
 		return errors.New("a fix of your own can only be run, so leave out what to do")
 	}
+	return c.askFor(key, what)
+}
+
+func (c *cli) askFor(key, what string) error {
+	c.say("That can take a minute.")
+	var out struct{ Text string }
 	if err := c.c.do("POST", "/v1/fix", map[string]string{"key": key, "do": what}, &out); err != nil {
 		return err
 	}

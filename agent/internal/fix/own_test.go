@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -55,17 +56,17 @@ func TestOwnFixesAreKept(t *testing.T) {
 		o    Own
 		want string
 	}{
-		{"music", Own{Script: "x"}, "name"}, {"music", Own{Name: "Clear"}, "should run"}, {"nobody", Own{Name: "Clear", Script: "x"}, "not found"},
-		{"board", Own{Name: "Clear", Script: "x"}, "can't run a script"},
+		{"music", Own{Name: "Clear", Script: "x"}, "not an ID"}, {"music", Own{ID: "a", Script: "x"}, "name"}, {"music", Own{ID: "a", Name: "Clear"}, "should run"}, {"nobody", Own{ID: "a", Name: "Clear", Script: "x"}, "not found"},
+		{"board", Own{ID: "a", Name: "Clear", Script: "x"}, "can't run a script"},
 	} {
 		if err := f.PutOwn(c.id, c.o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s %+v: got %v", c.id, c.o, err)
 		}
 	}
-	if err := f.Set("music", AutoFix); !errors.Is(err, errNoFix) {
+	if err := f.Set("music", AutoFix+"a"); !errors.Is(err, errNoFix) {
 		t.Errorf("got %v", err)
 	}
-	if err := errors.Join(f.PutOwn("music", Own{Name: " Clear ", Script: "a\r\nb\n", Host: "moon"}), f.Set("music", AutoFix)); err != nil {
+	if err := errors.Join(f.PutOwn("music", Own{ID: "a", Name: " Clear ", Script: "a\r\nb\n", Host: "moon"}), f.Set("music", AutoFix+"a")); err != nil {
 		t.Fatal(err)
 	}
 	// Saying how it runs keeps the fix, also after the agent started again.
@@ -77,30 +78,46 @@ func TestOwnFixesAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := f.chosen["music"].Machine
-	if c := again.chosen["music"]; c.Fix == nil || *c.Fix != (Own{Name: "Clear", Script: "a\nb", Host: host}) || !c.AutoFix || c.Auto || c.Name != "tunes" {
-		t.Errorf("got %+v, %+v", c, c.Fix)
+	if c := again.chosen["music"]; len(c.Fixes) != 1 || c.Fixes[0] != (Own{ID: "a", Name: "Clear", Script: "a\nb", Host: host}) || c.AutoFix != "a" || c.Auto || c.Name != "tunes" {
+		t.Errorf("got %+v", c)
 	}
 	// Only one of both is ever on.
 	if err := f.Set("music", AutoOn); err != nil {
 		t.Fatal(err)
 	}
-	if c := f.chosen["music"]; !c.Auto || c.AutoFix || c.Fix == nil {
+	if c := f.chosen["music"]; !c.Auto || c.AutoFix != "" || len(c.Fixes) != 1 {
 		t.Errorf("got %+v", c)
 	}
-	if err := f.Set("music", AutoFix); err != nil {
+	if err := f.Set("music", AutoFix+"a"); err != nil {
 		t.Fatal(err)
 	}
-	if c := f.chosen["music"]; c.Auto || !c.AutoFix {
+	if c := f.chosen["music"]; c.Auto || c.AutoFix != "a" {
 		t.Errorf("got %+v", c)
 	}
 	if err := f.Choose(t.Context(), "music", Choice{Auto: true}); err != nil {
 		t.Fatal(err)
 	}
-	if c := f.chosen["music"]; !c.Auto || c.AutoFix {
+	if c := f.chosen["music"]; !c.Auto || c.AutoFix != "" {
 		t.Errorf("got %+v", c)
 	}
+	// It can have several, and one of them at most is run by itself.
+	if err := f.PutOwn("music", Own{ID: "b", Name: "clear", Script: "x"}); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Errorf("got %v", err)
+	}
+	if err := errors.Join(f.PutOwn("music", Own{ID: "b", Name: "Unlock", Script: "y"}), f.Set("music", AutoFix+"a"), f.Set("music", AutoFix+"b"), f.DeleteOwn("music", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.chosen["music"]; len(c.Fixes) != 1 || c.AutoFix != "b" {
+		t.Errorf("got %+v", c)
+	}
+	if err := f.DeleteOwn("music", "a"); !errors.Is(err, errNoFix) {
+		t.Errorf("got %v", err)
+	}
+	if err := errors.Join(f.DeleteOwn("music", "b"), f.PutOwn("music", Own{ID: "a", Name: "Clear", Script: "x"})); err != nil {
+		t.Fatal(err)
+	}
 	// Without its fix, nothing is done by itself.
-	if err := errors.Join(f.Set("music", AutoFix), f.DeleteOwn("music")); err != nil {
+	if err := errors.Join(f.Set("music", AutoFix+"a"), f.DeleteOwn("music", "a")); err != nil {
 		t.Fatal(err)
 	}
 	if c, ok := f.chosen["music"]; ok {
@@ -111,44 +128,43 @@ func TestOwnFixesAreKept(t *testing.T) {
 func TestOwnFixesRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := newShed(t)
-		if _, err := f.Do(t.Context(), "service:music", DoFix, ""); !errors.Is(err, errNoFix) {
+		if _, err := f.Do(t.Context(), "service:music", DoFix+"a", ""); !errors.Is(err, errNoFix) {
 			t.Errorf("got %v", err)
 		}
-		if err := f.PutOwn("music", Own{Name: "Clear", Script: "x"}); err != nil {
+		if err := f.PutOwn("music", Own{ID: "a", Name: "Clear", Script: "x"}); err != nil {
 			t.Fatal(err)
 		}
 		s.goesDown()
 		s.helps = true
-		text, err := f.Do(t.Context(), "service:music", DoFix, FromPhone)
+		text, err := f.Do(t.Context(), "service:music", DoFix+"a", FromPhone)
 		if err != nil || !strings.HasPrefix(text, "Clear is done after ") || !strings.HasSuffix(text, " is well") || s.runs() != 1 {
 			t.Errorf("got %q, %v", text, err)
 		}
-		if c, _ := f.Control(t.Context(), "music"); c.Ran == nil || !c.Ran.Well || c.Ran.Output != "secret\n" || c.ForPhones().Ran != nil {
-			t.Errorf("got %+v", c.Ran)
+		if c, _ := f.Control(t.Context(), "music"); c.Fixes[0].Ran == nil || !c.Fixes[0].Ran.Well || c.Fixes[0].Ran.Output != "secret\n" || c.ForPhones().Fixes[0].Ran != nil || c.Fixes[0].Ran == nil {
+			t.Errorf("got %+v", c.Fixes)
 		}
 		// It ran well, but that didn't help.
 		s.helps = false
 		s.goesDown()
-		if _, err := f.Do(t.Context(), "service:music", DoFix, ""); err == nil || !strings.Contains(err.Error(), "still isn't well") {
+		if _, err := f.Do(t.Context(), "service:music", DoFix+"a", ""); err == nil || !strings.Contains(err.Error(), "still isn't well") {
 			t.Errorf("got %v", err)
 		}
 		s.err = collect.ErrScript
-		if _, err := f.Do(t.Context(), "service:music", DoFix, FromPhone); err == nil || strings.Contains(err.Error(), "secret") {
+		if _, err := f.Do(t.Context(), "service:music", DoFix+"a", FromPhone); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("a phone gets %v", err)
 		}
 		// It stays on the machine that it was written for.
 		c := f.chosen["music"]
-		moved := *c.Fix
-		moved.Host = "moon"
-		c.Fix = &moved
+		c.Fixes = slices.Clone(c.Fixes)
+		c.Fixes[0].Host = "moon"
 		f.chosen["music"] = c
-		if _, err := f.Do(t.Context(), "service:music", DoFix, ""); err == nil || !strings.Contains(err.Error(), "written for moon") || s.runs() != 3 {
+		if _, err := f.Do(t.Context(), "service:music", DoFix+"a", ""); err == nil || !strings.Contains(err.Error(), "written for moon") || s.runs() != 3 {
 			t.Errorf("ran %d times, %v", s.runs(), err)
 		}
 		if err := f.Switch(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.Do(t.Context(), "service:music", DoFix, ""); !errors.Is(err, ErrOff) {
+		if _, err := f.Do(t.Context(), "service:music", DoFix+"a", ""); !errors.Is(err, ErrOff) {
 			t.Errorf("got %v", err)
 		}
 		var n int
@@ -161,7 +177,7 @@ func TestOwnFixesRun(t *testing.T) {
 func TestOwnFixesByThemselves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := newShed(t)
-		if err := errors.Join(f.PutOwn("music", Own{Name: "Clear", Script: "x"}), f.Set("music", AutoFix)); err != nil {
+		if err := errors.Join(f.PutOwn("music", Own{ID: "a", Name: "Clear", Script: "x"}), f.PutOwn("music", Own{ID: "b", Name: "Other", Script: "other"}), f.Set("music", AutoFix+"a")); err != nil {
 			t.Fatal(err)
 		}
 		s.status("music", true, false, time.Time{})
@@ -179,7 +195,7 @@ func TestOwnFixesByThemselves(t *testing.T) {
 		if s.runs() != 1 || s.starts() != 0 {
 			t.Fatalf("ran %d times, started %d times", s.runs(), s.starts())
 		}
-		if c, _ := f.Control(t.Context(), "music"); c.GaveUp || !c.AutoFix || c.Auto {
+		if c, _ := f.Control(t.Context(), "music"); c.GaveUp || c.AutoFix != "a" || c.Auto {
 			t.Errorf("got %+v", c)
 		}
 
@@ -213,6 +229,9 @@ func TestOwnFixesByThemselves(t *testing.T) {
 		wait(t, f, 5*time.Minute)
 		if c, _ := f.Control(t.Context(), "music"); !c.GaveUp || s.runs() != 3 {
 			t.Errorf("ran %d times: %+v", s.runs(), c)
+		}
+		if slices.Contains(s.ran, "other") {
+			t.Error("only the chosen one runs by itself")
 		}
 	})
 }

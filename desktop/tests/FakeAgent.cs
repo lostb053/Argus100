@@ -89,8 +89,8 @@ public sealed class FakeAgent : IDisposable
 
     object Done(string what)
     {
-        if (what.StartsWith("auto-", StringComparison.Ordinal)) (Auto, AutoFix) = (what == "auto-on", what == "auto-fix");
-        else if (what == "fix") Healed = true;
+        if (what.StartsWith("auto-", StringComparison.Ordinal)) (Auto, AutoFix) = (what == "auto-on", what.StartsWith("auto-fix:", StringComparison.Ordinal) ? what[9..] : "");
+        else if (what.StartsWith("fix:", StringComparison.Ordinal)) Healed = what[4..];
         else Stopped = what == "stop";
         return new { text = Stopped ? "Paperless is stopped" : "Sonarr answers again after 7 seconds" };
     }
@@ -113,8 +113,8 @@ public sealed class FakeAgent : IDisposable
             "POST /v1/fix" when Changes.Last().Body.GetProperty("key").GetString()!.StartsWith("custom:", StringComparison.Ordinal) => Ran(),
             "POST /v1/fix" => new { text = "Navidrome answers again after 12 seconds" },
             "POST /v1/compose" => Composed(),
-            _ when request.StartsWith("PUT /v1/controls/", StringComparison.Ordinal) && request.EndsWith("/fix", StringComparison.Ordinal) => Written(request.Split('/')[^2], Changes.Last().Body),
-            _ when request.StartsWith("DELETE /v1/controls/", StringComparison.Ordinal) => Written(request.Split('/')[^2], null),
+            _ when request.StartsWith("PUT /v1/controls/", StringComparison.Ordinal) && request.Contains("/fixes/", StringComparison.Ordinal) => Written(request, Changes.Last().Body),
+            _ when request.StartsWith("DELETE /v1/controls/", StringComparison.Ordinal) => Written(request, null),
             _ when request.StartsWith("PUT /v1/controls/", StringComparison.Ordinal) => Controlled(request.Split('/')[^1]),
             _ when request.EndsWith("/do", StringComparison.Ordinal) => new { text = "RSS sync has started" },
             _ when request.Contains("/v1/checks/", StringComparison.Ordinal) => Checks(),
@@ -222,25 +222,29 @@ public sealed class FakeAgent : IDisposable
             key = "service:" + id, on = Mends, kind = program ? "program" : "docker", name, host = program ? "desktop" : "server", state = stopped ? "stopped" : "running",
             @do = !Mends ? [] : stopped ? new[] { "start" } : ["restart", "stop"], auto = Auto, canAuto = true, note = "",
             logs = program ? new[] { new { id = "0", name = "paperless.log" } } : [new { id = "own", name = "Container" }, new { id = "0", name = "sonarr.txt" }],
-            choice = program ? new { kind = "program", path = (string?)@"C:\Tools\Paperless\paperless.exe", name = (string?)null, auto = Auto, fix = OwnFix, logs = new[] { @"C:\Tools\Paperless\logs\paperless.log" } } : new { kind = "", path = (string?)null, name = (string?)null, auto = Auto, fix = OwnFix, logs = new[] { "/srv/sonarr/logs/sonarr.txt" } },
+            choice = program ? new { kind = "program", path = (string?)@"C:\Tools\Paperless\paperless.exe", name = (string?)null, auto = Auto, fixes = Scripts(), logs = new[] { @"C:\Tools\Paperless\logs\paperless.log" } } : new { kind = "", path = (string?)null, name = (string?)null, auto = Auto, fixes = Scripts(), logs = new[] { "/srv/sonarr/logs/sonarr.txt" } },
             does = program ? @"C:\Tools\Paperless\paperless.exe" : "docker restart " + name,
-            fix = OwnFix is { } own ? new { name = own.GetProperty("name").GetString(), can = true } : null, autoFix = AutoFix, canWrite = true,
-            ran = Healed ? new { at = DateTimeOffset.Now, well = true, output = "Removed 3 stale locks" } : null,
+            fixes = OwnFixes.Select(f => new { id = f.Key, name = f.Value.GetProperty("name").GetString(), can = true, ran = Healed == f.Key ? new { at = DateTimeOffset.Now, well = true, output = "Removed 3 stale locks" } : null }),
+            autoFix = AutoFix, canWrite = true,
             actions = id == "s2" ? new[] { new { id = "missing", label = "Search missing episodes" }, new { id = "refresh", label = "Refresh all series" }, new { id = "rss", label = "RSS sync" } } : [], needsKey = false,
         };
     }
 
     public bool Stopped { get; set; }
     public bool Auto { get; set; }
-    public bool AutoFix { get; set; }
-    public bool Healed { get; set; }
-    public JsonElement? OwnFix { get; set; }
+    public string AutoFix { get; set; } = "";
+    public string Healed { get; set; } = "";
+    public Dictionary<string, JsonElement> OwnFixes { get; } = [];
 
-    object Written(string id, JsonElement? own)
+    List<object> Scripts() => [.. OwnFixes.Select(f => new { id = f.Key, name = f.Value.GetProperty("name").GetString(), script = f.Value.GetProperty("script").GetString() })];
+
+    object Written(string request, JsonElement? own)
     {
-        OwnFix = own;
-        AutoFix &= own is not null;
-        return Controlled(id);
+        var (service, fix) = (request.Split('/')[^3], request.Split('/')[^1]);
+        if (own is { } body) OwnFixes[fix] = body;
+        else OwnFixes.Remove(fix);
+        if (own is null && AutoFix == fix) AutoFix = "";
+        return Controlled(service);
     }
 
     static object Candidates(string id)

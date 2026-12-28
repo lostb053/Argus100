@@ -94,11 +94,12 @@ static class CustomFixDialog
 
     static string Lines(TextBox script) => (script.Text ?? "").ReplaceLineEndings("\n");
 
-    /// <summary>Writes the fix of one service, or changes it.</summary>
+    /// <summary>Writes a fix for one service, or changes <paramref name="old"/>.</summary>
     /// <param name="host">The machine that the service is on, where the fix runs.</param>
     public static void Edit(Control from, Session session, Service service, string host, OwnFix? old, Action<Controlled> changed)
     {
-        var path = $"/v1/controls/{service.Id}/fix";
+        var id = old?.Id ?? Id.New();
+        var path = $"/v1/controls/{service.Id}/fixes/{id}";
         var name = Ui.Input(old?.Name, "Clear its cache and start it");
         var script = Script(old?.Script);
         Sheet? sheet = null;
@@ -108,10 +109,10 @@ static class CustomFixDialog
             sheet?.Close();
             changed(now);
         }), "danger");
-        sheet = Sheet.Open(from, $"A fix for {service.Name}", Ui.Column(16, Ui.Label($"It runs on {host}, when you ask for it or by itself once {service.Name} is down.", "muted", wrap: true),
+        sheet = Sheet.Open(from, $"A fix for {service.Name}", Ui.Column(16, Ui.Label($"It runs on {host}, when you ask for it, or by itself once {service.Name} is down if you pick it for that.", "muted", wrap: true),
             Ui.Field("Name", name), What(script)), "Save", async () =>
         {
-            changed(await session.Client.Do(HttpMethod.Put, path, new OwnFix(name.Text ?? "", Lines(script)), Json.Default.OwnFix, Json.Default.Controlled));
+            changed(await session.Client.Do(HttpMethod.Put, path, new OwnFix(id, name.Text ?? "", Lines(script)), Json.Default.OwnFix, Json.Default.Controlled));
             return true;
         }, delete, 560);
     }

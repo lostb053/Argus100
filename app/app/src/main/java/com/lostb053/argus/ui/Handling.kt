@@ -7,6 +7,7 @@ import com.lostb053.argus.net.Controls
 import com.lostb053.argus.net.Deed
 import com.lostb053.argus.net.Keeper
 import com.lostb053.argus.net.Outcome
+import com.lostb053.argus.net.OwnFix
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,11 +52,15 @@ class Handling(private val scope: CoroutineScope, private val find: (String) -> 
 
     private suspend fun <T> with(id: String, ask: (Keeper) -> T?): T? = withContext(Dispatchers.IO) { find(id)?.let(ask) }
 
-    fun act(deed: Deed, felt: (Boolean) -> Unit) {
+    fun act(deed: Deed, felt: (Boolean) -> Unit) = act(deed, felt) { Controls.ask(it, deed) }
+
+    fun run(fix: OwnFix, felt: (Boolean) -> Unit) = act(Deed.FIX, felt) { Controls.run(it, fix) }
+
+    private fun act(deed: Deed, felt: (Boolean) -> Unit, ask: (Keeper) -> Outcome) {
         val id = _now.value?.takeIf { it.doing == null }?.id ?: return
         put(id) { it.copy(doing = deed, outcome = null) }
         scope.launch {
-            val outcome = with(id) { Controls.ask(it, deed) } ?: gone
+            val outcome = with(id, ask) ?: gone
             put(id) { it.copy(doing = null, outcome = outcome) }
             felt(outcome.well)
             look(id)

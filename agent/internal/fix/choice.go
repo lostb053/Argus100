@@ -30,16 +30,16 @@ type Choice struct {
 	// them it is started like the last time that Argus saw it.
 	Path    string `json:"path,omitempty"`
 	Options string `json:"options,omitempty"`
-	// Auto has it started again by itself. AutoFix has its Fix run instead, so only
-	// one of them is ever set.
+	// Auto has it started again by itself. AutoFix is the ID of the one of its
+	// Fixes that is run instead, so only one of them is ever set.
 	Auto    bool     `json:"auto"`
-	AutoFix bool     `json:"autoFix,omitempty"`
-	Fix     *Own     `json:"fix,omitempty"`
+	AutoFix string   `json:"autoFix,omitempty"`
+	Fixes   []Own    `json:"fixes,omitempty"`
 	Logs    []string `json:"logs"`
 }
 
 // byItself reports whether anything is done about the service by itself.
-func (c Choice) byItself() bool { return c.Auto || c.AutoFix }
+func (c Choice) byItself() bool { return c.Auto || c.AutoFix != "" }
 
 const maxLogs = 20
 
@@ -168,7 +168,7 @@ func (f *Fixer) choose(changed map[string]Choice) error {
 		if !ok {
 			c, ok = f.chosen[s.ID]
 		}
-		if ok && (c.Kind != "" || c.byItself() || c.Fix != nil || len(c.Logs) > 0) {
+		if ok && (c.Kind != "" || c.byItself() || len(c.Fixes) > 0 || len(c.Logs) > 0) {
 			next[s.ID] = c
 		}
 	}

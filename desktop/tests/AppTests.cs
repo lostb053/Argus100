@@ -395,7 +395,7 @@ public sealed class AppTests
         Click(w, "Restart");
         await Until(() => Says(w, "Sonarr answers again after 7 seconds"));
         Assert.Equal("restart", Body(agent, "POST /v1/fix").GetProperty("do").GetString());
-        Named<ListBox>(w, "When it goes down").SelectedIndex = 1;
+        Named<ComboBox>(w, "When it goes down").SelectedIndex = 1;
         await Until(() => agent.Auto && Says(w, "Ten seconds after it stops"));
         Click(w, "Edit");
         await Until(() => Says(w, "Kind"));
@@ -403,36 +403,44 @@ public sealed class AppTests
     }
 
     [AvaloniaFact]
-    public async Task A_service_can_have_a_fix_of_its_own()
+    public async Task A_service_can_have_fixes_of_its_own()
     {
         using var agent = new FakeAgent { Mends = true, Auto = true };
         var w = await Open(agent);
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Sonarr");
-        await Until(() => Says(w, "Its own fix"));
-        Assert.Equal(2, Named<ListBox>(w, "When it goes down").ItemCount);
-        Click(w, "Write one");
+        await Until(() => Says(w, "Its own fixes"));
+        Assert.Equal(2, Named<ComboBox>(w, "When it goes down").ItemCount);
+        Click(w, "Add a fix");
         await Until(() => Says(w, "What it runs"));
         Assert.True(Says(w, "A fix for Sonarr"));
         Named<TextBox>(w, "Name").Text = "Remove stale locks";
         Named<TextBox>(w, "What it runs").Text = "cd /srv/sonarr\nrm -f *.lock";
         await Picture(w, "service-fix-new");
         Click(w, "Save");
-        await Until(() => Says(w, "Remove stale locks") && Says(w, "has not been run yet"));
-        Assert.Equal("cd /srv/sonarr\nrm -f *.lock", Body(agent, "PUT /v1/controls/s2/fix").GetProperty("script").GetString());
+        await Until(() => Says(w, "Remove stale locks") && Says(w, "Has not been run yet"));
+        Assert.Equal("cd /srv/sonarr\nrm -f *.lock", agent.OwnFixes.Single().Value.GetProperty("script").GetString());
+        var first = agent.OwnFixes.Single().Key;
 
-        // It takes the place of starting it again.
-        Named<ListBox>(w, "When it goes down").SelectedIndex = 2;
-        await Until(() => agent.AutoFix && Says(w, "as soon as it counts as down"));
+        Click(w, "Add a fix");
+        await Until(() => Says(w, "What it runs"));
+        Named<TextBox>(w, "Name").Text = "Clear the cache";
+        Named<TextBox>(w, "What it runs").Text = "rm -rf /srv/sonarr/cache";
+        Click(w, "Save");
+        await Until(() => Says(w, "Clear the cache") && agent.OwnFixes.Count == 2 && Named<ComboBox>(w, "When it goes down").ItemCount == 4);
+
+        // One of them takes the place of starting it again.
+        Named<ComboBox>(w, "When it goes down").SelectedIndex = 2;
+        await Until(() => agent.AutoFix == first && Says(w, "as soon as it counts as down"));
         Assert.False(agent.Auto);
-        Assert.Equal("auto-fix", Body(agent, "POST /v1/fix").GetProperty("do").GetString());
+        Assert.Equal("auto-fix:" + first, Body(agent, "POST /v1/fix").GetProperty("do").GetString());
 
         Click(w, "Run Remove stale locks");
         await Until(() => Says(w, "Its script runs on server"));
         Click(w, "Run");
         await Until(() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Any(t => t.Text == "Removed 3 stale locks"));
-        Assert.Equal("fix", Body(agent, "POST /v1/fix").GetProperty("do").GetString());
+        Assert.Equal("fix:" + first, Body(agent, "POST /v1/fix").GetProperty("do").GetString());
         await Picture(w, "service-fix");
 
         Click(w, "Change Remove stale locks");
@@ -442,7 +450,7 @@ public sealed class AppTests
         await Until(() => Says(w, "Delete Remove stale locks?"));
         Click(w, "Delete");
         await Until(() => Says(w, "Argus only tells you"));
-        Assert.Equal(2, Named<ListBox>(w, "When it goes down").ItemCount);
+        Assert.Equal(3, Named<ComboBox>(w, "When it goes down").ItemCount);
         w.Close();
     }
 
