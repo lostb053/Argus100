@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
@@ -104,22 +103,17 @@ func (f *Fixer) scriptable() []string {
 
 // PutCustom adds a fix, or changes the one with the same ID.
 func (f *Fixer) PutCustom(c Custom) error {
-	c.Name, c.Script = strings.TrimSpace(c.Name), strings.TrimSpace(strings.ReplaceAll(c.Script, "\r\n", "\n"))
 	hosts := f.scriptable()
 	if c.Host == "" && len(hosts) > 0 {
 		c.Host = hosts[0]
 	}
+	var err error
+	c.Name, c.Script, err = checkScript(c.Name, c.Script)
 	switch {
 	case !customID.MatchString(c.ID):
 		return errors.New("that is not an ID")
-	case c.Name == "":
-		return errors.New("give it a name")
-	case utf8.RuneCountInString(c.Name) > maxCustomName || strings.ContainsAny(c.Name, "\n\r\t\x00"):
-		return fmt.Errorf("the name can have one line of up to %d characters", maxCustomName)
-	case c.Script == "":
-		return errors.New("write what it should run")
-	case len(c.Script) > maxScript || strings.Contains(c.Script, "\x00"):
-		return errors.New("the script is too long; put it in a file and run that")
+	case err != nil:
+		return err
 	case !slices.Contains(hosts, c.Host):
 		return fmt.Errorf("the agent can't run a script on %q", c.Host)
 	}
@@ -201,12 +195,12 @@ func (f *Fixer) runCustom(ctx context.Context, id, from string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	text, err := inTime(ctx, func(ctx context.Context) (string, error) {
+	text, err := inTime(ctx, fixTimeout, func(ctx context.Context) (string, error) {
 		began := f.now()
 		out, err := s.Script(ctx, c.Script)
 		took := f.now().Sub(began)
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("it took longer than %d minutes, so it was ended", int(fixTimeout.Minutes()))
+			err = tooLong()
 		}
 		f.endCustom(c, from, began, out, err)
 		return customText(c, from, out, took, err)
@@ -273,8 +267,5 @@ func (f *Fixer) endCustom(c Custom, from string, began time.Time, out string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.busy, customPrefix+c.ID)
-	if err != nil && !errors.Is(err, collect.ErrScript) {
-		out = strings.TrimSpace(out + "\n" + sentence(err))
-	}
-	f.last[c.ID] = &Outcome{At: began, Well: err == nil, Output: out}
+	f.last[c.ID] = outcome(began, out, err)
 }

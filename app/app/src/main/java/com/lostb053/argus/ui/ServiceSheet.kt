@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
@@ -28,7 +29,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -46,11 +46,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lostb053.argus.net.ByItself
 import com.lostb053.argus.net.Control
 import com.lostb053.argus.net.Deed
 import com.lostb053.argus.net.Level
@@ -61,7 +64,7 @@ import kotlinx.coroutines.withContext
 
 /** How a service runs, with everything its agent can do about that. [mending] is set when a button to start it is above already. */
 @Composable
-internal fun ControlPart(name: String, h: Handled, mending: Boolean, onDeed: (Deed) -> Unit, onAuto: (Boolean) -> Unit, onLogs: () -> Unit) {
+internal fun ControlPart(name: String, h: Handled, mending: Boolean, onDeed: (Deed) -> Unit, onAuto: (ByItself) -> Unit, onLogs: () -> Unit) {
     val c = h.control ?: return
     var asking by remember { mutableStateOf<Deed?>(null) }
     Spacer(Modifier.height(16.dp))
@@ -74,14 +77,14 @@ internal fun ControlPart(name: String, h: Handled, mending: Boolean, onDeed: (De
         if (c.logs.isNotEmpty()) FilledTonalButton(onClick = onLogs) { Text("Logs") }
     }
     whyNot(c)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(top = 4.dp)) }
-    DeedsPart(h, c.deeds.filter { !mending || it == Deed.STOP }) { if (c.wantsAsking(it)) asking = it else onDeed(it) }
-    if (c.on && (c.canAuto || c.auto)) AutoPart(c, onAuto)
+    DeedsPart(h, c.deeds.filter { !mending || it == Deed.STOP || it == Deed.FIX }) { if (c.wantsAsking(it)) asking = it else onDeed(it) }
+    if (c.on && c.choices.size > 1) AutoPart(c, onAuto)
     asking?.let { deed ->
         AlertDialog(
             onDismissRequest = { asking = null },
-            title = { Text("${deed.label} $name?") },
+            title = { Text(if (deed == Deed.FIX) "Run ${c.fix?.name}?" else "${deed.label} $name?") },
             text = { Text(question(c, deed)) },
-            confirmButton = { TextButton(onClick = { asking = null; onDeed(deed) }) { Text(deed.label) } },
+            confirmButton = { TextButton(onClick = { asking = null; onDeed(deed) }) { Text(if (deed == Deed.FIX) "Run" else deed.label) } },
             dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
         )
     }
@@ -99,6 +102,7 @@ private fun whyNot(c: Control): String? = when {
 }
 
 private fun question(c: Control, deed: Deed): String {
+    if (deed == Deed.FIX) return "Its script runs on ${c.host}. You can read and change it on the agent's computer."
     val how = if (c.kind == "program") "The agent asks ${c.name} to close, and ends it if it can't be asked or takes longer than 10 seconds. " else ""
     return how + if (deed == Deed.STOP) "It stays off until somebody starts it." else "Then it starts it again."
 }
@@ -115,17 +119,22 @@ private fun DeedsPart(h: Handled, deeds: List<Deed>, onDeed: (Deed) -> Unit) {
     }
 }
 
+private fun aboutByItself(c: Control): String = when (c.byItself) {
+    ByItself.NOTHING -> "Argus only tells you."
+    ByItself.RESTART -> if (c.gaveUp) "Three tries didn't help, so it is left alone until it runs again." else "Ten seconds after it stops, three times at most. Not if you stop it here."
+    ByItself.FIX -> if (c.gaveUp) "${c.fix?.name} didn't help, so it is left alone until it runs again." else "${c.fix?.name}, once, as soon as it counts as down. Not if you stop it here."
+}
+
+/** One of them at most is ever on. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AutoPart(c: Control, onAuto: (Boolean) -> Unit) {
-    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Start it again by itself", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
-            Text(
-                if (c.gaveUp) "Three tries didn't help, so it is left alone until it runs again." else "Ten seconds after it stops, three times at most. Not if you stop it here.",
-                style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle,
-            )
+private fun AutoPart(c: Control, onAuto: (ByItself) -> Unit) {
+    Column(Modifier.padding(top = 10.dp)) {
+        Text("When it goes down", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
+        Text(aboutByItself(c), style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            c.choices.forEach { w -> FilterChip(selected = w == c.byItself, onClick = { onAuto(w) }, label = { Text(w.label) }, modifier = Modifier.semantics { role = Role.RadioButton }) }
         }
-        Switch(checked = c.auto, onCheckedChange = onAuto)
     }
 }
 

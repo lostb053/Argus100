@@ -45,7 +45,7 @@ func (f *Fixer) watch(ctx context.Context) {
 	f.mu.Lock()
 	some := false
 	for _, c := range f.chosen {
-		some = some || c.Auto
+		some = some || c.byItself()
 	}
 	on := f.on && some
 	f.mu.Unlock()
@@ -56,7 +56,8 @@ func (f *Fixer) watch(ctx context.Context) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, s := range list {
-		if !f.chosen[s.ID].Auto || s.Status == nil {
+		c := f.chosen[s.ID]
+		if !c.byItself() || s.Status == nil {
 			continue
 		}
 		w := f.watched[s.ID]
@@ -66,7 +67,7 @@ func (f *Fixer) watch(ctx context.Context) {
 		}
 		if w.see(*s.Status, f.now()) && !f.busy["service:"+s.ID] {
 			w.trying = true
-			go f.again(ctx, s.ID, s.Name, w)
+			go f.again(ctx, s.ID, s.Name, w, c.AutoFix)
 		}
 	}
 }
@@ -91,21 +92,28 @@ func (w *watched) see(st services.Status, now time.Time) bool {
 	return w.armed && !w.gaveUp && !now.Before(w.next) && now.Sub(st.FailedAt) >= settle
 }
 
-// again starts a service once more.
-func (f *Fixer) again(ctx context.Context, id, name string, w *watched) {
+// again starts a service once more, or runs its fix.
+func (f *Fixer) again(ctx context.Context, id, name string, w *watched, byFix bool) {
 	key := "service:" + id
+	most, what, end := maxTries, "", fmt.Sprintf("is still down after Argus started it %d times, so it leaves it alone", maxTries)
+	look := func() (bool, time.Duration) { return f.gone(ctx, id, key) }
+	if byFix {
+		most, what, end = maxFixTries, DoFix, "is down although Argus ran its fix, so it leaves it alone"
+		look = func() (bool, time.Duration) { return f.readyForFix(id) }
+	}
 	wait, tried, well := time.Duration(0), false, false
-	if ready, later := f.gone(ctx, id, key); !ready {
+	if ready, later := look(); !ready {
 		wait = later
-	} else if w.tries < maxTries {
-		_, err := f.Fix(ctx, key, ByItself)
+	} else if w.tries < most {
+		_, err := f.Do(ctx, key, what, ByItself)
 		switch {
 		case errors.Is(err, collect.ErrUpdating):
 			wait = updateFor
 		case errors.Is(err, ErrOff), errors.Is(err, ErrUnknown), ctx.Err() != nil:
 			wait = time.Minute
 		default:
-			tried, well = true, err == nil
+			// A script may say that it failed and have helped all the same.
+			tried, well = true, err == nil || byFix && f.services.Check(ctx, id)
 		}
 	} else {
 		tried = true // that was all, and it is down once more
@@ -118,13 +126,12 @@ func (f *Fixer) again(ctx context.Context, id, name string, w *watched) {
 	}
 	w.tries++
 	w.next = f.now().Add(time.Duration(w.tries) * time.Minute)
-	if well || w.tries < maxTries {
+	if well || w.tries < most {
 		return
 	}
-	w.gaveUp, w.tries = true, maxTries
+	w.gaveUp, w.tries = true, most
 	f.log.Warn("not starting it any more", "service", name)
-	text := fmt.Sprintf("is still down after Argus started it %d times, so it leaves it alone", maxTries)
-	if err := eyes.Add(f.db, eyes.Event{At: f.now().Unix(), Key: key, Kind: eyes.EventUnfixed, Name: name, Text: text}); err != nil {
+	if err := eyes.Add(f.db, eyes.Event{At: f.now().Unix(), Key: key, Kind: eyes.EventUnfixed, Name: name, Text: end}); err != nil {
 		f.log.Error("remembering that", "err", err)
 	}
 }
@@ -153,12 +160,7 @@ func (f *Fixer) gone(ctx context.Context, id, key string) (ready bool, later tim
 	if k.Way.Kind == collect.WayProgram {
 		return false, time.Minute
 	}
-	for _, s := range f.services.Now().Services {
-		if s.ID == id {
-			return s.Status != nil && s.Status.Down, settle
-		}
-	}
-	return false, time.Minute
+	return f.isDown(id), settle
 }
 
 // byHand notes that someone did something. Call it with f.mu held.

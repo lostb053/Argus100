@@ -75,12 +75,7 @@ func (c *cli) addFix(args []string) error {
 	if len(rest) != 2 {
 		return fmt.Errorf("give a name, in quotes if it has spaces, and the file with the script; %w", errUsage)
 	}
-	var raw []byte
-	if rest[1] == "-" {
-		raw, err = io.ReadAll(c.in)
-	} else {
-		raw, err = os.ReadFile(rest[1])
-	}
+	script, err := c.readScript(rest[1])
 	if err != nil {
 		return err
 	}
@@ -88,7 +83,7 @@ func (c *cli) addFix(args []string) error {
 	if err := c.c.do("GET", "/v1/fixes", nil, &l); err != nil {
 		return err
 	}
-	k := fix.Custom{ID: newID(), Name: rest[0], Host: *host, Script: strings.TrimPrefix(string(raw), "\uFEFF")}
+	k := fix.Custom{ID: newID(), Name: rest[0], Host: *host, Script: script}
 	if old, err := findCustom(l, k.Name); err == nil {
 		k.ID = old.ID // changed, then
 		if k.Host == "" {
@@ -108,6 +103,16 @@ func (c *cli) addFix(args []string) error {
 		c.say("Fixes are switched off. To allow them, also for phones that are paired: argus-agent fixes on")
 	}
 	return nil
+}
+
+// readScript reads a file, or what is typed for "-".
+func (c *cli) readScript(file string) (string, error) {
+	read := func() ([]byte, error) { return os.ReadFile(file) } //nolint:gosec // the file the user named
+	if file == "-" {
+		read = func() ([]byte, error) { return io.ReadAll(c.in) }
+	}
+	raw, err := read()
+	return strings.TrimPrefix(string(raw), "\uFEFF"), err
 }
 
 func (c *cli) removeFix(name string) error {
@@ -182,7 +187,7 @@ func (c *cli) showFixes(l fix.List) error {
 
 // fix starts one thing again.
 func (c *cli) fix(args []string) error {
-	if len(args) < 1 || len(args) > 2 || len(args) == 2 && !slices.Contains([]string{"start", "stop", "restart"}, args[1]) {
+	if len(args) < 1 || len(args) > 2 || len(args) == 2 && !slices.Contains([]string{"start", "stop", "restart", fix.DoFix}, args[1]) {
 		return errUsage
 	}
 	what := ""

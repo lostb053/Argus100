@@ -39,13 +39,7 @@ static class CustomFixDialog
         {
             var dot = Ui.Dot(f.Last is not { } last ? Palette.InkTertiary : last.Well ? Palette.Green : Palette.Red, 7);
             (dot.VerticalAlignment, dot.Margin) = (VerticalAlignment.Top, new Thickness(0, 7, 0, 0));
-            var output = string.IsNullOrWhiteSpace(f.Last?.Output) ? null : new ScrollViewer
-            {
-                MaxHeight = 150,
-                Content = new SelectableTextBlock { Text = f.Last.Output, FontFamily = Palette.Mono, FontSize = 12, Foreground = Palette.InkMuted, TextWrapping = TextWrapping.Wrap },
-            };
-            var how = f.Busy ? "is running" : f.Last is null ? "has not been run yet" : $"{(f.Last.Well ? "worked" : "didn't work")} at {f.Last.At.ToLocalTime():HH:mm}";
-            var words = Ui.Column(4, Ui.Label(f.Name, "", Palette.Ink), Ui.Label($"{f.Host} · {how}", "muted small", wrap: true), output);
+            var words = Ui.Column(4, Ui.Label(f.Name, "", Palette.Ink), Ui.Label($"{f.Host} · {(f.Busy ? "is running" : How(f.Last))}", "muted small", wrap: true), Output(f.Last));
             Button run = null!;
             run = Ui.Button("Run", () => _ = Run(f, run), "small");
             run.IsEnabled = !f.Busy;
@@ -77,16 +71,58 @@ static class CustomFixDialog
         }
     }
 
+    /// <summary>How it went the last time.</summary>
+    public static string How(Ran? last) => last is null ? "has not been run yet" : $"{(last.Well ? "worked" : "didn't work")} at {last.At.ToLocalTime():HH:mm}";
+
+    /// <summary>What it printed the last time, if anything.</summary>
+    public static ScrollViewer? Output(Ran? last) => string.IsNullOrWhiteSpace(last?.Output) ? null : new ScrollViewer
+    {
+        MaxHeight = 150,
+        Content = new SelectableTextBlock { Text = last.Output, FontFamily = Palette.Mono, FontSize = 12, Foreground = Palette.InkMuted, TextWrapping = TextWrapping.Wrap },
+    };
+
+    static TextBox Script(string? text)
+    {
+        var script = Ui.Input(text);
+        (script.AcceptsReturn, script.FontFamily, script.FontSize, script.Height) = (true, Palette.Mono, 12, 220);
+        script.TextWrapping = TextWrapping.NoWrap;
+        script.VerticalContentAlignment = VerticalAlignment.Top;
+        return script;
+    }
+
+    static Control What(TextBox script) => Ui.Field("What it runs", script, "PowerShell on Windows, the shell elsewhere. It runs with the rights that the agent has there, so only add what you trust.");
+
+    static string Lines(TextBox script) => (script.Text ?? "").ReplaceLineEndings("\n");
+
+    /// <summary>Writes the fix of one service, or changes it.</summary>
+    /// <param name="host">The machine that the service is on, where the fix runs.</param>
+    public static void Edit(Control from, Session session, Service service, string host, OwnFix? old, Action<Controlled> changed)
+    {
+        var path = $"/v1/controls/{service.Id}/fix";
+        var name = Ui.Input(old?.Name, "Clear its cache and start it");
+        var script = Script(old?.Script);
+        Sheet? sheet = null;
+        var delete = old is null ? null : Ui.Button("Delete", () => Sheet.Ask(from, $"Delete {old.Name}?", "Its script is deleted with it.", "Delete", async () =>
+        {
+            var now = await session.Client.Do(HttpMethod.Delete, path, Json.Default.Controlled);
+            sheet?.Close();
+            changed(now);
+        }), "danger");
+        sheet = Sheet.Open(from, $"A fix for {service.Name}", Ui.Column(16, Ui.Label($"It runs on {host}, when you ask for it or by itself once {service.Name} is down.", "muted", wrap: true),
+            Ui.Field("Name", name), What(script)), "Save", async () =>
+        {
+            changed(await session.Client.Do(HttpMethod.Put, path, new OwnFix(name.Text ?? "", Lines(script)), Json.Default.OwnFix, Json.Default.Controlled));
+            return true;
+        }, delete, 560);
+    }
+
     /// <summary>Adds one, or changes <paramref name="old"/>.</summary>
     public static void Edit(Control from, Session session, FixList list, CustomFix? old, Action<FixList> changed)
     {
         var name = Ui.Input(old?.Name, "Clear the cache");
         var hosts = old is null || list.Machines.Contains(old.Host) ? list.Machines : [.. list.Machines, old.Host];
         var host = new ComboBox { ItemsSource = hosts, SelectedIndex = old is null ? 0 : hosts.IndexOf(old.Host) };
-        var script = Ui.Input(old?.Script);
-        (script.AcceptsReturn, script.FontFamily, script.FontSize, script.Height) = (true, Palette.Mono, 12, 220);
-        script.TextWrapping = TextWrapping.NoWrap;
-        script.VerticalContentAlignment = VerticalAlignment.Top;
+        var script = Script(old?.Script);
 
         Sheet? sheet = null;
         var delete = old is null ? null : Ui.Button("Delete", () => Sheet.Ask(from, $"Delete {old.Name}?", "Its script is deleted with it.", "Delete", async () =>
@@ -95,11 +131,10 @@ static class CustomFixDialog
             sheet?.Close();
             changed(now);
         }), "danger");
-        sheet = Sheet.Open(from, old?.Name ?? "Add a fix", Ui.Column(16, Ui.Field("Name", name), Ui.Field("On", host),
-            Ui.Field("What it runs", script, "PowerShell on Windows, the shell elsewhere. It runs with the rights that the agent has there, so only add what you trust.")), "Save", async () =>
+        sheet = Sheet.Open(from, old?.Name ?? "Add a fix", Ui.Column(16, Ui.Field("Name", name), Ui.Field("On", host), What(script)), "Save", async () =>
         {
             var now = await session.Client.Do(HttpMethod.Put, "/v1/fixes/custom/" + (old?.Id ?? Id.New()),
-                new CustomChange(name.Text ?? "", host.SelectedItem as string ?? "", (script.Text ?? "").ReplaceLineEndings("\n")), Json.Default.CustomChange, Json.Default.FixList);
+                new CustomChange(name.Text ?? "", host.SelectedItem as string ?? "", Lines(script)), Json.Default.CustomChange, Json.Default.FixList);
             changed(now);
             return true;
         }, delete, 560);

@@ -16,7 +16,8 @@ import (
 
 // What Do doesn't do itself, but Set does.
 const (
-	AutoOn  = "auto-on"
+	AutoOn  = "auto-on"  // it is started again
+	AutoFix = "auto-fix" // its own fix is run, instead of that
 	AutoOff = "auto-off"
 )
 
@@ -49,15 +50,22 @@ type Control struct {
 	Auto bool     `json:"auto"`
 	// CanAuto means that Auto would do something.
 	CanAuto bool `json:"canAuto"`
-	// GaveUp means that starting it again by itself didn't help.
+	// Fix is the one that somebody wrote for it, and AutoFix means that this is run
+	// by itself. Then Auto is not set.
+	Fix     *PublicOwn `json:"fix,omitempty"`
+	AutoFix bool       `json:"autoFix"`
+	// GaveUp means that what was done by itself didn't help.
 	GaveUp bool `json:"gaveUp,omitempty"`
 	// Note says why something can't be done.
 	Note string    `json:"note,omitempty"`
 	Logs []LogName `json:"logs"`
-	// Choice and Allow are for the agent's own computer only.
-	Choice *Choice `json:"choice,omitempty"`
-	Does   string  `json:"does,omitempty"`
-	Allow  *Allow  `json:"allow,omitempty"`
+	// Choice, with the script of its fix, and all that follows are for the agent's own
+	// computer only. CanWrite means that a fix can be written, and Ran is how it went.
+	Choice   *Choice  `json:"choice,omitempty"`
+	CanWrite bool     `json:"canWrite,omitempty"`
+	Ran      *Outcome `json:"ran,omitempty"`
+	Does     string   `json:"does,omitempty"`
+	Allow    *Allow   `json:"allow,omitempty"`
 	// TakeOver means that Argus can have it run as its own user, once an
 	// administrator agrees.
 	TakeOver bool `json:"takeOver,omitempty"`
@@ -71,7 +79,7 @@ type LogName struct {
 
 // ForPhones leaves out what is nobody's business elsewhere.
 func (c Control) ForPhones() Control {
-	c.Choice, c.Does, c.Allow, c.TakeOver = nil, "", nil, false
+	c.Choice, c.CanWrite, c.Ran, c.Does, c.Allow, c.TakeOver = nil, false, nil, "", nil, false
 	return c
 }
 
@@ -103,7 +111,11 @@ func (f *Fixer) Control(ctx context.Context, id string) (Control, error) {
 	f.mu.Lock()
 	k, ok := f.way(t.key, snaps)
 	c := f.chosen[id]
-	out := Control{Key: t.key, On: f.on, Host: t.host, Do: []string{}, Busy: f.busy[t.key], Auto: c.Auto, Choice: &c}
+	out := Control{Key: t.key, On: f.on, Host: t.host, Do: []string{}, Busy: f.busy[t.key], Auto: c.Auto, AutoFix: c.AutoFix, Choice: &c, CanWrite: t.machine.scripter() != nil, Ran: f.last[t.key]}
+	if c.Fix != nil {
+		_, err := c.Fix.runsOn(t.machine)
+		out.Fix = &PublicOwn{Name: c.Fix.Name, Can: err == nil && f.on && t.machine.inReach(snaps)}
+	}
 	if w := f.watched[id]; w != nil {
 		out.GaveUp = w.gaveUp
 	}
@@ -280,7 +292,7 @@ func rank(list []collect.Option, kind, now string, taken map[string]bool) {
 	slices.SortStableFunc(list, func(a, b collect.Option) int { return place(a) - place(b) })
 }
 
-// Choose sets how a service runs.
+// Choose sets how a service runs. What was written to fix it stays.
 func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
 	t, err := f.thing(id)
 	if err != nil {
@@ -289,6 +301,10 @@ func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
 	if err := c.check(t.machine); err != nil {
 		return err
 	}
+	f.mu.Lock()
+	was := f.chosen[id]
+	f.mu.Unlock()
+	c.Fix, c.AutoFix = was.Fix, was.AutoFix && !c.Auto
 	if err := f.choose(map[string]Choice{id: c}); err != nil {
 		return fmt.Errorf("saving it: %w", err)
 	}
@@ -296,7 +312,8 @@ func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
 	return nil
 }
 
-// Set switches starting a service again by itself on or off.
+// Set says what is done by itself once a service is down: it is started again, its
+// fix is run, or nothing.
 func (f *Fixer) Set(id, what string) error {
 	if _, err := f.thing(id); err != nil {
 		return err
@@ -304,6 +321,9 @@ func (f *Fixer) Set(id, what string) error {
 	f.mu.Lock()
 	c := f.chosen[id]
 	f.mu.Unlock()
-	c.Auto = what == AutoOn
+	if what == AutoFix && c.Fix == nil {
+		return errNoFix
+	}
+	c.Auto, c.AutoFix = what == AutoOn, what == AutoFix
 	return f.choose(map[string]Choice{id: c})
 }

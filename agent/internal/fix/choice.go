@@ -30,10 +30,16 @@ type Choice struct {
 	// them it is started like the last time that Argus saw it.
 	Path    string `json:"path,omitempty"`
 	Options string `json:"options,omitempty"`
-	// Auto has it started again by itself.
-	Auto bool     `json:"auto"`
-	Logs []string `json:"logs"`
+	// Auto has it started again by itself. AutoFix has its Fix run instead, so only
+	// one of them is ever set.
+	Auto    bool     `json:"auto"`
+	AutoFix bool     `json:"autoFix,omitempty"`
+	Fix     *Own     `json:"fix,omitempty"`
+	Logs    []string `json:"logs"`
 }
+
+// byItself reports whether anything is done about the service by itself.
+func (c Choice) byItself() bool { return c.Auto || c.AutoFix }
 
 const maxLogs = 20
 
@@ -162,7 +168,7 @@ func (f *Fixer) choose(changed map[string]Choice) error {
 		if !ok {
 			c, ok = f.chosen[s.ID]
 		}
-		if ok && (c.Kind != "" || c.Auto || len(c.Logs) > 0) {
+		if ok && (c.Kind != "" || c.byItself() || c.Fix != nil || len(c.Logs) > 0) {
 			next[s.ID] = c
 		}
 	}
@@ -178,7 +184,7 @@ func (f *Fixer) choose(changed map[string]Choice) error {
 		if was := f.chosen[id]; was.Kind != c.Kind || c.Kind != "" && !c.made(f.saved.Ways["service:"+id]) {
 			delete(f.saved.Ways, "service:"+id)
 		}
-		if !c.Auto || !f.chosen[id].Auto {
+		if was := f.chosen[id]; !c.byItself() || c.Auto != was.Auto || c.AutoFix != was.AutoFix {
 			delete(f.watched, id)
 		}
 	}

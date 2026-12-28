@@ -75,7 +75,7 @@ If a collection fails, the last good data is kept and marked: `ok: false`, the `
 | `GET /v1/reliability` | `Authorization: Bearer <token>` | how often each route broke, over 24 h, 7 days and 30 days |
 | `GET /v1/services` | `Authorization: Bearer <token>` | your services with state and uptime, and the user, address and port of each SSH host. No API keys, SSH keys or passwords. |
 | `GET /v1/keys` | `Authorization: Bearer <token>` | shared API keys and SSH keys, encrypted; 403 while sharing is off |
-| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, run [a fix of your own](#your-own-fixes), or `do` one of `start`, `restart`, `stop`, `auto-on` and `auto-off`; 403 while that is off |
+| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, run [a fix of your own](#your-own-fixes), or `do` one of `start`, `restart`, `stop`, `fix`, `auto-on`, `auto-fix` and `auto-off`; 403 while that is off |
 | `GET /v1/controls/{id}` | `Authorization: Bearer <token>` | how a service runs, what can be done with it, and the names of its logs |
 | `POST /v1/log` | `Authorization: Bearer <token>`, and proof of being paired | the end of one log, encrypted |
 | `GET /` | the page asks for the token | the page |
@@ -175,9 +175,22 @@ The agent finds most of this out. Where it doesn't, or is wrong, click the servi
 
 What you choose stays until you change it, and is part of backups. In a terminal, that is `argus-agent runs NAME program FILE`, `service NAME`, `container NAME`, or `auto` to have it found out again.
 
+### A service's own fix
+
+Some services need more than a restart, such as one that leaves a lock behind when it crashes. Click the service in the window and then **Write one**, or use a terminal:
+
+```
+argus-agent runs Blog -fix unlock.sh -fix-name "Remove the lock and start it"
+argus-agent fix Blog fix
+argus-agent runs Blog -by-itself fix
+argus-agent runs Blog -no-fix
+```
+
+It runs on the service's machine, if that is the agent's own computer or a host it reaches over SSH. Afterwards the agent waits up to a minute for the service to be well, and says so if it isn't. If you move the service to another machine, save its fix again before it runs there. All else is as with the fixes below: who sees the script, its rights and how long it may take.
+
 ### Your own fixes
 
-A fix of your own is a name and the script that is run for it, such as "Clear the cache". Add one under **Settings > Fixes** in the window, or in a terminal:
+These belong to no service. Such a fix is a name and the script that is run for it, such as "Clear the cache". Add one under **Settings > Fixes** in the window, or in a terminal:
 
 ```
 argus-agent fixes add "Clear the cache" clear-cache.sh -host server
@@ -192,13 +205,19 @@ argus-agent fixes remove "Clear the cache"
 - **How it went:** exit code 0 is good, everything else is not. The window shows what the script printed the last time, for as long as the agent runs.
 - **What phones see** is the name, the host and whether it worked. The script and what it prints stay on the agent's computer, where alone it can be changed. The script is kept encrypted, and is part of backups.
 
-### Starting by itself
+### When a service goes down
 
-With **Start it again by itself**, the agent starts a service 10 seconds after it noticed that it stopped. Services are checked once a minute, so it can take that much longer until it notices.
+For each service you choose one of three, in the window, in a terminal, or on a paired phone:
 
-- It tries three times at most. If the service still isn't well, Argus says so and leaves it alone until it runs again.
+- **Nothing:** Argus only tells you.
+- **Start it again:** 10 seconds after the agent noticed that it stopped. It tries three times at most.
+- **Run its fix:** as soon as the service counts as down, which is after two failed checks and at least 30 seconds. It is run once, and the service isn't restarted besides.
+
+Services are checked once a minute, so it can take that much longer until the agent notices.
+
+- If the service still isn't well after that, Argus says so and leaves it alone. After it ran well for 10 minutes, the count begins anew.
 - What you stop in Argus stays off. So does what wasn't running when the agent started.
-- A container or service that runs but doesn't answer is restarted once it counts as down. A program is never ended by itself.
+- A container or service that runs but doesn't answer is restarted once it counts as down. A program is never ended by itself, unless its fix does that.
 
 ### Logs
 
@@ -228,7 +247,7 @@ sudo argus-agent service add Blog -host Server -port 8080
 sudo argus-agent service edit Sonarr -key        # asks for the key
 sudo argus-agent address move Server 10.8.0.2 1  # try this one first
 sudo argus-agent runs Blog container blog        # how it runs, if the agent can't tell
-sudo argus-agent runs Blog -restart on           # start it again by itself
+sudo argus-agent runs Blog -by-itself restart    # start it again when it stops
 sudo argus-agent log Blog                        # the end of its log
 sudo argus-agent pair                            # the QR code, in the terminal
 ```

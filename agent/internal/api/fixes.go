@@ -23,7 +23,8 @@ import (
 //
 //	POST /v1/fix            what, by the key of its problem; answers when it is well.
 //	                        With do, it is started, stopped or restarted, problem or
-//	                        not, or a service set to start again by itself
+//	                        not, a service's own fix is run, or it is set what is
+//	                        done about a service by itself
 //	POST /v1/fix/challenge  what a phone has to sign for that
 //
 // and, only for requests from the agent's own computer:

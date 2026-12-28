@@ -78,7 +78,7 @@ func TestControls(t *testing.T) {
 	step("GET", path, "", here, 200, `"needsKey":true`)
 	step("GET", "/v1/controls/none", "", here, 404, "not found")
 	for _, c := range [][3]string{
-		{"PUT", path, `{}`}, {"GET", path + "/options", ""}, {"GET", path + "/logs/own", ""}, {"POST", "/v1/services/shop/do", `{}`},
+		{"PUT", path, `{}`}, {"GET", path + "/options", ""}, {"PUT", path + "/fix", `{}`}, {"DELETE", path + "/fix", ""}, {"GET", path + "/logs/own", ""}, {"POST", "/v1/services/shop/do", `{}`},
 		{"GET", "/v1/compose", ""}, {"POST", "/v1/compose", `{}`}, {"PUT", "/v1/compose", `{}`},
 	} {
 		step(c[0], c[1], c[2], other, 403, "own computer")
@@ -94,9 +94,14 @@ func TestControls(t *testing.T) {
 	step("PUT", "/v1/compose", `{"machine":"pc","path":"/opt/compose.yaml","matches":[{"entry":"shop","service":"shop"}]}`, here, 200, "ok")
 	step("GET", path, "", here, 200, `"name":"shop-1"`)
 
+	step("POST", "/v1/fix", `{"key":"service:shop","do":"auto-fix"}`, here, 409, "no fix was written")
+	step("PUT", path+"/fix", `{"name":"Clear it"}`, here, 400, "what it should run")
+	step("PUT", "/v1/controls/none/fix", `{"name":"Clear it","script":"x"}`, here, 404, "not found")
+	step("PUT", path+"/fix", `{"name":"Clear it","script":"rm cache"}`, here, 200, `"fix":{"name":"Clear it","can":true}`)
+
 	// A phone sees no more than it needs, and does nothing without a proof.
 	seen := step("GET", path, "", other, 200, `"logs":[{"id":"own","name":"Container"},{"id":"0","name":"shop.log"}]`)
-	for _, secret := range []string{"/var/log", "choice", "docker restart"} {
+	for _, secret := range []string{"/var/log", "choice", "docker restart", "rm cache", "canWrite"} {
 		if strings.Contains(seen, secret) {
 			t.Errorf("a phone is told %q: %s", secret, seen)
 		}
@@ -113,6 +118,8 @@ func TestControls(t *testing.T) {
 	step("POST", "/v1/fix", `{"key":"`+key+`","do":"stop",`+sign(key+"\x00stop"), other, 200, "Shop is stopped")
 	step("POST", "/v1/fix", `{"key":"`+key+`","do":"auto-on",`+sign(key+"\x00auto-on"), other, 200, "when it stops")
 	step("GET", path, "", other, 200, `"auto":true`)
+	step("POST", "/v1/fix", `{"key":"`+key+`","do":"auto-fix",`+sign(key+"\x00auto-fix"), other, 200, "once")
+	step("GET", path, "", other, 200, `"auto":false,"canAuto":true,"fix":{"name":"Clear it","can":true},"autoFix":true`)
 	step("POST", "/v1/fix", `{"key":"pc:unit:x","do":"auto-on"}`, here, 404, "doesn't know")
 	step("POST", "/v1/fix", `{"key":"`+key+`","do":"explode"}`, here, 404, "doesn't know")
 	if !slices.Equal(r.did, []string{"stop shop-1"}) {

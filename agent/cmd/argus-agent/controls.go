@@ -38,6 +38,8 @@ func (c *cli) runs(args []string) error {
 	fs.Var(&logs, "log", "")
 	programOptions, own := fs.String("options", "", ""), fs.Bool("own", false, "")
 	restart, noLogs := fs.String("restart", "", ""), fs.Bool("no-logs", false, "")
+	byItself := fs.String("by-itself", "", "")
+	script, scriptName, noFix := fs.String("fix", "", ""), fs.String("fix-name", "", ""), fs.Bool("no-fix", false, "")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -61,17 +63,19 @@ func (c *cli) runs(args []string) error {
 		}
 		return c.showOptions(id)
 	}
+	do, err := whatByItself(*restart, *byItself)
+	if err != nil {
+		return err
+	}
+	if err := c.writeFix(id, &now, *script, *scriptName, *noFix); err != nil {
+		return err
+	}
 	choice := *now.Choice
 	if len(rest) > 1 {
 		if err := choose(&choice, rest[1:]); err != nil {
 			return err
 		}
 		choice.Own, choice.Options = *own, *programOptions
-	}
-	if *restart != "" {
-		if choice.Auto, err = onOff(*restart); err != nil {
-			return err
-		}
 	}
 	if *noLogs {
 		choice.Logs = nil
@@ -80,7 +84,68 @@ func (c *cli) runs(args []string) error {
 	if err := c.c.do("PUT", controlPath(id), choice, &now); err != nil {
 		return err
 	}
+	if do != "" {
+		if err := c.c.do("POST", "/v1/fix", map[string]string{"key": "service:" + id, "do": do}, nil); err != nil {
+			return err
+		}
+		now = fix.Control{}
+		if err := c.c.do("GET", controlPath(id), nil, &now); err != nil {
+			return err
+		}
+	}
 	return c.showControl(rest[0], now)
+}
+
+// whatByItself reads -by-itself, and -restart, which is what it was called before
+// there were fixes.
+func whatByItself(restart, byItself string) (string, error) {
+	switch byItself {
+	case "restart":
+		return fix.AutoOn, nil
+	case "fix":
+		return fix.AutoFix, nil
+	case "off":
+		return fix.AutoOff, nil
+	case "":
+	default:
+		return "", errors.New("say -by-itself restart, fix or off")
+	}
+	if restart == "" {
+		return "", nil
+	}
+	on, err := onOff(restart)
+	if on {
+		return fix.AutoOn, err
+	}
+	return fix.AutoOff, err
+}
+
+// writeFix sets or removes the fix of a service. now is how it is, and then how it
+// is after that.
+func (c *cli) writeFix(id string, now *fix.Control, file, name string, remove bool) error {
+	switch {
+	case remove && (file != "" || name != ""), file == "" && name != "" && now.Choice.Fix == nil:
+		return fmt.Errorf("give a file with the script, or -no-fix; %w", errUsage)
+	case remove:
+		*now = fix.Control{} // what is gone isn't in the answer
+		return c.c.do("DELETE", controlPath(id)+"/fix", nil, now)
+	case file == "" && name == "":
+		return nil
+	}
+	o := fix.Own{Name: "Own fix"}
+	if now.Choice.Fix != nil {
+		o = *now.Choice.Fix
+	}
+	if name != "" {
+		o.Name = name
+	}
+	if file != "" {
+		var err error
+		if o.Script, err = c.readScript(file); err != nil {
+			return err
+		}
+	}
+	return c.c.do("PUT", controlPath(id)+"/fix", o, now)
 }
 
 // choose reads "auto", or a kind and what it is.
@@ -129,8 +194,14 @@ func (c *cli) showControl(name string, now fix.Control) error {
 	case now.Allow != nil:
 		c.say("  To allow it, run this there once:\n\n%s\n", now.Allow.Command)
 	}
-	if now.Auto {
+	if now.Fix != nil {
+		c.say("  Its own fix: %s", now.Fix.Name)
+	}
+	switch {
+	case now.Auto:
 		c.say("  It is started by itself when it stops")
+	case now.AutoFix:
+		c.say("  Its own fix is run by itself, once, when it is down")
 	}
 	for i, l := range now.Choice.Logs {
 		c.say("  Log %d: %s", i+1, l)

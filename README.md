@@ -16,7 +16,7 @@ You can use the app on its own. With the agent, you scan one QR code instead of 
 
 - **A hundred eyes.** Every service, machine, disk and container is a feather that lights up. It turns amber or red when something is wrong, and free places stay grey.
 - **Rewind.** Drag the waveform of the last day, week or month to see how everything was at that moment: what went down, came back, restarted or got an update. All of that is listed below it as well, and picking a line goes to that moment.
-- **Going again with one tap.** Start, restart or stop a service, or start it right from the alert. The agent finds out how your programs, system services and containers run, or you choose it yourself. If you like, it starts a service again 10 seconds after it stopped. All of this is off until you switch it on.
+- **Going again with one tap.** Start, restart or stop a service, or start it right from the alert. The agent finds out how your programs, system services and containers run, or you choose it yourself. If you like, it starts a service again 10 seconds after it stopped, or runs a script that you wrote for that service instead. All of this is off until you switch it on.
 - **Logs at hand.** Read the end of a container's log or of any log file from the service it belongs to, on the phone too.
 - **Trouble that makes no sound.** Argus tells you when an address no longer asks for a login, when a backup no longer gets new files, and when a disk will be full within a week.
 - **"Your VPN is off."** When you are out and can't reach home, the app says so instead of showing everything as down. With WireGuard, it can switch the tunnel on for you.

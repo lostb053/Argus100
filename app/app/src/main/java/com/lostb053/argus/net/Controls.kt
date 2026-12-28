@@ -9,7 +9,10 @@ import org.json.JSONObject
 
 /** What can be done with something that runs, or should. An agent knows them by their names in lower case. */
 enum class Deed(val label: String) {
-    START("Start"), RESTART("Restart"), STOP("Stop");
+    START("Start"), RESTART("Restart"), STOP("Stop"),
+
+    /** Runs the fix that somebody wrote for the service. */
+    FIX("Run its fix");
 
     val word: String get() = name.lowercase()
 
@@ -17,6 +20,15 @@ enum class Deed(val label: String) {
         fun from(s: String): Deed? = entries.firstOrNull { it.word == s }
     }
 }
+
+/** What an agent does by itself about a service that went down. It is one of them at most, and an agent knows them by [word]. */
+enum class ByItself(val label: String, val word: String) {
+    NOTHING("Nothing", "auto-off"), RESTART("Start it again", "auto-on"), FIX("Run its fix", "auto-fix")
+}
+
+/** The fix that somebody wrote for a service on the agent's computer, by its name. [can] is false while it can't be run. */
+@Immutable
+data class OwnFix(val name: String, val can: Boolean)
 
 /** One log of a service, by the name that the agent gives it. */
 @Immutable
@@ -26,8 +38,17 @@ data class LogName(val id: String, val name: String)
 @Immutable
 data class Control(
     val key: String, val on: Boolean, val kind: String, val name: String, val host: String, val running: Boolean?,
-    val deeds: List<Deed>, val auto: Boolean, val canAuto: Boolean, val gaveUp: Boolean, val note: String, val logs: List<LogName>,
+    val deeds: List<Deed>, val byItself: ByItself, val canAuto: Boolean, val gaveUp: Boolean, val note: String, val logs: List<LogName>, val fix: OwnFix? = null,
 ) {
+    /** What it can do by itself. */
+    val choices: List<ByItself> get() = ByItself.entries.filter {
+        when (it) {
+            ByItself.NOTHING -> true
+            ByItself.RESTART -> canAuto || byItself == it
+            ByItself.FIX -> fix != null
+        }
+    }
+
     val kindText: String get() = when (kind) {
         "docker" -> "Container"
         "program" -> "Program"
@@ -36,8 +57,8 @@ data class Control(
         else -> ""
     }
 
-    /** Programs are ended for it, and nothing starts by itself what was stopped. Both are worth a question. */
-    fun wantsAsking(deed: Deed): Boolean = deed == Deed.STOP || deed == Deed.RESTART && kind == "program"
+    /** Programs are ended for it, nothing starts by itself what was stopped, and a script can do anything. All are worth a question. */
+    fun wantsAsking(deed: Deed): Boolean = deed == Deed.STOP || deed == Deed.FIX || deed == Deed.RESTART && kind == "program"
 }
 
 /** The [agent] that looks after a service, where it answers, and the [id] that it has for the service. */
@@ -60,12 +81,14 @@ object Controls {
 
     fun parse(body: String): Control {
         val o = JSONObject(body)
+        val fix = o.optJSONObject("fix")?.let { OwnFix(it.optString("name"), it.optBoolean("can")) }
         return Control(
             key = o.getString("key"), on = o.optBoolean("on"), kind = o.optString("kind"), name = o.optString("name"), host = o.optString("host"),
             running = when (o.optString("state")) { "running" -> true; "stopped" -> false; else -> null },
-            deeds = o.optJSONArray("do").strings().mapNotNull(Deed::from), auto = o.optBoolean("auto"), canAuto = o.optBoolean("canAuto"),
+            deeds = o.optJSONArray("do").strings().mapNotNull(Deed::from) + listOfNotNull(Deed.FIX.takeIf { fix?.can == true }),
+            byItself = when { o.optBoolean("autoFix") -> ByItself.FIX; o.optBoolean("auto") -> ByItself.RESTART; else -> ByItself.NOTHING }, canAuto = o.optBoolean("canAuto"),
             gaveUp = o.optBoolean("gaveUp"), note = o.optString("note"),
-            logs = o.optJSONArray("logs").let { l -> (0 until (l?.length() ?: 0)).mapNotNull { l?.optJSONObject(it) } }.map { LogName(it.optString("id"), it.optString("name")) },
+            logs = o.optJSONArray("logs").let { l -> (0 until (l?.length() ?: 0)).mapNotNull { l?.optJSONObject(it) } }.map { LogName(it.optString("id"), it.optString("name")) }, fix = fix,
         )
     }
 
@@ -77,8 +100,8 @@ object Controls {
 
     fun ask(k: Keeper, deed: Deed): Outcome = Fixes.ask(k.base, k.agent, PREFIX + k.id, deed.word)
 
-    /** Has it started again by itself, or not. */
-    fun auto(k: Keeper, on: Boolean): Outcome = Fixes.ask(k.base, k.agent, PREFIX + k.id, if (on) "auto-on" else "auto-off")
+    /** Says what is done by itself once it is down. */
+    fun auto(k: Keeper, what: ByItself): Outcome = Fixes.ask(k.base, k.agent, PREFIX + k.id, what.word)
 
     /** The end of a log. It comes encrypted, as anything may be in it. */
     fun log(k: Keeper, log: String): Outcome = Fixes.signed(k.base, k.agent, "$PREFIX${k.id}\u0000log:$log") { proof ->

@@ -63,13 +63,16 @@ Get things going again
   fixes add NAME FILE [-host HOST]    add a fix of your own: the script in FILE, or - to
                                       type it. PowerShell on Windows, the shell elsewhere
   fixes remove NAME
-  fix NAME [start|stop|restart]       start it again, now, or do just that; or run a
-                                      fix of your own
+  fix NAME [start|stop|restart|fix]   start it again, now, or do just that; with fix,
+                                      run the service's own fix. Or run one of yours
   runs NAME                           how a service runs, and what else it could be
   runs NAME auto|program FILE|service NAME|container NAME [-options "..."] [-own]
                                       say so yourself
-  runs NAME [-restart on|off] [-log FILE]... [-no-logs]
-                                      start it again by itself; where its logs are
+  runs NAME [-by-itself restart|fix|off] [-log FILE]... [-no-logs]
+                                      what to do by itself when it stops: start it
+                                      again, or run its own fix; where its logs are
+  runs NAME -fix FILE [-fix-name TEXT]|-no-fix
+                                      its own fix: the script in FILE, or - to type it
   log NAME [LOG]                      the end of its log
   compose                             the Compose files that are known
   compose FILE [-host HOST] [-use]    what a Compose file says about the services,

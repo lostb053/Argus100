@@ -1,6 +1,7 @@
 package com.lostb053.argus.ui
 
 import androidx.compose.runtime.Immutable
+import com.lostb053.argus.net.ByItself
 import com.lostb053.argus.net.Control
 import com.lostb053.argus.net.Controls
 import com.lostb053.argus.net.Deed
@@ -62,14 +63,17 @@ class Handling(private val scope: CoroutineScope, private val find: (String) -> 
         }
     }
 
-    fun auto(on: Boolean) {
-        val id = _now.value?.id ?: return
-        fun show(value: Boolean) = put(id) { h -> h.copy(control = h.control?.copy(auto = value)) }
-        show(on)
+    fun auto(what: ByItself) {
+        val h = _now.value ?: return
+        val id = h.id
+        val before = h.control?.byItself ?: return
+        fun show(value: ByItself) = put(id) { it.copy(control = it.control?.copy(byItself = value, gaveUp = false)) }
+        if (what == before) return
+        show(what)
         scope.launch {
-            val outcome = with(id) { Controls.auto(it, on) } ?: gone
+            val outcome = with(id) { Controls.auto(it, what) } ?: gone
             if (!outcome.well) {
-                show(!on)
+                show(before)
                 put(id) { it.copy(outcome = outcome) }
             }
         }

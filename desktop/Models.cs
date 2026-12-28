@@ -100,13 +100,17 @@ public sealed record Fixed(string Text);
 /// <summary>What can be done with one service. State is running, stopped, or empty when that isn't known.</summary>
 public sealed record Controlled(
     string Key, bool On, string? Kind, string? Name, string Host, string? State, List<string> Do, bool Busy, bool Auto, bool CanAuto, bool GaveUp, string? Note,
-    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, bool TakeOver, List<QuickAction> Actions, bool NeedsKey);
+    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, bool TakeOver, List<QuickAction> Actions, bool NeedsKey,
+    OwnFixName? Fix = null, bool AutoFix = false, bool CanWrite = false, Ran? Ran = null);
+/// <summary>The fix that was written for a service. Can means that it can be run right now.</summary>
+public sealed record OwnFixName(string Name, bool Can);
+public sealed record OwnFix(string Name, string Script);
 public sealed record LogName(string Id, string Name);
 /// <summary>Something that the service itself can be asked to do.</summary>
 public sealed record QuickAction(string Id, string Label);
 /// <summary>How a service runs. Without a kind, the agent finds that out.</summary>
 public sealed record Choice(
-    string Kind, bool Auto, List<string>? Logs, string? Name = null, bool Own = false, string? Path = null, string? Options = null, string? Machine = null);
+    string Kind, bool Auto, List<string>? Logs, string? Name = null, bool Own = false, string? Path = null, string? Options = null, string? Machine = null, OwnFix? Fix = null);
 /// <summary>What there is on a machine that a service may be. What fits comes first.</summary>
 public sealed record Candidates(List<string> Kinds, List<Candidate> Programs, List<Candidate> Services, List<Candidate> Containers, List<string> Logs);
 public sealed record Candidate(string Name, string? Title, string? Path, bool Own, bool Runs, bool Fits);
@@ -186,6 +190,7 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(Fixed))]
 [JsonSerializable(typeof(Controlled))]
 [JsonSerializable(typeof(Choice))]
+[JsonSerializable(typeof(OwnFix))]
 [JsonSerializable(typeof(Candidates))]
 [JsonSerializable(typeof(LogText))]
 [JsonSerializable(typeof(DoAction))]
