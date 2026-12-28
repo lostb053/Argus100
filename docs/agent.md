@@ -111,7 +111,7 @@ Open `http://<listen address>/` in a browser. The page asks for the token once, 
 
 The agent checks your services once a minute and keeps 30 days of history, so the Argus app needs one entry (this agent) instead of one per service.
 
-- Any HTTP answer counts as online, as in Argus. Two failed checks in a row, at least 30 seconds apart, count as down, which is a problem like any other.
+- An answer counts as online, even one that asks for a login, but not an error of the server such as 502: a proxy still answers for a service that has crashed. If a service is meant to answer like that, tick **Count server errors as up** where you edit it. Two failed checks in a row, at least 30 seconds apart, count as down, which is a problem like any other.
 - To fill the list: import a backup from Argus (**Settings**), let the agent find services at their usual ports, or add them by hand.
 - **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins. The login is tried on every service that has a key to read, so make sure that their addresses are right first. It never follows a service to another computer.
 - A host can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Settings > Service hosts > Edit**, or with `argus-agent address move`.
@@ -138,6 +138,20 @@ sudo argus-agent checks
 - **A folder that has to get new files** is fine as long as the newest file in it, or in any folder below, is no older than the time between two backups and a quarter more. After that it is a warning, and it turns red when the next backup doesn't come either. Empty files don't count, since a failed backup often leaves one. The folder can be on the agent's computer or on a machine it reads over SSH. If its drive sleeps, looking wakes it about once per backup.
 
 The addresses are opened from the agent's own network. Where a login is only asked for from outside, check that from a machine outside.
+
+## Alerts
+
+The Argus app looks after your services by itself and shows a notification when something breaks. The agent can also write to you, which works away from home and without the app. This is optional: everything is off until you set it up, in the window or on the page under Settings, or with `argus-agent alerts`.
+
+| Through | What you need |
+| --- | --- |
+| [ntfy](https://ntfy.sh) | The ntfy app, subscribed to the topic that the agent suggests. Whoever knows a topic on the public server can read it, so keep one that is hard to guess, or use your own server and an access token. |
+| Telegram | A bot of your own from @BotFather. Give the agent its token and send the bot a message, and the agent finds the chat. If several people wrote to the bot, type the chat's number. |
+| A webhook | An address. It gets JSON with `state` (`problem`, `ok` or `test`), `level`, `title`, `lines`, `agent` and `at`, and the whole message again as `text` and `content`, which is what Slack, Mattermost and Discord show. |
+
+You get one message when something becomes a problem and one when it is well again, with everything that happened at the same time in it. A service or a check counts as soon as the agent lists it as a problem. A machine, a disk or a container has to be in trouble for over a minute, so that a restart is no news. What can't be seen, such as the disks of a machine that is down, is not reported as well again. Restarting the agent repeats nothing. If a message can't be sent, the agent tries again after a minute and then less and less often, up to every 15 minutes, and Settings shows why.
+
+Tokens and addresses are encrypted in the agent's database and are part of its backup. The agent can't tell you that its own computer is off or offline.
 
 ## Starting things again
 

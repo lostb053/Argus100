@@ -523,7 +523,7 @@ private fun aboutOf(s: Service, st: ServiceStatus?): String = listOfNotNull(
     s.type.label,
     st?.via?.let { "via $it" },
     st?.latencyMs?.let { "$it ms" },
-    st?.httpCode?.let { "HTTP $it" },
+    st?.httpCode?.takeIf { st.online }?.let { "HTTP $it" },
     if (st?.hidden == true) Eyes.HIDDEN else if (st?.online == false) st.error else null,
 ).joinToString(" · ")
 

@@ -21,7 +21,7 @@ Android's own backup and the move to a new phone leave all of this out. A backup
 ## What the agent keeps on its computer
 
 - **Your setup:** the machines, services and checks you added, and its settings.
-- **Keys:** API keys, saved SSH keys, the pairing secret and how your programs are started, which can include passwords. They are encrypted. The file config.yaml holds the agent's token as plain text.
+- **Keys:** API keys, saved SSH keys, the pairing secret, where alerts go with the tokens for that, and how your programs are started, which can include passwords. They are encrypted. The file config.yaml holds the agent's token as plain text.
 - **History:** checks of services for 30 days, how full disks are for 40 days, and processor and memory use, failures, restarts and updates for 90 days. The number of replaced sectors of a drive is kept without a limit.
 - **Its own log,** argus-agent.log on Windows and the system's journal on Linux. The one on Windows is not shortened by itself, and you can delete it while the agent is not running.
 
@@ -34,6 +34,7 @@ Logs of your services are read when you open them, and Argus keeps no copy.
 - **To your own machines and services:** the app and the agent ask them how they are, with the keys and logins you gave for them. The app and the agent also talk to each other. Many services, and the agent, use plain HTTP, so use them in your home network or through a VPN. Keys and logs travel from the agent to the phone encrypted. Keys are only shared if you switch that on.
 - **To addresses you have checked for a login:** the agent opens them every 10 minutes, without logging in.
 - **To GitHub:** when you look for an update, install one or open the changelog. If you switch on the daily check, the app also asks once a day. GitHub then sees your internet address and that Argus is asking, but nothing about your setup. GitHub's own privacy policy applies.
+- **To ntfy, Telegram or an address of yours, only if you set up alerts in the agent:** the names of your machines and services, and what is wrong with them, such as "Sonarr is down". The service you chose can read these messages, and its own privacy policy applies. On the public server of ntfy, so can anyone who knows your topic.
 - **To websites you open in the app's browser:** they see what they would see in any browser. It is Android's own WebView, which is made by Google on most phones and may check addresses for dangerous sites with Google.
 
 Nothing else is sent.

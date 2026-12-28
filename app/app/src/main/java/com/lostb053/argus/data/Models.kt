@@ -59,6 +59,8 @@ data class Service(
     val apiKey: String = "",
     /** Argus Agent only: the secret from its pairing code, which opens the API keys it shares. */
     val pairing: String = "",
+    /** Counts errors of the server itself, such as 502, as being up. */
+    val anyAnswer: Boolean = false,
 )
 
 data class SshTarget(
@@ -119,6 +121,7 @@ data class Config(
                     path = s.optString("path"),
                     apiKey = s.optString("apiKey"),
                     pairing = s.optString("pairing"),
+                    anyAnswer = s.optBoolean("anyAnswer"),
                 )
             }
             val ssh = o.optJSONArray("ssh").objects().map { t ->
@@ -157,6 +160,7 @@ private fun Host.toJson(): JSONObject = JSONObject().put("id", id).put("name", n
 private fun Service.toJson(includeSecrets: Boolean): JSONObject = JSONObject().also { o ->
     o.put("id", id).put("name", name).put("type", type.name.lowercase())
     o.put("host", hostId).put("scheme", scheme).put("port", port).put("path", path)
+    if (anyAnswer) o.put("anyAnswer", true)
     if (includeSecrets) {
         o.put("apiKey", apiKey)
         if (pairing.isNotBlank()) o.put("pairing", pairing)

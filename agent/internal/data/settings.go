@@ -8,10 +8,12 @@ import (
 
 // Names of settings.
 const (
-	SettingShareKeys = "share-keys" // bool: paired phones may read the keys
-	SettingDocker    = "docker"     // []string: hosts whose containers are listed
-	SettingChecks    = "checks"     // []guard.Check: addresses and backups to look after
-	SettingFixes     = "fixes"      // bool: what stopped may be started again
+	SettingShareKeys = "share-keys"  // bool: paired phones may read the keys
+	SettingDocker    = "docker"      // []string: hosts whose containers are listed
+	SettingChecks    = "checks"      // []guard.Check: addresses and backups to look after
+	SettingFixes     = "fixes"       // bool: what stopped may be started again
+	SettingTold      = "alerts-told" // which problems were sent where; see package alert
+	SettingAnyAnswer = "any-answer"  // []string: services for which an error of the server counts as up
 )
 
 // Setting reads a setting into v, which stays as it is when there is none.

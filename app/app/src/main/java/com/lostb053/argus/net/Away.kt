@@ -35,13 +35,13 @@ enum class Away {
         fun hide(away: Away?, cfg: Config, st: Map<String, ServiceStatus>): Map<String, ServiceStatus> {
             if (away == null) return st
             val hidden = cfg.services.filter { away == OFFLINE || atHome(cfg.host(it.hostId)) }.map { it.id }.toSet()
-            return st.mapValues { (id, s) -> if (id in hidden && !s.online) s.copy(hidden = true, error = null) else s }
+            return st.mapValues { (id, s) -> if (id in hidden && !s.answered) s.copy(hidden = true, error = null) else s }
         }
 
         /** The services that can only be reached at home or through a VPN. */
         fun answered(cfg: Config, st: Map<String, ServiceStatus>): Boolean {
             val home = cfg.services.filter { atHome(cfg.host(it.hostId)) }
-            return home.isEmpty() || home.any { st[it.id]?.online == true }
+            return home.isEmpty() || home.any { st[it.id]?.answered == true }
         }
 
         /** Whether [cfg] has anything on a home network, or in a VPN, to look for. */

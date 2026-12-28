@@ -36,7 +36,7 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		var out bytes.Buffer
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
-			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "checks": (*cli).checks,
+			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "alerts": (*cli).alerts, "checks": (*cli).checks,
 			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
@@ -62,6 +62,13 @@ func TestCommands(t *testing.T) {
 		{"", "host remove server", "!still runs on it"},
 		{"", "keys share on", "is on"},
 		{"", "service edit tv -no-key -name Shows", "Saved"},
+		{"", "alerts ntfy off -topic no/pe", "argus-"},
+		{"", "alerts ntfy on -topic no/pe", "!a topic has"},
+		{"", "alerts ntfy on -topic mine -server https://ntfy.example", "https://ntfy.example/mine"},
+		{"nonsense\n", "alerts telegram on", "!BotFather"},
+		{"ftp://x\n", "alerts webhook on", "!https://"},
+		{"https://hooks.example/secret\n", "alerts webhook on", "a saved address"},
+		{"", "alerts pigeon on", "!ntfy, telegram, webhook"},
 		{"short\n", "backup " + filepath.ToSlash(filepath.Join(t.TempDir(), "b.zip")), "!at least 8"},
 	} {
 		out, err := run(step.typed, strings.Fields(step.args)...)

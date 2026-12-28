@@ -220,7 +220,7 @@ dialog p { margin: 0; font-size: 13px; }
 .row { display: flex; align-items: center; gap: 8px; }
 select { width: 100%; padding: 8px 10px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: 400 14px var(--sans); }
 .actions { display: flex; gap: 8px; }
-.actions .spacer, .result .spacer { flex: 1; }
+.actions .spacer, .result .spacer, .row .spacer { flex: 1; }
 .actions button { padding: 8px 14px; font-size: 14px; }
 button.small { padding: 3px 10px; font-size: 12px; }
 button.danger { color: var(--danger); }

@@ -22,6 +22,7 @@ static class ServiceDialog
         var key = Ui.Input("", old?.HasKey == true ? "Saved. Leave empty to keep it" : "Optional", secret: true);
         var clear = new CheckBox { Content = "Remove the saved key", IsVisible = old?.HasKey == true };
         var keep = new CheckBox { Content = "Don't share this key with phones", IsChecked = old?.KeepKey == true };
+        var anyAnswer = new CheckBox { Content = "Count server errors, such as 502, as up", IsChecked = old?.AnyAnswer == true };
         var keyLabel = Ui.Label("", "section");
         Avalonia.Automation.AutomationProperties.SetName(key, "API key");
         var keyPart = Ui.Column(5, keyLabel, key, clear, keep);
@@ -52,12 +53,12 @@ static class ServiceDialog
             sheet?.Close();
             await session.Refresh();
         }), "danger");
-        sheet = Sheet.Open(from, old?.Name ?? "Add a service", Ui.Column(14, Ui.Field("Kind", type), Ui.Field("Name", name), Ui.Field("Runs on", host), line, keyPart), "Save", async () =>
+        sheet = Sheet.Open(from, old?.Name ?? "Add a service", Ui.Column(14, Ui.Field("Kind", type), Ui.Field("Name", name), Ui.Field("Runs on", host), line, anyAnswer, keyPart), "Save", async () =>
         {
             if (!int.TryParse(port.Text is { Length: > 0 } p ? p : "0", NumberStyles.None, CultureInfo.InvariantCulture, out var n)) throw new AgentException("The port must be a number.");
             var newKey = key.Text is { Length: > 0 } k ? k : clear.IsChecked == true ? "" : null;
             await session.Client.Do(HttpMethod.Put, "/v1/services/" + (old?.Id ?? Id.New()),
-                new ServiceChange(name.Text ?? "", types[type.SelectedIndex].Id, hosts[host.SelectedIndex].Id, scheme.SelectedIndex == 1 ? "https" : "http", n, path.Text ?? "", keep.IsChecked == true, newKey), Json.Default.ServiceChange);
+                new ServiceChange(name.Text ?? "", types[type.SelectedIndex].Id, hosts[host.SelectedIndex].Id, scheme.SelectedIndex == 1 ? "https" : "http", n, path.Text ?? "", keep.IsChecked == true, newKey, anyAnswer.IsChecked == true), Json.Default.ServiceChange);
             await session.Refresh();
             return true;
         }, delete);

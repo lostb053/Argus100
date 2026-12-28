@@ -8,7 +8,7 @@ namespace Argus.Desktop.Pages;
 
 public sealed class Settings : Page
 {
-    readonly StackPanel general = Ui.Column(18), docker = Ui.Column(16), fixes = Ui.Column(18);
+    readonly StackPanel general = Ui.Column(18), docker = Ui.Column(16), fixes = Ui.Column(18), alerts = Ui.Column(18);
     readonly Pulse looking = new() { IsVisible = false };
     readonly TextBlock update = Ui.Label("", "muted small", wrap: true);
     readonly Button check;
@@ -21,7 +21,7 @@ public sealed class Settings : Page
         check = Ui.Button("Check for updates", () => Try(Update));
         dockerCard = Ui.Card(Ui.Column(18, Ui.Label("Containers", "heading"), docker));
         Show(Ui.Column(14, Header("Settings"), Ui.Fill(new Tiles { MinTile = 400, Gap = 14 },
-            Ui.Card(general), dockerCard, Ui.Card(Ui.Column(18, Ui.Spread(Ui.Label("Fixes", "heading"), looking), fixes)),
+            Ui.Card(general), dockerCard, Ui.Card(Ui.Column(18, Ui.Spread(Ui.Label("Fixes", "heading"), looking), fixes)), Ui.Card(alerts),
             Ui.Card(Ui.Column(18, Ui.Label("Backup", "heading"),
                 Ui.Setting("Save everything to one file", "Machines, services, keys and history. The keys in it are locked with a password you choose.", Ui.Button("Back up", () => Try(BackUp))),
                 Ui.Setting("Restore from a backup", "Replaces what is here now. The old data is kept beside it.", Ui.Button("Restore", () => Try(RestoreFrom))))),
@@ -39,9 +39,10 @@ public sealed class Settings : Page
     async Task Load()
     {
         var c = Session.Client;
-        var (setup, reader, hosts, mended) = (c.Get("/v1/setup", Json.Default.Setup), c.Get("/v1/drive-reader", Json.Default.DriveReader), c.Get("/v1/docker", Json.Default.DockerHosts), c.Get("/v1/fixes", Json.Default.FixList));
-        await Task.WhenAll(setup, reader, hosts, mended);
+        var (setup, reader, hosts, mended, told) = (c.Get("/v1/setup", Json.Default.Setup), c.Get("/v1/drive-reader", Json.Default.DriveReader), c.Get("/v1/docker", Json.Default.DockerHosts), c.Get("/v1/fixes", Json.Default.FixList), c.Get("/v1/alerts", Json.Default.Alerts));
+        await Task.WhenAll(setup, reader, hosts, mended, told);
         Take(await mended);
+        Take(await told);
         var s = await setup;
         general.Children.Clear();
         general.Children.Add(Ui.Label("General", "heading"));
@@ -73,6 +74,20 @@ public sealed class Settings : Page
             docker.Children.Add(Ui.Setting(h.Name, h.Fixed ? "Switched on in the config." : string.IsNullOrEmpty(h.Error) ? "Lists its Docker containers." : Text.Sentence(h.Error), toggle));
         }
         dockerCard.IsVisible = docker.Children.Count > 0;
+    }
+
+    void Take(Alerts list)
+    {
+        alerts.Children.Clear();
+        alerts.Children.Add(Ui.Column(4, Ui.Label("Alerts", "heading"),
+            Ui.Label("Optional. The agent can write to you when something breaks and when it is well again, wherever you are. The app on your phone looks by itself and needs none of this.", "muted small", wrap: true)));
+        foreach (var c in list.Channels)
+        {
+            var name = AlertDialog.Name(c.Kind);
+            var button = Ui.Button(c.On ? "Change" : "Set up", () => AlertDialog.Open(this, Session, c, Take));
+            Avalonia.Automation.AutomationProperties.SetName(button, $"{button.Content} {name}");
+            alerts.Children.Add(Ui.Setting(name, AlertDialog.About(c), c.On ? Ui.Badge("On", Palette.Ink) : null, button));
+        }
     }
 
     void Take(FixList list)

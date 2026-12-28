@@ -23,7 +23,7 @@ static class FindDialog
             Sheet.Open(from, "Found " + Text.Count(found.Count, "service"), Ui.Column(4, [.. boxes]), "Add them", async () =>
             {
                 foreach (var s in boxes.Where(b => b.IsChecked == true).Select(b => (FoundService)b.Tag!))
-                    await session.Client.Do(HttpMethod.Put, "/v1/services/" + s.Id, new ServiceChange(s.Name, s.Type, s.Host, s.Scheme, s.Port, s.Path, false, null), Json.Default.ServiceChange);
+                    await session.Client.Do(HttpMethod.Put, "/v1/services/" + s.Id, new ServiceChange(s.Name, s.Type, s.Host, s.Scheme, s.Port, s.Path, false, null, false), Json.Default.ServiceChange);
                 await session.Refresh();
                 return true;
             });

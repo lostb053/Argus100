@@ -55,7 +55,9 @@ func OpenStore(db *data.DB) (*Store, error) {
 
 func load(db *data.DB) (list, error) {
 	var d list
-	err := errors.Join(data.Setting(db, data.SettingShareKeys, &d.ShareKeys), data.Setting(db, data.SettingDocker, &d.Docker))
+	var anyAnswer []string
+	err := errors.Join(data.Setting(db, data.SettingShareKeys, &d.ShareKeys), data.Setting(db, data.SettingDocker, &d.Docker),
+		data.Setting(db, data.SettingAnyAnswer, &anyAnswer))
 	if err != nil {
 		return d, err
 	}
@@ -92,7 +94,7 @@ func load(db *data.DB) (list, error) {
 		if err != nil && !errors.Is(err, data.ErrNoSecret) {
 			return d, fmt.Errorf("key of %s: %w", v.Name, err)
 		}
-		v.APIKey = string(key)
+		v.APIKey, v.AnyAnswer = string(key), slices.Contains(anyAnswer, v.ID)
 		d.Services = append(d.Services, v)
 	}
 	return d, rows.Err()
@@ -126,13 +128,18 @@ func (s *Store) save(d list) error {
 			return err
 		}
 	}
+	anyAnswer := []string{}
 	for i, v := range d.Services {
+		if v.AnyAnswer {
+			anyAnswer = append(anyAnswer, v.ID)
+		}
 		if _, err := tx.Exec(`INSERT INTO services (id, position, name, type, host, scheme, port, path, keep_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			v.ID, i, v.Name, v.Type, v.Host, v.Scheme, v.Port, v.Path, v.KeepKey); err != nil {
 			return err
 		}
 	}
-	err = errors.Join(data.SetSetting(tx, data.SettingShareKeys, d.ShareKeys), data.SetSetting(tx, data.SettingDocker, d.Docker))
+	err = errors.Join(data.SetSetting(tx, data.SettingShareKeys, d.ShareKeys), data.SetSetting(tx, data.SettingDocker, d.Docker),
+		data.SetSetting(tx, data.SettingAnyAnswer, anyAnswer))
 	if err != nil {
 		return err
 	}

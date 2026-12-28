@@ -27,6 +27,7 @@ async function loadServices() {
     if (catalog.canManage && !types.length) types = (await api("GET", "/v1/manage")).types;
     if (catalog.canManage && !askingDrives) renderDriveReader(await api("GET", "/v1/drive-reader"));
     if (catalog.canManage && !switchingDocker) renderDocker((await api("GET", "/v1/docker")).hosts);
+    if (catalog.canManage) renderAlerts((await api("GET", "/v1/alerts")).channels);
     renderServices();
     renderSettings();
   } catch (e) {
@@ -56,7 +57,7 @@ function serviceState(s) {
 function serviceFacts(s) {
   if (!s.status) return "checking…";
   if (!s.status.online) return s.status.error || "not answering";
-  return [`${s.status.latencyMs || 0} ms`, s.status.via, s.status.httpCode >= 500 ? `HTTP ${s.status.httpCode}` : null].filter(Boolean).join(" · ");
+  return [`${s.status.latencyMs || 0} ms`, s.status.via, s.status.httpCode >= 500 ? `HTTP ${s.status.httpCode}, counted as up` : null].filter(Boolean).join(" · ");
 }
 
 function uptimeBar(u) {
@@ -164,6 +165,64 @@ async function setDriveReader(ev) {
   askingDrives = false;
   ev.target.disabled = false;
   void loadServices();
+}
+
+const alertNames = { ntfy: "ntfy", telegram: "Telegram", webhook: "Webhook" };
+
+function renderAlerts(channels) {
+  // The buttons stay as they are unless something changed, to keep the focus.
+  const box = $("#alerts");
+  const now = JSON.stringify(channels.map((c) => [c.kind, c.on, c.error, c.server, c.on && c.topic, c.chat, c.url, c.hasToken]));
+  if (box.dataset.shown === now) return;
+  box.dataset.shown = now;
+  box.replaceChildren(...channels.map((c) => {
+    const name = alertNames[c.kind];
+    const word = c.on ? "Change" : "Set up";
+    return el("div", { class: "switch-row" },
+      el("div", { class: "row" }, el("span", {}, name), el("span", { class: "muted" }, c.on ? "On" : "Off"), el("span", { class: "spacer" }),
+        button(word, "ghost small", () => alertDialog(c), `${word} ${name}`)),
+      c.on && c.error ? el("p", { class: "switch-note" }, `The last message could not be sent: ${c.error}`) : null);
+  }));
+}
+
+// alertDialog sets up one way to hear about problems without the app.
+function alertDialog(c) {
+  const topic = textInput(c.topic);
+  const server = textInput(c.server);
+  const chat = textInput(c.chat, { placeholder: "Found by itself" });
+  const url = textInput(c.url, { placeholder: "https://" });
+  const token = textInput("", { type: "password", autocomplete: "new-password", placeholder: c.hasToken ? "Saved. Leave empty to keep it" : "" });
+  const clear = check("Remove the saved token", false);
+  const on = check("Send alerts this way", true);
+  const said = el("p", { class: "hint", role: "status" });
+  const read = () => ({ on: on.input.checked, topic: topic.value, server: server.value, chat: chat.value, url: url.value, token: token.value, noToken: clear.input.checked });
+  const test = button("Send a test", "ghost", async () => {
+    test.disabled = true;
+    said.textContent = "Sending…";
+    try {
+      const sent = await api("POST", `/v1/alerts/${c.kind}/test`, read());
+      said.textContent = `Sent${sent.chat ? ` to ${sent.chat}` : ""}. It should arrive in a moment.`;
+    } catch (e) {
+      said.textContent = e.message;
+    }
+    test.disabled = false;
+  });
+  const fields = {
+    ntfy: () => [
+      field("Topic", topic, "Subscribe to it in the ntfy app. Whoever knows it can read your alerts, so keep one that is hard to guess."),
+      field("Server", server, "Leave it as it is, unless you run ntfy yourself."),
+      field("Access token, if your server needs one", token), c.hasToken ? clear.node : null],
+    telegram: () => [
+      el("p", { class: "hint" }, "Write to @BotFather in Telegram, send /newbot and copy the token here. Then send your new bot any message, so that it may write to you."),
+      field("The bot's token", token),
+      field("Chat", chat, "Leave it empty to use the chat that you wrote to the bot in.")],
+    webhook: () => [field("Address", url, "The alert is sent there as JSON, in a form that Discord, Slack and Mattermost show as a message.")],
+  }[c.kind]();
+  openDialog({
+    title: `Alerts through ${c.kind === "webhook" ? "a webhook" : alertNames[c.kind]}`,
+    content: [...fields, on.node, el("div", { class: "row" }, test), said],
+    onSave: () => api("PUT", `/v1/alerts/${c.kind}`, read()),
+  });
 }
 
 // checkUpdate looks for a new version, and the second click installs it.
@@ -297,6 +356,7 @@ function serviceDialog(s) {
   const key = textInput("", { type: "password", autocomplete: "new-password", placeholder: s.hasKey ? "Saved. Leave empty to keep it" : "" });
   const clear = check("Remove the saved key", false);
   const keep = check("Do not share this key with Argus", Boolean(s.keepKey));
+  const anyAnswer = check("Count server errors, such as 502, as up", Boolean(s.anyAnswer));
   const keyField = field("API key", key);
   const keyBox = el("div", { class: "fields" }, keyField, s.hasKey ? clear.node : null, keep.node);
   const update = (fill) => {
@@ -315,9 +375,9 @@ function serviceDialog(s) {
     title: isNew ? "Add service" : s.name,
     content: [field("Type", type), field("Name", name), field("Host", host),
       el("div", { class: "row" }, field("Scheme", scheme), field("Port", port)),
-      field("Path (optional)", path), keyBox],
+      field("Path (optional)", path), anyAnswer.node, keyBox],
     onSave: async () => {
-      const body = { name: name.value, type: type.value, host: host.value, scheme: scheme.value, port: Number(port.value) || 0, path: path.value, keepKey: keep.input.checked };
+      const body = { name: name.value, type: type.value, host: host.value, scheme: scheme.value, port: Number(port.value) || 0, path: path.value, keepKey: keep.input.checked, anyAnswer: anyAnswer.input.checked };
       if (key.value) body.apiKey = key.value; else if (clear.input.checked) body.apiKey = "";
       await api("PUT", `/v1/services/${s.id}`, body);
     },

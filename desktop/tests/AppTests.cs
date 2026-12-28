@@ -167,6 +167,25 @@ public sealed class AppTests
     }
 
     [AvaloniaFact]
+    public async Task AlertsAreSetUpHere()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "it answered 404 Not Found"));
+        Click(w, "Set up ntfy");
+        await Until(() => Says(w, "Subscribe to it in the ntfy app"));
+        Click(w, "Send a test");
+        await Until(() => Says(w, "It should arrive in a moment"));
+        await Picture(w, "alerts");
+        Click(w, "Save");
+        await Until(() => Says(w, "To the topic argus-k3v9qx7m2p4w8r6t"));
+        var sent = Body(agent, "PUT /v1/alerts/ntfy");
+        Assert.True(sent.GetProperty("on").GetBoolean());
+        Assert.Equal("argus-k3v9qx7m2p4w8r6t", sent.GetProperty("topic").GetString());
+    }
+
+    [AvaloniaFact]
     public async Task A_fix_of_ones_own_is_a_name_and_a_script()
     {
         using var agent = new FakeAgent { Mends = true };

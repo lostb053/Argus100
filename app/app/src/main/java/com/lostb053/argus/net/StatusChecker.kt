@@ -31,7 +31,10 @@ data class ServiceStatus(
     val error: String? = null,
     /** It could not be seen from the network the phone is on, which says nothing about how it is. See [Away]. */
     val hidden: Boolean = false,
-)
+) {
+    /** Something answered, even if only to say that it is broken. */
+    val answered: Boolean get() = online || httpCode != null
+}
 
 object StatusChecker {
     private const val VERSION = "version"
@@ -42,6 +45,7 @@ object StatusChecker {
     private const val SERIES = "series"
     private const val ERROR = "error"
     private const val SPEED = "speed"
+    private const val SERVER_ERROR = 500
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -66,13 +70,20 @@ object StatusChecker {
         try {
             client.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
                 val ms = (System.nanoTime() - start) / 1_000_000
-                val details = if (withDetails) detailsOrWhy(service, base) else emptyList()
-                ServiceStatus(true, r.code, ms, base, addr.label.ifBlank { addr.address }, details)
+                val trouble = trouble(service, r.code)
+                val details = if (withDetails && trouble == null) detailsOrWhy(service, base) else emptyList()
+                ServiceStatus(trouble == null, r.code, ms, base, addr.label.ifBlank { addr.address }, details, trouble)
             }
         } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
             ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
         }
     }
+
+    /**
+     * Why an answer doesn't count as being up, or null when it does. A proxy still answers for a service that has crashed.
+     * Anything below 500, such as asking for a login, shows that it runs.
+     */
+    internal fun trouble(service: Service, code: Int): String? = if (code >= SERVER_ERROR && !service.anyAnswer) "error $code" else null
 
     /** With [patience], in seconds, it waits longer than usual for the answer. */
     internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), patience: Long? = null): Pair<Int, String?> {

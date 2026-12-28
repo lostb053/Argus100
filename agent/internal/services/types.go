@@ -43,6 +43,8 @@ type Service struct {
 	APIKey string `json:"apiKey,omitempty"`
 	// KeepKey excludes the key from sharing with Argus.
 	KeepKey bool `json:"keepKey,omitempty"`
+	// AnyAnswer counts errors of the server itself, such as 502, as being up.
+	AnyAnswer bool `json:"anyAnswer,omitempty"`
 }
 
 // Type is a kind of service the Argus app knows.

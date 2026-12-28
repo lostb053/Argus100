@@ -189,6 +189,41 @@ func TestMonitorDownAndUptime(t *testing.T) {
 	}
 }
 
+func TestServerErrorsAreDown(t *testing.T) {
+	s, m, _ := openTest(t)
+	code := http.StatusBadGateway
+	v, _ := serve(t, s, "generic", "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	look := func() Status {
+		now = now.Add(time.Minute)
+		m.CheckAll(context.Background())
+		return m.status[v.ID]
+	}
+	if st := look(); st.Online || st.Down || st.Error != "error 502 Bad Gateway" {
+		t.Errorf("after one = %+v", st)
+	}
+	if st := look(); !st.Down {
+		t.Errorf("after two = %+v", st)
+	}
+	if m.Check(context.Background(), v.ID) {
+		t.Error("counts as well after a fix")
+	}
+	v.AnyAnswer = true
+	must(t, s.PutService(v, true))
+	if st := look(); !st.Online || st.HTTPCode != code {
+		t.Errorf("when any answer will do = %+v", st)
+	}
+	if d, err := load(s.db); err != nil || !d.Services[0].AnyAnswer {
+		t.Errorf("not saved: %+v, %v", d.Services, err)
+	}
+	v.AnyAnswer, code = false, http.StatusForbidden
+	must(t, s.PutService(v, true))
+	if st := look(); !st.Online {
+		t.Errorf("asking for a login = %+v", st)
+	}
+}
+
 func TestMonitorTellsChanges(t *testing.T) {
 	s, m, _ := openTest(t)
 	var broken atomic.Bool

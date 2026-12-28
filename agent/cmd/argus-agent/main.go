@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -26,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/alert"
 	"github.com/lostb053/Argus100/agent/internal/api"
 	"github.com/lostb053/Argus100/agent/internal/backup"
 	"github.com/lostb053/Argus100/agent/internal/collect"
@@ -326,6 +328,9 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Fixes != nil {
 			wg.Go(func() { svc.Fixes.Run(ctx) })
 		}
+		if svc.Alerts != nil {
+			wg.Go(func() { svc.Alerts.Run(ctx) })
+		}
 		wg.Go(func() { remember(ctx) })
 		a.poller.Run(ctx)
 		wg.Wait()
@@ -442,8 +447,27 @@ func (a *agent) openServices() api.Services {
 	if svc.Fixes, err = fix.New(a.db, a.startable(), svc.Monitor, a.poller.Snapshots, a.log); err != nil {
 		a.log.Error("no fixes", "err", err)
 	}
+	seen := svc // what is looked at, which doesn't include the alerts themselves
+	if svc.Alerts, err = alert.New(a.db, cmp.Or(hostname(), "this computer"), a.cfg.Interval, func() alert.Scene { return a.scene(seen) }, a.log); err != nil {
+		a.log.Error("no alerts", "err", err)
+	}
 	a.services.Store(&svc)
 	return svc
+}
+
+// scene is what alerts are sent about.
+func (a *agent) scene(svc api.Services) alert.Scene {
+	s := eyes.Scene{Snaps: a.poller.Snapshots()}
+	svc.Look(&s)
+	return alert.Scene{
+		Problems: append(health.Problems(s.Snaps), svc.Problems()...),
+		Eyes:     eyes.Look(s.Snaps, s.Services, s.Checks), Machines: a.machines(),
+	}
+}
+
+func hostname() string {
+	name, _ := os.Hostname()
+	return name
 }
 
 // folders returns the machines whose folders can be looked into.

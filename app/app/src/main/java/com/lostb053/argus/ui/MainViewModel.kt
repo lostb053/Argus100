@@ -298,7 +298,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** If nothing on a host answered, its cached address may be stale: probe again next time. */
     private fun forgetDeadAddresses(cfg: Config, st: Map<String, ServiceStatus>) {
-        cfg.services.groupBy { it.hostId }.forEach { (host, list) -> if (list.none { st[it.id]?.online == true }) picks.remove(host) }
+        cfg.services.groupBy { it.hostId }.forEach { (host, list) -> if (list.none { st[it.id]?.answered == true }) picks.remove(host) }
     }
 
     /** The agent's result for a service this phone can't reach, or [direct] if the agent can't either. */

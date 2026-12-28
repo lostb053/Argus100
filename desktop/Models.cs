@@ -64,7 +64,7 @@ public sealed record Address(
     string Label, [property: JsonPropertyName("address")] string Value, int Priority,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ssid = null);
 public sealed record Service(
-    string Id, string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey, bool HasKey, ServiceStatus? Status, Uptime? Uptime);
+    string Id, string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey, bool HasKey, ServiceStatus? Status, Uptime? Uptime, bool AnyAnswer = false);
 public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset CheckedAt, int HttpCode, long LatencyMs, string? Via, string? Error);
 public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets);
 public sealed record ServiceType(string Id, string Label, string? KeyHint, int Port, string? Path, bool Fetch);
@@ -144,6 +144,9 @@ public sealed record Probe(string HostKey, string Fingerprint, bool LoggedIn, st
 
 public sealed record DockerHosts(List<DockerHost> Hosts);
 public sealed record DockerHost(string Name, bool On, bool Fixed, string? Error);
+public sealed record Alerts(List<AlertChannel> Channels);
+public sealed record AlertChannel(string Kind, bool On, string? Server, string? Topic, string? Chat, string? Url, bool HasToken, string? Error);
+public sealed record AlertSent(string? Chat);
 public sealed record DriveReader(bool Useful, bool On);
 public sealed record ReleaseNotes(string Version, DateTimeOffset Published, string Notes, bool Newer);
 public sealed record Changelog(string Current, List<ReleaseNotes> Releases);
@@ -164,11 +167,12 @@ public sealed record Password([property: JsonPropertyName("password")] string Va
 public sealed record Order(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? Hosts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? Services);
+public sealed record AlertChange(bool On, string Server, string Topic, string Token, string Chat, string Url, bool NoToken);
 public sealed record HostChange(string Name, List<Address> Addresses);
 public sealed record ServiceChange(
     string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey,
     // Missing keeps the saved key.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ApiKey, bool AnyAnswer);
 public sealed record FixThis(string Key, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Do = null);
 public sealed record DoAction(string Action);
 public sealed record UseCompose(string Machine, string Path, List<ComposeMatch> Matches);
@@ -206,6 +210,9 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(Probe))]
 [JsonSerializable(typeof(DockerHosts))]
 [JsonSerializable(typeof(DriveReader))]
+[JsonSerializable(typeof(Alerts))]
+[JsonSerializable(typeof(AlertChange))]
+[JsonSerializable(typeof(AlertSent))]
 [JsonSerializable(typeof(Release))]
 [JsonSerializable(typeof(Changelog))]
 [JsonSerializable(typeof(Installed))]

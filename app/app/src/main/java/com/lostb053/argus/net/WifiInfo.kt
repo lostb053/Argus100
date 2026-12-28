@@ -62,7 +62,7 @@ object WifiInfo {
 
     /** An address at home that answered. */
     private fun homeAddress(cfg: Config, st: Map<String, ServiceStatus>): String? =
-        cfg.services.mapNotNull { st[it.id] }.filter { it.online }.mapNotNull { it.url }.firstOrNull(Away::isPrivate)
+        cfg.services.mapNotNull { st[it.id] }.filter { it.answered }.mapNotNull { it.url }.firstOrNull(Away::isPrivate)
 
     /** What tells the current network from others: the Wi-Fi's name if it can be read, or else its routers. Null on mobile data. */
     private fun networkId(cm: ConnectivityManager, ssid: String?): String? {

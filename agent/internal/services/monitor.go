@@ -2,11 +2,13 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,6 +135,7 @@ func (m *Monitor) CheckAll(ctx context.Context) {
 			if results[i], base = m.check(ctx, s, d.host(s.Host)); results[i].Online {
 				m.askAbout(ctx, s, base)
 			}
+			results[i] = s.judge(results[i])
 		})
 	}
 	wg.Wait()
@@ -149,8 +152,18 @@ func (d list) host(id string) *Host {
 	return nil
 }
 
+// judge counts an error of the server as not being up, unless that is how the
+// service is meant to answer: a proxy still answers for one that has crashed.
+// Anything else, such as asking for a login, shows that it runs.
+func (s *Service) judge(st Status) Status {
+	if st.Online && st.HTTPCode >= http.StatusInternalServerError && !s.AnyAnswer {
+		st.Online, st.Error = false, strings.TrimSpace(fmt.Sprintf("error %d %s", st.HTTPCode, http.StatusText(st.HTTPCode)))
+	}
+	return st
+}
+
 // check asks for the service's front page. Any HTTP answer at all counts as
-// online, as in the Argus app. It also returns the base URL that answered.
+// online here; see judge. It also returns the base URL that answered.
 func (m *Monitor) check(ctx context.Context, s Service, h *Host) (Status, string) {
 	st := Status{CheckedAt: m.now(), Error: "no host set"}
 	if h == nil {
@@ -190,6 +203,7 @@ func (m *Monitor) Check(ctx context.Context, id string) (online bool) {
 		return false
 	}
 	st, _ := m.check(ctx, d.Services[i], d.host(d.Services[i].Host))
+	st = d.Services[i].judge(st)
 	if st.Online {
 		m.mu.Lock()
 		defer m.mu.Unlock()

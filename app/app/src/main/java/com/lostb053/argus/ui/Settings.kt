@@ -442,8 +442,9 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
     var port by remember { mutableStateOf(s.port.toString()) }
     var path by remember { mutableStateOf(s.path) }
     var key by remember { mutableStateOf(s.apiKey) }
+    var anyAnswer by remember { mutableStateOf(s.anyAnswer) }
     EditDialog("Service", onDismiss, onDelete, onSave = {
-        onSave(s.copy(name = name.trim(), type = type, hostId = hostId, scheme = scheme, port = port.toIntOrNull() ?: 80, path = path.trim(), apiKey = key.trim()))
+        onSave(s.copy(name = name.trim(), type = type, hostId = hostId, scheme = scheme, port = port.toIntOrNull() ?: 80, path = path.trim(), apiKey = key.trim(), anyAnswer = anyAnswer))
     }) {
         Field("Name", name) { name = it }
         Picker("Type", ServiceType.entries, type, { it.label }) { type = it }
@@ -453,6 +454,10 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
         Field("Base path (optional, e.g. /sonarr)", path) { path = it }
         if (type == ServiceType.AGENT) Field("Token (from the agent's config)", key, secret = true) { key = it }
         else if (type.keyHint.isNotEmpty()) Field(type.keyHint + " (optional, for extra info)", key, secret = true) { key = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Count server errors, such as 502, as up", Modifier.weight(1f))
+            Switch(anyAnswer, { anyAnswer = it })
+        }
     }
 }
 

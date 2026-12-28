@@ -87,6 +87,16 @@ public sealed class FakeAgent : IDisposable
         c.Response.Close();
     }
 
+    static object Alerts(bool on) => new
+    {
+        channels = new object[]
+        {
+            new { kind = "ntfy", on, server = "https://ntfy.sh", topic = "argus-k3v9qx7m2p4w8r6t", hasToken = false },
+            new { kind = "telegram", on = false, hasToken = false },
+            new { kind = "webhook", on = true, url = "https://hooks.example/1", hasToken = false, error = "it answered 404 Not Found" },
+        },
+    };
+
     object Done(string what)
     {
         if (what.StartsWith("auto-", StringComparison.Ordinal)) (Auto, AutoFix) = (what == "auto-on", what.StartsWith("auto-fix:", StringComparison.Ordinal) ? what[9..] : "");
@@ -108,6 +118,8 @@ public sealed class FakeAgent : IDisposable
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
             _ when request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(Changes.Last().Body, request.Split('/')[^1]),
             _ when request.StartsWith("DELETE /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(null, ""),
+            "POST /v1/alerts/ntfy/test" => new { chat = "" },
+            "PUT /v1/alerts/ntfy" => Alerts(true),
             "POST /v1/fixes/allow" => Allowed(Changes.Last().Body.GetProperty("key").GetString()!),
             "POST /v1/fix" when Changes.Last().Body.TryGetProperty("do", out var what) => Done(what.GetString()!),
             "POST /v1/fix" when Changes.Last().Body.GetProperty("key").GetString()!.StartsWith("custom:", StringComparison.Ordinal) => Ran(),
@@ -302,6 +314,7 @@ public sealed class FakeAgent : IDisposable
         },
         "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
         "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
+        "GET /v1/alerts" => Alerts(false),
         "GET /v1/drive-reader" => new { useful = true, on = true },
         "GET /v1/changelog" => NoGitHub ? null : new
         {

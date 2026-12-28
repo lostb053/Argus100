@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/lostb053/Argus100/agent/internal/alert"
 	"log/slog"
 	"net"
 	"net/http"
@@ -29,6 +30,8 @@ type Services struct {
 	Guard *guard.Watch
 	// Fixes may be nil, for none.
 	Fixes *fix.Fixer
+	// Alerts may be nil, for none.
+	Alerts *alert.Sender
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -121,6 +124,7 @@ func (s Services) register(mux *http.ServeMux, token string) {
 	s.Drives.register(mux, token)
 	s.Docker.register(local)
 	s.registerChecks(local)
+	s.registerAlerts(local)
 	s.registerFixes(handle, local)
 	s.Updates.register(mux, token)
 	s.Backups.register(local)

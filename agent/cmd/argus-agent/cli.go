@@ -37,6 +37,7 @@ See how things are
 Change them
   service add NAME -type TYPE -host HOST [-port N] [-scheme https] [-path /x] [-key]
   service edit NAME [-name NEW] [-type ..] [-host ..] [-port ..] [-scheme ..] [-path ..] [-key] [-no-key]
+          [-server-errors up|down]    what an answer such as 502 counts as; down at first
   service remove NAME
   host add NAME ADDRESS[=LABEL]...
   host rename NAME NEW
@@ -53,6 +54,15 @@ Look after what goes wrong without a sound
                                       tell when no new file came for too long
   check now [NAME]...                 look right now
   check remove NAME
+
+Hear about it, without the app. All of this is off until you set it up
+  alerts                              where alerts go
+  alerts ntfy on [-topic TOPIC] [-server ADDRESS] [-token]
+                                      through ntfy; subscribe to the topic in its app
+  alerts telegram on [-chat NUMBER]   through a bot of yours; write to it first
+  alerts webhook on [-token]          to an address, such as one of Discord or Slack;
+                                      -token asks for a new address
+  alerts ntfy|telegram|webhook off|test
 
 Get things going again
   fixes                               what the agent can start again, and how
@@ -124,6 +134,7 @@ func runCommand(cfgPath string, args []string) error {
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
 		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
 		"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose,
+		"alerts": (*cli).alerts,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)
@@ -312,6 +323,7 @@ func (c *cli) service(args []string) error {
 	name, kind, host := fs.String("name", "", ""), fs.String("type", "", ""), fs.String("host", "", "")
 	scheme, path, port := fs.String("scheme", "", ""), fs.String("path", "", ""), fs.Int("port", 0, "")
 	askKey, noKey := fs.Bool("key", false, ""), fs.Bool("no-key", false, "")
+	errorsAre := fs.String("server-errors", "", "")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -362,7 +374,14 @@ func (c *cli) service(args []string) error {
 		}
 		s.Host = h.ID
 	}
-	body := map[string]any{"name": s.Name, "type": s.Type, "host": s.Host, "scheme": s.Scheme, "port": s.Port, "path": s.Path, "keepKey": s.KeepKey}
+	body := map[string]any{"name": s.Name, "type": s.Type, "host": s.Host, "scheme": s.Scheme, "port": s.Port, "path": s.Path, "keepKey": s.KeepKey, "anyAnswer": s.AnyAnswer}
+	switch *errorsAre {
+	case "":
+	case "up", "down":
+		body["anyAnswer"] = *errorsAre == "up"
+	default:
+		return fmt.Errorf("say up or down after -server-errors, not %q", *errorsAre)
+	}
 	switch {
 	case *noKey:
 		body["apiKey"] = ""
