@@ -65,7 +65,7 @@ public sealed record Address(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ssid = null);
 public sealed record Service(
     string Id, string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey, bool HasKey, ServiceStatus? Status, Uptime? Uptime, bool AnyAnswer = false);
-public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset CheckedAt, int HttpCode, long LatencyMs, string? Via, string? Error);
+public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset CheckedAt, int HttpCode, long LatencyMs, string? Via, string? Error, string? Certificate = null);
 public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets);
 public sealed record ServiceType(string Id, string Label, string? KeyHint, int Port, string? Path, bool Fetch);
 public sealed record ServiceTypes(List<ServiceType> Types);

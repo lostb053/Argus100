@@ -17,19 +17,25 @@ import (
 type File struct {
 	Name     string    `json:"name"`
 	Modified time.Time `json:"modified"`
+	Size     int64     `json:"size,omitempty"` // 0 when it wasn't looked at
 }
 
 // FolderReader is a collector that can also look into folders.
 type FolderReader interface {
 	// Newest returns the newest file in the folder at path and all below it, or
 	// the file at path itself. Empty files don't count, since that is what a
-	// failed backup leaves behind. Without any file the result is nil.
+	// failed backup leaves behind, and neither do those from the future: they would
+	// stay the newest whatever happens. Without any file the result is nil.
 	//
 	// It may be content with the first one that is newer than enough, to spare
 	// the drive. When it ran out of time, the result is the newest one so far,
 	// next to ErrTooMany.
 	Newest(ctx context.Context, path string, enough time.Time) (*File, error)
 }
+
+// ahead is how far in the future a file's time may be. Clocks and time zones
+// differ a little.
+const ahead = 24 * time.Hour
 
 // Reasons why a folder can't be looked into.
 var (
@@ -44,7 +50,7 @@ func (*Local) Newest(ctx context.Context, path string, enough time.Time) (*File,
 	if err != nil {
 		return nil, folderError(err)
 	}
-	n := newest{ctx: ctx, enough: enough}
+	n := newest{ctx: ctx, enough: enough, latest: time.Now().Add(ahead)}
 	if info.IsDir() {
 		n.walk(path)
 	} else {
@@ -63,17 +69,18 @@ func (*Local) Newest(ctx context.Context, path string, enough time.Time) (*File,
 type newest struct {
 	ctx    context.Context
 	enough time.Time
+	latest time.Time // anything after it doesn't count
 	file   *File
 	err    error // the first one
 }
 
 // see reports whether the file is new enough to stop.
 func (n *newest) see(f fs.FileInfo) bool {
-	if f.Size() == 0 {
+	if f.Size() == 0 || f.ModTime().After(n.latest) {
 		return false
 	}
 	if n.file == nil || f.ModTime().After(n.file.Modified) {
-		n.file = &File{f.Name(), f.ModTime()}
+		n.file = &File{f.Name(), f.ModTime(), f.Size()}
 	}
 	return f.ModTime().After(n.enough)
 }
@@ -133,10 +140,10 @@ func folderError(err error) error {
 // after its time, and the first complaint. Each may be missing but the first.
 func linuxNewestScript(path string) string {
 	return `LC_ALL=C; export LC_ALL; p=` + quote(path) + `
-date '+now %s'
+now=$(date +%s); echo "now $now"
 [ -e "$p" ] || { echo "exit missing"; exit 0; }
-{ timeout 100 find -H "$p" -type f -size +0 -exec stat -c '%Y %n' {} + 2>&1; echo "exit $?"; } | awk '
-/^[0-9]+ / { if ($1 + 0 > m) { m = $1 + 0; file = $0 }; next }
+{ timeout 100 find -H "$p" -type f -size +0 -exec stat -c '%Y %s %n' {} + 2>&1; echo "exit $?"; } | awk -v latest=$((now + 86400)) '
+/^[0-9]+ [0-9]+ / { if ($1 + 0 > m && $1 + 0 <= latest + 0) { m = $1 + 0; file = $0 }; next }
 /^exit / { end = $0; next }
 why == "" { why = $0 }
 END { print end; print file; print why }'
@@ -160,13 +167,15 @@ func parseNewest(out string, now time.Time) (*File, error) {
 		return nil, odd
 	}
 	var f *File
-	if at, path, ok := strings.Cut(line[2], " "); ok {
-		sec, err := strconv.ParseInt(at, 10, 64)
-		if err != nil {
+	if part := strings.SplitN(line[2], " ", 3); len(part) == 3 {
+		sec, err := strconv.ParseInt(part[0], 10, 64)
+		size, err2 := strconv.ParseInt(part[1], 10, 64)
+		if err != nil || err2 != nil {
 			return nil, odd
 		}
+		path := part[2]
 		// Its clock may be wrong, so only the age counts.
-		f = &File{path[strings.LastIndex(path, "/")+1:], now.Add(-time.Duration(there-sec) * time.Second)}
+		f = &File{path[strings.LastIndex(path, "/")+1:], now.Add(-time.Duration(there-sec) * time.Second), size}
 	}
 	switch why := line[3]; {
 	case line[1] == "exit missing":

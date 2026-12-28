@@ -52,7 +52,17 @@ type Snapshot struct {
 	// read once a minute. UnitsError says why some are missing or old.
 	Units      []Unit `json:"units,omitempty"`
 	UnitsError string `json:"unitsError,omitempty"`
+
+	// Missed means that the last look failed and the one before did not. All of
+	// this is then from before.
+	Missed bool `json:"missed,omitempty"`
+	// Risen are the mounts of the disks that became too full with the last look,
+	// and RisenMemory. It takes a second look for that to be a problem.
+	Risen []string `json:"-"`
 }
+
+// RisenMemory stands for the memory in Snapshot.Risen. No mount is called that.
+const RisenMemory = "memory"
 
 // Route is the outcome of the latest poll over one route.
 type Route struct {

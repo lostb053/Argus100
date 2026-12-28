@@ -69,11 +69,12 @@ func Problems(snaps []collect.Snapshot) []Problem {
 			add("down", Down, "not reporting")
 			continue
 		}
-		if s.Memory != nil && s.Memory.UsedPercent >= CritPercent {
+		if MemoryLevel(s) == Crit {
 			add("mem", Crit, "memory %.0f%%", s.Memory.UsedPercent)
 		}
 		for _, d := range s.Disks {
 			switch l, why := DiskLevel(d); {
+			case l == Crit && slices.Contains(s.Risen, d.Mount):
 			case l == Crit:
 				add("disk:"+d.Mount, l, "%s %s", d.Mount, why)
 			case fillsSoon(d):
@@ -128,6 +129,19 @@ func in(days float64) string {
 		return "in about 1 " + unit
 	}
 	return fmt.Sprintf("in about %.0f %ss", n, unit)
+}
+
+// MemoryLevel judges how much memory is used. It takes two looks for that to be
+// a problem: it may only be so for a moment.
+func MemoryLevel(s collect.Snapshot) Level {
+	if s.Memory == nil {
+		return Unknown
+	}
+	l := PercentLevel(s.Memory.UsedPercent)
+	if l == Crit && slices.Contains(s.Risen, collect.RisenMemory) {
+		return Warn
+	}
+	return l
 }
 
 // PercentLevel judges how much of something is used.
@@ -208,10 +222,13 @@ func HostLevel(s collect.Snapshot) Level {
 	}
 	worst := OK
 	if s.Memory != nil {
-		worst = PercentLevel(s.Memory.UsedPercent)
+		worst = MemoryLevel(s)
 	}
 	for _, d := range s.Disks {
 		l, _ := DiskLevel(d)
+		if l == Crit && slices.Contains(s.Risen, d.Mount) {
+			l = Warn
+		}
 		worst = max(worst, l)
 	}
 	for _, u := range s.Units {

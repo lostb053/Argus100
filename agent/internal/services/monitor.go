@@ -2,6 +2,9 @@ package services
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -38,6 +41,8 @@ type Status struct {
 	LatencyMs int64     `json:"latencyMs,omitempty"`
 	Via       string    `json:"via,omitempty"` // the address label it answered on
 	Error     string    `json:"error,omitempty"`
+	// Certificate says what is wrong with it, for one that answers all the same.
+	Certificate string `json:"certificate,omitempty"`
 	// FailedAt is when the first of the failed checks in a row was.
 	FailedAt time.Time `json:"-"`
 	failures int
@@ -59,6 +64,9 @@ type Monitor struct {
 	db     *data.DB
 	log    *slog.Logger
 	client *http.Client
+	// lax takes any certificate. It only ever asks for a front page, and never
+	// sends a key.
+	lax *http.Client
 	now    func() time.Time
 
 	mu     sync.RWMutex
@@ -72,10 +80,12 @@ type Monitor struct {
 
 // NewMonitor returns a monitor that keeps its history in db.
 func NewMonitor(store *Store, db *data.DB, log *slog.Logger) *Monitor {
-	client := newClient(nil)
+	client, lax := newClient(nil), newClient(nil)
 	// An answer is an answer: following a redirect could test another server.
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, about: map[string]About{}, client: client,
+	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client.CheckRedirect, lax.CheckRedirect = stay, stay
+	lax.Transport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // see Monitor.lax
+	return &Monitor{store: store, db: db, log: log, now: time.Now, status: map[string]Status{}, about: map[string]About{}, client: client, lax: lax,
 		refresh: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 }
 
@@ -132,7 +142,7 @@ func (m *Monitor) CheckAll(ctx context.Context) {
 			limit <- struct{}{}
 			defer func() { <-limit }()
 			var base string
-			if results[i], base = m.check(ctx, s, d.host(s.Host)); results[i].Online {
+			if results[i], base = m.check(ctx, s, d.host(s.Host)); results[i].Online && results[i].Certificate == "" {
 				m.askAbout(ctx, s, base)
 			}
 			results[i] = s.judge(results[i])
@@ -178,13 +188,21 @@ func (m *Monitor) check(ctx context.Context, s Service, h *Host) (Status, string
 			continue
 		}
 		resp, err := m.client.Do(req)
+		bad := ""
+		var cert *tls.CertificateVerificationError
+		if errors.As(err, &cert) {
+			// Whether it can be trusted is one thing, whether it runs another.
+			bad = Distrust(cert)
+			start = time.Now()
+			resp, err = m.lax.Do(req.Clone(ctx))
+		}
 		if err != nil {
 			st.Error = shortError(err)
 			continue
 		}
 		_, _ = io.CopyN(io.Discard, resp.Body, 64<<10) // lets the connection be reused
 		_ = resp.Body.Close()
-		st.Online, st.Error, st.HTTPCode = true, "", resp.StatusCode
+		st.Online, st.Error, st.HTTPCode, st.Certificate = true, "", resp.StatusCode, bad
 		st.LatencyMs = time.Since(start).Milliseconds()
 		if st.Via = a.Label; st.Via == "" {
 			st.Via = a.Address
@@ -192,6 +210,16 @@ func (m *Monitor) check(ctx context.Context, s Service, h *Host) (Status, string
 		return st, base
 	}
 	return st, ""
+}
+
+// Distrust says in words what is wrong with a certificate: it "ran out" or it
+// "can't be trusted".
+func Distrust(err *tls.CertificateVerificationError) string {
+	var invalid x509.CertificateInvalidError
+	if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
+		return "ran out"
+	}
+	return "can't be trusted"
 }
 
 // Check checks one service now, out of its turn. That it is online counts at

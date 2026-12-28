@@ -115,7 +115,7 @@ sealed class ServiceCard : Card
         time.Text = s.Status switch { null => "not checked yet", { Online: true } st => $"{st.LatencyMs} ms" + (string.IsNullOrEmpty(st.Via) ? "" : "  ·  " + st.Via), { } st => Text.Sentence(st.Error ?? "Down") };
         time.Foreground = s.Status is { Online: false } ? Palette.Red : Palette.InkSubtle;
         time.MaxWidth = 120;
-        ToolTip.SetTip(time, s.Status?.Error);
+        ToolTip.SetTip(time, s.Status is { Certificate.Length: > 0 } odd ? $"Its certificate {odd.Certificate}" : s.Status?.Error);
         url = Address(s, host);
         open.IsVisible = url.Length > 0;
         AutomationProperties.SetName(this, s.Name);

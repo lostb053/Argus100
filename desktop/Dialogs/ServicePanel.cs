@@ -72,6 +72,7 @@ sealed class ServicePanel : UserControl
         {
             session.TypeOf(s.Type).Label, session.Catalog?.Hosts.Find(h => h.Id == s.Host)?.Name,
             s.Status is { Online: true } up ? $"{up.LatencyMs} ms" + (string.IsNullOrEmpty(up.Via) ? "" : " via " + up.Via) : null, s.Status is { HttpCode: > 0 } a ? "HTTP " + Text.Plain(a.HttpCode) : null,
+            s.Status is { Certificate.Length: > 0 } odd ? "its certificate " + odd.Certificate : null,
         }.Where(x => !string.IsNullOrEmpty(x)));
         ToolTip.SetTip(about, Url());
         bar.Show(s.Uptime?.Buckets ?? []);

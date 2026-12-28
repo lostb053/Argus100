@@ -5,6 +5,7 @@ package eyes
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/health"
@@ -62,6 +63,9 @@ func Look(snaps []collect.Snapshot, list *services.List, checks []Eye) []Eye {
 		see(KindMachine, KindMachine, s.Name, l, note)
 		for _, d := range s.Disks {
 			l, note := health.DiskLevel(d)
+			if l == health.Crit && slices.Contains(s.Risen, d.Mount) {
+				l = health.Warn
+			}
 			see(KindDisk, "disk:"+d.Mount, d.Mount, l, note)
 		}
 		for _, d := range s.Drives {
@@ -117,7 +121,7 @@ func ofMachine(s collect.Snapshot) (health.Level, string) {
 		return health.Down, "not reporting"
 	}
 	if s.Memory != nil {
-		if l := health.PercentLevel(s.Memory.UsedPercent); l > health.OK {
+		if l := health.MemoryLevel(s); l > health.OK {
 			return l, fmt.Sprintf("memory %.0f%% full", s.Memory.UsedPercent)
 		}
 	}

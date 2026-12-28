@@ -89,7 +89,7 @@ func (a *agent) editConfig(edit func(raw []byte) ([]byte, error)) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(a.cfgPath, changed, 0o600); err != nil {
+	if err := config.Save(a.cfgPath, changed); err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return fmt.Errorf("the agent may not change %s; edit it as root and restart the agent", a.cfgPath)
 		}

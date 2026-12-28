@@ -57,7 +57,8 @@ function serviceState(s) {
 function serviceFacts(s) {
   if (!s.status) return "checking…";
   if (!s.status.online) return s.status.error || "not answering";
-  return [`${s.status.latencyMs || 0} ms`, s.status.via, s.status.httpCode >= 500 ? `HTTP ${s.status.httpCode}, counted as up` : null].filter(Boolean).join(" · ");
+  return [`${s.status.latencyMs || 0} ms`, s.status.via, s.status.httpCode >= 500 ? `HTTP ${s.status.httpCode}, counted as up` : null,
+    s.status.certificate ? `its certificate ${s.status.certificate}` : null].filter(Boolean).join(" · ");
 }
 
 function uptimeBar(u) {

@@ -84,7 +84,8 @@ func TestKnock(t *testing.T) {
 	}{
 		"open":               {page(200, openPage), "", 200, nil},
 		"unauthorized":       {page(401, ""), "127.0.0.1", 401, nil},
-		"forbidden":          {page(403, "no"), "127.0.0.1", 403, nil},
+		"forbidden":          {page(403, "no"), "", 403, nil},
+		"forbidden, login":   {page(403, loginForm), "127.0.0.1", 403, nil},
 		"password field":     {page(200, loginForm), "127.0.0.1", 200, nil},
 		"title":              {page(200, "<title lang=en>Sign in - Photos</title>"), "127.0.0.1", 200, nil},
 		"own login page":     {to("/Account/Login?next=/"), "127.0.0.1", 302, nil},
@@ -403,5 +404,57 @@ func TestPutAndDelete(t *testing.T) {
 	}
 	if x.start(t); len(x.List()) != 0 || len(x.Eyes()) != 0 {
 		t.Error("deleting was not saved")
+	}
+}
+
+func TestForbiddenSaysNothing(t *testing.T) {
+	r := reply{code: 403}
+	if f := (Check{By: "a"}).judgeReply(r, nil, time.Now()); f.level != health.Unknown || !strings.Contains(f.note, "can't be told") {
+		t.Errorf("got %v %q", f.level, f.note)
+	}
+	if err := refuse(r, nil); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestCutShort(t *testing.T) {
+	x := newTest(t)
+	x.dir.f = &collect.File{Name: "db-2026-01-01.gz", Modified: x.at.Add(-time.Hour), Size: 4 << 20}
+	if err := x.Put(t.Context(), Check{ID: "a", Kind: eyes.KindBackup, Host: "server", Path: "/srv", Hours: 24}); err != nil {
+		t.Fatal(err)
+	}
+	look := func(name string, age time.Duration, size int64) Public {
+		t.Helper()
+		x.at = x.at.Add(24 * time.Hour)
+		x.dir.f = &collect.File{Name: name, Modified: x.at.Add(-age), Size: size}
+		if err := x.Look(t.Context(), "a"); err != nil {
+			t.Fatal(err)
+		}
+		return x.List()[0]
+	}
+	for _, c := range []struct {
+		name string
+		age  time.Duration
+		size int64
+		want health.Level
+	}{
+		{"db-2026-01-02.gz", time.Hour, 3 << 20, health.OK},
+		{"db-2026-01-03.gz", time.Minute, 5, health.OK}, // still being written
+		{"db-2026-01-04.gz", time.Hour, 5, health.Warn},
+		{"db-2026-01-05.gz", time.Hour, 6, health.Warn}, // as small as the one before
+		{"changes-2026-01-06.gz", time.Hour, 5, health.OK},
+		{"db-2026-01-07.gz", time.Hour, 3 << 20, health.OK},
+	} {
+		if got := look(c.name, c.age, c.size); got.Level != c.want {
+			t.Errorf("%s: %v %q, want %v", c.name, got.Level, got.Note, c.want)
+		}
+	}
+	look("db-2026-01-08.gz", time.Hour, 5)
+	x.start(t)
+	if err := x.Look(t.Context(), "a"); err != nil || x.List()[0].Level != health.Warn {
+		t.Errorf("forgotten after a restart: %v %+v", err, x.List()[0])
+	}
+	if err := x.Put(t.Context(), x.List()[0].Check); err != nil || x.List()[0].Level != health.OK {
+		t.Errorf("saved again: %v %+v", err, x.List()[0])
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
 const (
@@ -67,7 +69,7 @@ func knock(ctx context.Context, address string) (reply, error) {
 		switch {
 		case s.stopsBots():
 			return r, errBots
-		case s.code == http.StatusUnauthorized || s.code == http.StatusForbidden:
+		case s.code == http.StatusUnauthorized:
 			r.by = at.Hostname()
 		case s.next != nil && leadsToLogin(at, s.next):
 			r.by = s.next.Hostname()
@@ -146,7 +148,7 @@ func short(err error) string {
 	var ue *url.Error
 	switch {
 	case errors.As(err, &cert):
-		return "its certificate " + distrust(cert) + " (" + cert.Err.Error() + ")"
+		return "its certificate " + services.Distrust(cert) + " (" + cert.Err.Error() + ")"
 	case errors.As(err, &dns):
 		return "its name can't be looked up"
 	case errors.As(err, &timeout) && timeout.Timeout():
@@ -157,12 +159,4 @@ func short(err error) string {
 		return ue.Err.Error()
 	}
 	return err.Error()
-}
-
-func distrust(err *tls.CertificateVerificationError) string {
-	var invalid x509.CertificateInvalidError
-	if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
-		return "ran out"
-	}
-	return "can't be trusted"
 }
