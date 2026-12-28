@@ -23,7 +23,8 @@ import (
 //
 //	POST /v1/fix            what, by the key of its problem; answers when it is well.
 //	                        With do, it is started, stopped or restarted, problem or
-//	                        not, or a service set to start again by itself
+//	                        not, a service's own fix is run, or it is set what is
+//	                        done about a service by itself
 //	POST /v1/fix/challenge  what a phone has to sign for that
 //
 // and, only for requests from the agent's own computer:
@@ -31,6 +32,8 @@ import (
 //	GET  /v1/fixes          whether that is allowed, and what it would do
 //	PUT  /v1/fixes          allow it or not
 //	POST /v1/fixes/find     find out anew how everything runs
+//	PUT  /v1/fixes/custom/{id}  add or change a fix that is a script; DELETE removes
+//	                        it. Phones can run one, but not see or change it
 //	POST /v1/fixes/allow    have Windows ask for an administrator, so that the agent
 //	                        may do what it can't yet: everything, or only what key is
 func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
@@ -68,6 +71,27 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 				return map[string]string{"text": text}, err
 			})
 		}
+	})
+
+	custom := func(w http.ResponseWriter, err error) {
+		switch {
+		case errors.Is(err, fix.ErrNoCustom):
+			fail(w, http.StatusNotFound, err.Error())
+		case err != nil:
+			fail(w, http.StatusBadRequest, err.Error())
+		default:
+			writeJSON(w, http.StatusOK, s.Fixes.List())
+		}
+	}
+	local("PUT /v1/fixes/custom/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var c fix.Custom
+		if readJSON(w, r, &c) {
+			c.ID = r.PathValue("id")
+			custom(w, s.Fixes.PutCustom(c))
+		}
+	})
+	local("DELETE /v1/fixes/custom/{id}", func(w http.ResponseWriter, r *http.Request) {
+		custom(w, s.Fixes.DeleteCustom(r.PathValue("id")))
 	})
 
 	asked := newChallenges(time.Now)

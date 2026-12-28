@@ -67,7 +67,7 @@ func (f *Fixer) Allow(ctx context.Context, key string) (string, error) {
 	if busy {
 		return "", errors.New("it is being asked already")
 	}
-	return inTime(ctx, func(ctx context.Context) (string, error) {
+	return inTime(ctx, fixTimeout, func(ctx context.Context) (string, error) {
 		err := f.machines[i].elevator().Let(ctx, names)
 		f.mu.Lock()
 		delete(f.busy, allowing)

@@ -1,7 +1,12 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
 	"slices"
+	"strings"
 
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
@@ -16,6 +21,10 @@ func (c *cli) fixes(args []string) error {
 		err = c.c.do("GET", "/v1/fixes", nil, &l)
 	case args[0] == "allow" && len(args) <= 2:
 		return c.allow(args[1:])
+	case args[0] == "add":
+		return c.addFix(args[1:])
+	case args[0] == "remove" && len(args) == 2:
+		return c.removeFix(args[1])
 	case len(args) > 1:
 		return errUsage
 	case args[0] == "find":
@@ -55,6 +64,77 @@ func (c *cli) allow(args []string) error {
 	return nil
 }
 
+// addFix adds a fix that is a script, or changes the one with that name.
+func (c *cli) addFix(args []string) error {
+	fs := options("fixes add")
+	host := fs.String("host", "", "")
+	rest, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(rest) != 2 {
+		return fmt.Errorf("give a name, in quotes if it has spaces, and the file with the script; %w", errUsage)
+	}
+	script, err := c.readScript(rest[1])
+	if err != nil {
+		return err
+	}
+	var l fix.List
+	if err := c.c.do("GET", "/v1/fixes", nil, &l); err != nil {
+		return err
+	}
+	k := fix.Custom{ID: newID(), Name: rest[0], Host: *host, Script: script}
+	if old, err := findCustom(l, k.Name); err == nil {
+		k.ID = old.ID // changed, then
+		if k.Host == "" {
+			k.Host = old.Host
+		}
+	}
+	for _, m := range l.Machines {
+		if strings.EqualFold(m, k.Host) {
+			k.Host = m
+		}
+	}
+	if err := c.c.do("PUT", "/v1/fixes/custom/"+k.ID, k, &l); err != nil {
+		return err
+	}
+	c.say("Saved. To run it: argus-agent fix %q", k.Name)
+	if !l.On {
+		c.say("Fixes are switched off. To allow them, also for phones that are paired: argus-agent fixes on")
+	}
+	return nil
+}
+
+// readScript reads a file, or what is typed for "-".
+func (c *cli) readScript(file string) (string, error) {
+	read := func() ([]byte, error) { return os.ReadFile(file) } //nolint:gosec // the file the user named
+	if file == "-" {
+		read = func() ([]byte, error) { return io.ReadAll(c.in) }
+	}
+	raw, err := read()
+	return strings.TrimPrefix(string(raw), "\uFEFF"), err
+}
+
+func (c *cli) removeFix(name string) error {
+	var l fix.List
+	if err := c.c.do("GET", "/v1/fixes", nil, &l); err != nil {
+		return err
+	}
+	k, err := findCustom(l, name)
+	if err != nil {
+		return err
+	}
+	if err := c.c.do("DELETE", "/v1/fixes/custom/"+k.ID, nil, &l); err != nil {
+		return err
+	}
+	c.say("Removed %s.", k.Name)
+	return nil
+}
+
+func findCustom(l fix.List, name string) (fix.PublicCustom, error) {
+	return byName(l.Custom, name, func(k fix.PublicCustom) (string, string) { return k.ID, k.Name })
+}
+
 func (c *cli) showFixes(l fix.List) error {
 	if !l.On {
 		c.say("The agent starts nothing again. To allow it, also for phones that are paired: argus-agent fixes on")
@@ -74,6 +154,20 @@ func (c *cli) showFixes(l fix.List) error {
 	if err := c.table(rows); err != nil {
 		return err
 	}
+	if len(l.Custom) > 0 {
+		rows := [][]string{{"YOUR OWN", "WHERE", "WHAT IT RUNS"}}
+		for _, k := range l.Custom {
+			first, more, _ := strings.Cut(k.Script, "\n")
+			if more != "" {
+				first += " ..."
+			}
+			rows = append(rows, []string{k.Name, k.Host, first})
+		}
+		c.say("")
+		if err := c.table(rows); err != nil {
+			return err
+		}
+	}
 	for _, a := range l.Allow {
 		if a.Ask {
 			c.say("\nTo let the agent do the rest on %s: argus-agent fixes allow", a.Host)
@@ -91,8 +185,31 @@ func (c *cli) showFixes(l fix.List) error {
 	return nil
 }
 
+// runOwnFix runs a fix of a service, by its name if there are several.
+func (c *cli) runOwnFix(service string, own []string) error {
+	if len(own) > 1 {
+		return errUsage
+	}
+	id, err := c.serviceID(service)
+	if err != nil {
+		return err
+	}
+	var now fix.Control
+	if err := c.c.do("GET", controlPath(id), nil, &now); err != nil {
+		return err
+	}
+	o, err := ownFix(now, strings.Join(own, ""))
+	if err != nil {
+		return err
+	}
+	return c.askFor("service:"+id, fix.DoFix+o.ID)
+}
+
 // fix starts one thing again.
 func (c *cli) fix(args []string) error {
+	if len(args) > 1 && args[1] == "fix" {
+		return c.runOwnFix(args[0], args[2:])
+	}
 	if len(args) < 1 || len(args) > 2 || len(args) == 2 && !slices.Contains([]string{"start", "stop", "restart"}, args[1]) {
 		return errUsage
 	}
@@ -104,8 +221,15 @@ func (c *cli) fix(args []string) error {
 	if err != nil {
 		return err
 	}
-	var out struct{ Text string }
+	if what != "" && strings.HasPrefix(key, "custom:") {
+		return errors.New("a fix of your own can only be run, so leave out what to do")
+	}
+	return c.askFor(key, what)
+}
+
+func (c *cli) askFor(key, what string) error {
 	c.say("That can take a minute.")
+	var out struct{ Text string }
 	if err := c.c.do("POST", "/v1/fix", map[string]string{"key": key, "do": what}, &out); err != nil {
 		return err
 	}
@@ -122,6 +246,9 @@ func (c *cli) whatToFix(name string) (string, error) {
 	}
 	if f, err := byName(l.Fixes, name, func(f fix.Public) (string, string) { return f.Key, f.Name }); err == nil {
 		return f.Key, nil
+	}
+	if k, err := findCustom(l, name); err == nil {
+		return k.Key, nil
 	}
 	st, err := c.c.status()
 	if err != nil {

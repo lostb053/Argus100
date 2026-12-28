@@ -62,6 +62,7 @@ internal fun headline(eyes: List<Eye>, away: Away? = null): String {
     val bad = eyes.count { it.trouble }
     return when {
         away == Away.OFFLINE -> "This phone is offline"
+        away == Away.NOT_ALLOWED -> "Argus may not look around"
         away == Away.VPN_OFF -> "Your VPN is off"
         away == Away.ELSEWHERE -> "Out of sight from here"
         eyes.any { it.note == Eyes.CHECKING } -> "Looking around…"
@@ -104,6 +105,7 @@ internal fun was(note: String): String {
 /** What that is based on, or what would help. */
 internal fun subline(eyes: List<Eye>, away: Away? = null): String = when (away) {
     Away.OFFLINE -> "Nothing can be checked until it has a connection."
+    Away.NOT_ALLOWED -> "Android only lets it reach your services once you allow it to find devices nearby."
     Away.VPN_OFF -> "Nothing at home can be seen without it."
     Away.ELSEWHERE -> "Your services can't be reached from this network."
     null -> counted(eyes)

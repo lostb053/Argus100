@@ -1,11 +1,13 @@
 package com.lostb053.argus.ui
 
 import androidx.compose.runtime.Immutable
+import com.lostb053.argus.net.ByItself
 import com.lostb053.argus.net.Control
 import com.lostb053.argus.net.Controls
 import com.lostb053.argus.net.Deed
 import com.lostb053.argus.net.Keeper
 import com.lostb053.argus.net.Outcome
+import com.lostb053.argus.net.OwnFix
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,11 +52,15 @@ class Handling(private val scope: CoroutineScope, private val find: (String) -> 
 
     private suspend fun <T> with(id: String, ask: (Keeper) -> T?): T? = withContext(Dispatchers.IO) { find(id)?.let(ask) }
 
-    fun act(deed: Deed, felt: (Boolean) -> Unit) {
+    fun act(deed: Deed, felt: (Boolean) -> Unit) = act(deed, felt) { Controls.ask(it, deed) }
+
+    fun run(fix: OwnFix, felt: (Boolean) -> Unit) = act(Deed.FIX, felt) { Controls.run(it, fix) }
+
+    private fun act(deed: Deed, felt: (Boolean) -> Unit, ask: (Keeper) -> Outcome) {
         val id = _now.value?.takeIf { it.doing == null }?.id ?: return
         put(id) { it.copy(doing = deed, outcome = null) }
         scope.launch {
-            val outcome = with(id) { Controls.ask(it, deed) } ?: gone
+            val outcome = with(id, ask) ?: gone
             put(id) { it.copy(doing = null, outcome = outcome) }
             felt(outcome.well)
             look(id)
@@ -62,14 +68,17 @@ class Handling(private val scope: CoroutineScope, private val find: (String) -> 
         }
     }
 
-    fun auto(on: Boolean) {
-        val id = _now.value?.id ?: return
-        fun show(value: Boolean) = put(id) { h -> h.copy(control = h.control?.copy(auto = value)) }
-        show(on)
+    fun auto(what: ByItself) {
+        val h = _now.value ?: return
+        val id = h.id
+        val before = h.control?.byItself ?: return
+        fun show(value: ByItself) = put(id) { it.copy(control = it.control?.copy(byItself = value, gaveUp = false)) }
+        if (what == before) return
+        show(what)
         scope.launch {
-            val outcome = with(id) { Controls.auto(it, on) } ?: gone
+            val outcome = with(id) { Controls.auto(it, what) } ?: gone
             if (!outcome.well) {
-                show(!on)
+                show(before)
                 put(id) { it.copy(outcome = outcome) }
             }
         }

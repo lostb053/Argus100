@@ -313,6 +313,7 @@ public final class TerminalSession extends TerminalOutput {
         return null;
     }
 
+    @android.annotation.SuppressLint("DiscouragedPrivateApi") // there is no public way, and Android has kept this one
     private static FileDescriptor wrapFileDescriptor(int fileDescriptor, TerminalSessionClient client) {
         FileDescriptor result = new FileDescriptor();
         try {

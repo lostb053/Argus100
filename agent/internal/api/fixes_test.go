@@ -51,6 +51,14 @@ func (s *shop) Ways(_ context.Context, ports []collect.Served, _ []string) (map[
 func (s *shop) Start(context.Context, collect.Way) error      { s.open(); return nil }
 func (*shop) Allow(context.Context, []string) (string, error) { return "", nil }
 
+// Script prints what is asked of it, and fails when that is "fail".
+func (*shop) Script(_ context.Context, script string) (string, error) {
+	if script == "fail" {
+		return "hunter2", fmt.Errorf("%w with code 3", collect.ErrScript)
+	}
+	return script, nil
+}
+
 func TestFixes(t *testing.T) {
 	s := &shop{t: t, address: "127.0.0.1:0"}
 	s.open()
@@ -81,7 +89,7 @@ func TestFixes(t *testing.T) {
 	step("GET", "/v1/fixes", "", other, 403, "own computer")
 	step("PUT", "/v1/fixes", `{"on":true}`, other, 403, "own computer")
 	step("POST", "/v1/fixes/find", "", other, 403, "own computer")
-	step("GET", "/v1/fixes", "", here, 200, `{"on":false,"fixes":[],"allow":[]}`)
+	step("GET", "/v1/fixes", "", here, 200, `{"on":false,"fixes":[],"allow":[],"custom":[],"machines":["pc"]}`)
 	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 403, "switched off")
 	if got := step("PUT", "/v1/fixes", `{"on":true}`, here, 200, `"does":`+strconv.Quote(filepath.FromSlash("/opt/shop"))); strings.Contains(got, "1234") {
 		t.Errorf("the password is shown: %s", got)
@@ -116,7 +124,62 @@ func TestFixes(t *testing.T) {
 	s.denied = true
 	step("POST", "/v1/fixes/find", "", here, 200, `"denied":true`)
 	step("POST", "/v1/fix", `{"key":"`+key+`"}`, here, 409, "may not start")
-	step("PUT", "/v1/fixes", `{"on":false}`, here, 200, `{"on":false,"fixes":[],"allow":[]}`)
+	step("PUT", "/v1/fixes", `{"on":false}`, here, 200, `{"on":false,"fixes":[],"allow":[],"custom":[],"machines":["pc"]}`)
+}
+
+func TestCustomFixes(t *testing.T) {
+	db, st := openStore(t)
+	log := slog.New(slog.DiscardHandler)
+	m := services.NewMonitor(st, db, log)
+	f, err := fix.New(db, []fix.Machine{{Name: "pc", Local: true, Starter: &shop{t: t}, Look: func(context.Context) {}}}, m, func() []collect.Snapshot { return nil }, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Handler(staticSource{}, Logs{}, Services{Store: st, Monitor: m, Fixes: f}, token, "1", time.Unix(0, 0))
+	step := func(method, path, body, from string, want int, contains string) string {
+		t.Helper()
+		rec := call(h, method, path, body, from, token)
+		if rec.Code != want || !strings.Contains(rec.Body.String(), contains) {
+			t.Fatalf("%s %s %s = %d %s", method, path, body, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	const one, body = "/v1/fixes/custom/one", `{"name":"Clear the cache","script":"echo hunter2"}`
+	step("PUT", one, body, other, 403, "own computer")
+	step("PUT", one, `{"name":"","script":"x"}`, here, 400, "name")
+	step("PUT", one, `{"name":"x","host":"nas","script":"x"}`, here, 400, "nas")
+	step("PUT", one, body, here, 200, `"script":"echo hunter2"`)
+	step("DELETE", one, "", other, 403, "own computer")
+	step("DELETE", "/v1/fixes/custom/two", "", here, 404, "no such fix")
+
+	// While fixes are off, nothing is offered or run.
+	step("GET", "/v1/status", "", other, 200, `"custom":[]`)
+	step("POST", "/v1/fix", `{"key":"custom:one"}`, here, 403, "switched off")
+	step("PUT", "/v1/fixes", `{"on":true}`, here, 200, `"key":"custom:one"`)
+
+	// A phone sees its name, and neither the script nor what it prints.
+	secret := func(text string) {
+		t.Helper()
+		if strings.Contains(text, "hunter2") {
+			t.Errorf("a phone gets to see it: %s", text)
+		}
+	}
+	secret(step("GET", "/v1/status", "", other, 200, `"custom":[{"key":"custom:one","name":"Clear the cache","host":"pc"}]`))
+	step("POST", "/v1/fix", `{"key":"custom:one"}`, here, 200, "hunter2")
+	step("POST", "/v1/fix", `{"key":"custom:one"}`, other, 403, "pair")
+	signed := func() string {
+		var in struct{ Challenge string }
+		if err := json.Unmarshal([]byte(step("POST", "/v1/fix/challenge", "", other, 200, "")), &in); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf(`{"key":"custom:one","challenge":%q,"proof":%q}`, in.Challenge, base64.StdEncoding.EncodeToString(fixProof(st.PairingSecret(), in.Challenge, "custom:one")))
+	}
+	secret(step("POST", "/v1/fix", signed(), other, 200, "Clear the cache is done"))
+	step("PUT", one, `{"name":"Clear the cache","script":"fail"}`, here, 200, "")
+	secret(step("POST", "/v1/fix", signed(), other, 409, "agent's window"))
+	step("GET", "/v1/fixes", "", here, 200, `"well":false,"output":"hunter2"`)
+	step("DELETE", one, "", here, 200, `"custom":[]`)
+	step("POST", "/v1/fix", `{"key":"custom:one"}`, here, 404, "")
 }
 
 // The Argus app has the same numbers in its own test (FixesTest.kt).

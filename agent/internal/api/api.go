@@ -13,6 +13,7 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/fix"
 	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
@@ -51,6 +52,8 @@ type Status struct {
 	Eyes []eyes.Eye `json:"eyes"`
 	// Checks are the logins and backups among them, with what was found.
 	Checks []guard.Public `json:"checks"`
+	// Custom are the fixes that people wrote, which can be run with POST /v1/fix.
+	Custom []fix.Offer `json:"custom"`
 }
 
 // Host is a snapshot with its verdict.
@@ -60,13 +63,14 @@ type Host struct {
 }
 
 func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
-	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: append(health.Problems(snaps), svc.Problems()...), Checks: []guard.Public{}}
+	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: append(health.Problems(snaps), svc.Problems()...), Checks: []guard.Public{}, Custom: []fix.Offer{}}
 	st.Eyes = eyes.Look(snaps, svc.now(), svc.checks())
 	if svc.Guard != nil {
 		st.Checks = svc.Guard.List()
 	}
 	if svc.Fixes != nil {
 		svc.Fixes.Mark(st.Problems, snaps)
+		st.Custom = svc.Fixes.Offers()
 	}
 	for i, s := range snaps {
 		st.Hosts[i] = Host{Snapshot: s, Level: health.HostLevel(s)}

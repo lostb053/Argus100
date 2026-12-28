@@ -20,7 +20,7 @@ import sh.calvin.reorderable.rememberReorderableLazyGridState
 /** Rearranging the dashboard's cards by holding and dragging them. */
 internal class Arranging(val grid: LazyGridState, val reorder: ReorderableLazyGridState, private val finger: Finger) {
     /** Goes on the grid, which stays still while a card follows the finger. */
-    fun watchFinger(): Modifier = Modifier.pointerInput(finger) {
+    fun Modifier.watchFinger(): Modifier = pointerInput(finger) {
         awaitEachGesture {
             val start = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
             finger.moved = false

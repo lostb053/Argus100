@@ -166,6 +166,43 @@ public sealed class AppTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public async Task A_fix_of_ones_own_is_a_name_and_a_script()
+    {
+        using var agent = new FakeAgent { Mends = true };
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Your own fixes"));
+        Click(w, "Add a fix");
+        await Until(() => Says(w, "What it runs"));
+        Named<TextBox>(w, "Name").Text = "Clear the cache";
+        Named<ComboBox>(w, "On").SelectedIndex = 1;
+        Named<TextBox>(w, "What it runs").Text = "cd /srv/cache\nrm -rf old";
+        await Picture(w, "fix-new");
+        Click(w, "Save");
+        await Until(() => Says(w, "Clear the cache"));
+        Click(w, "Your fixes");
+        await Until(() => Says(w, "has not been run yet"));
+        var (request, body) = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal));
+        Assert.Equal("Clear the cache", body.GetProperty("name").GetString());
+        Assert.Equal("server", body.GetProperty("host").GetString());
+        Assert.Equal("cd /srv/cache\nrm -rf old", body.GetProperty("script").GetString());
+
+        Click(w, "Run Clear the cache");
+        await Until(() => Says(w, "1.4 GB freed"));
+        Assert.Equal("custom:" + request.Split('/')[^1], Body(agent, "POST /v1/fix").GetProperty("key").GetString());
+        await Picture(w, "fix-own");
+
+        Click(w, "Change Clear the cache");
+        await Until(() => Says(w, "What it runs"));
+        Click(w, "Delete");
+        await Until(() => Says(w, "Delete Clear the cache?"));
+        Click(w, "Delete");
+        await Until(() => agent.Changes.Any(c => c.Request == "DELETE " + request["PUT ".Length..]));
+        await Until(() => Says(w, "There is none yet"));
+        w.Close();
+    }
+
     [AvaloniaTheory]
     [InlineData("service", "Windows has to allow it once", "Allow", "Argus may start and stop Paperless-svc now.")]
     [InlineData("program", "Let it run as you", "Take over", "Paperless answers again after 4 seconds.")]
@@ -349,7 +386,7 @@ public sealed class AppTests
         var middle = card.TranslatePoint(new(40, card.Bounds.Height / 2), w)!.Value;
         w.MouseDown(middle, MouseButton.Left);
         w.MouseUp(middle, MouseButton.Left);
-        await Until(() => Says(w, "Ten seconds after it stops"));
+        await Until(() => Says(w, "When it goes down"));
         Assert.False(Says(w, "Kind")); // that is the form to edit it
         await Picture(w, "service");
         Click(w, "RSS sync");
@@ -358,10 +395,62 @@ public sealed class AppTests
         Click(w, "Restart");
         await Until(() => Says(w, "Sonarr answers again after 7 seconds"));
         Assert.Equal("restart", Body(agent, "POST /v1/fix").GetProperty("do").GetString());
-        Named<ToggleSwitch>(w, "Start it again by itself").IsChecked = true;
-        await Until(() => agent.Auto);
+        Named<ComboBox>(w, "When it goes down").SelectedIndex = 1;
+        await Until(() => agent.Auto && Says(w, "Ten seconds after it stops"));
         Click(w, "Edit");
         await Until(() => Says(w, "Kind"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_service_can_have_fixes_of_its_own()
+    {
+        using var agent = new FakeAgent { Mends = true, Auto = true };
+        var w = await Open(agent);
+        w.Open("Services");
+        await Task.Delay(300);
+        Press(w, "Sonarr");
+        await Until(() => Says(w, "Its own fixes"));
+        Assert.Equal(2, Named<ComboBox>(w, "When it goes down").ItemCount);
+        Click(w, "Add a fix");
+        await Until(() => Says(w, "What it runs"));
+        Assert.True(Says(w, "A fix for Sonarr"));
+        Named<TextBox>(w, "Name").Text = "Remove stale locks";
+        Named<TextBox>(w, "What it runs").Text = "cd /srv/sonarr\nrm -f *.lock";
+        await Picture(w, "service-fix-new");
+        Click(w, "Save");
+        await Until(() => Says(w, "Remove stale locks") && Says(w, "Has not been run yet"));
+        Assert.Equal("cd /srv/sonarr\nrm -f *.lock", agent.OwnFixes.Single().Value.GetProperty("script").GetString());
+        var first = agent.OwnFixes.Single().Key;
+
+        Click(w, "Add a fix");
+        await Until(() => Says(w, "What it runs"));
+        Named<TextBox>(w, "Name").Text = "Clear the cache";
+        Named<TextBox>(w, "What it runs").Text = "rm -rf /srv/sonarr/cache";
+        Click(w, "Save");
+        await Until(() => Says(w, "Clear the cache") && agent.OwnFixes.Count == 2 && Named<ComboBox>(w, "When it goes down").ItemCount == 4);
+
+        // One of them takes the place of starting it again.
+        Named<ComboBox>(w, "When it goes down").SelectedIndex = 2;
+        await Until(() => agent.AutoFix == first && Says(w, "as soon as it counts as down"));
+        Assert.False(agent.Auto);
+        Assert.Equal("auto-fix:" + first, Body(agent, "POST /v1/fix").GetProperty("do").GetString());
+
+        Click(w, "Run Remove stale locks");
+        await Until(() => Says(w, "Its script runs on server"));
+        Click(w, "Run");
+        await Until(() => w.GetVisualDescendants().OfType<SelectableTextBlock>().Any(t => t.Text == "Removed 3 stale locks"));
+        Assert.Equal("fix:" + first, Body(agent, "POST /v1/fix").GetProperty("do").GetString());
+        await Picture(w, "service-fix");
+
+        Click(w, "Change Remove stale locks");
+        await Until(() => Says(w, "What it runs"));
+        Assert.Equal("cd /srv/sonarr\nrm -f *.lock", Named<TextBox>(w, "What it runs").Text);
+        Click(w, "Delete");
+        await Until(() => Says(w, "Delete Remove stale locks?"));
+        Click(w, "Delete");
+        await Until(() => Says(w, "Argus only tells you"));
+        Assert.Equal(3, Named<ComboBox>(w, "When it goes down").ItemCount);
         w.Close();
     }
 
@@ -373,7 +462,7 @@ public sealed class AppTests
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Paperless");
-        await Until(() => Says(w, "Ten seconds after it stops"));
+        await Until(() => Says(w, "When it goes down"));
         Click(w, "Stop");
         await Until(() => Says(w, "Stop Paperless?"));
         Assert.DoesNotContain(agent.Changes, c => c.Request == "POST /v1/fix");
@@ -408,7 +497,7 @@ public sealed class AppTests
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Sonarr");
-        await Until(() => Says(w, "Ten seconds after it stops"));
+        await Until(() => Says(w, "When it goes down"));
         Click(w, "Change");
         await Until(() => Says(w, "Argus found out by itself"));
         w.GetVisualDescendants().OfType<ListBox>().Last(l => l.IsEffectivelyVisible).SelectedIndex = 2;
@@ -433,7 +522,7 @@ public sealed class AppTests
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Paperless");
-        await Until(() => Says(w, "Ten seconds after it stops"));
+        await Until(() => Says(w, "When it goes down"));
         Click(w, "Change");
         await Until(() => Says(w, "The program's file"));
         await Picture(w, "runs-program");
@@ -454,7 +543,7 @@ public sealed class AppTests
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Sonarr");
-        await Until(() => Says(w, "Ten seconds after it stops"));
+        await Until(() => Says(w, "When it goes down"));
         Click(w, "Logs");
         LogPaper Log() => Named<LogPaper>(w, "Log");
         string[] Lines() => string.Concat(Log().Inlines!.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text)).Split('\n');

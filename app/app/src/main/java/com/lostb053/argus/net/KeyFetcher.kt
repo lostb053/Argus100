@@ -46,7 +46,7 @@ object KeyFetcher {
         .followRedirects(true).addNetworkInterceptor(KeyGuard).cookieJar(jar).build()
 
     private fun OkHttpClient.text(req: Request): Pair<Int, String> =
-        newCall(req).execute().use { r -> r.code to (r.body?.string() ?: "") }
+        newCall(req).execute().use { r -> r.code to (r.body.string()) }
 
     private val lastNote = ThreadLocal<String?>()
 

@@ -35,6 +35,18 @@ data class Fix(val agent: String, val key: String, val name: String, val way: Wa
     val id: String get() = "$agent/$key"
 }
 
+/** A script that somebody added on the agent's computer, by its name. What it runs stays there. */
+@Immutable
+data class CustomFix(val key: String, val name: String, val host: String, val busy: Boolean) {
+    companion object {
+        /** From the body of GET /v1/status. Empty from an agent before 1.6, and while fixes are switched off in it. */
+        fun parse(body: String): List<CustomFix> {
+            val list = JSONObject(body).optJSONArray("custom") ?: return emptyList()
+            return (0 until list.length()).mapNotNull { list.optJSONObject(it) }.map { CustomFix(it.optString("key"), it.optString("name"), it.optString("host"), it.optBoolean("busy")) }
+        }
+    }
+}
+
 /** How it went, in words. */
 @Immutable
 data class Outcome(val well: Boolean, val text: String)

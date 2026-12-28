@@ -111,8 +111,7 @@ object Updates {
     private fun <T> get(url: String, read: (ResponseBody) -> T): T =
         http.newCall(Request.Builder().url(url).header("User-Agent", "Argus").build()).execute().use { r ->
             if (r.code == 404) throw IOException("There is no release yet, or it lacks a file")
-            val body = r.body
-            if (!r.isSuccessful || body == null) throw IOException("GitHub answered ${r.code}")
-            read(body)
+            if (!r.isSuccessful) throw IOException("GitHub answered ${r.code}")
+            read(r.body)
         }
 }

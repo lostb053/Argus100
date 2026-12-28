@@ -119,11 +119,17 @@ type Fixer struct {
 	// those that start again by themselves. Both are by the service's ID.
 	chosen  map[string]Choice
 	watched map[string]*watched
+	// custom are the fixes that people wrote and that belong to no service. With
+	// customErr they are there, but can't be read. last is how each went, by its ID,
+	// and how those of services went, see ranKey.
+	custom    []Custom
+	customErr error
+	last      map[string]*Outcome
 }
 
 // New returns a fixer. snaps are the latest snapshots of all machines.
 func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.Snapshot, log *slog.Logger) (*Fixer, error) {
-	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}}
+	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}, last: map[string]*Outcome{}}
 	if err := data.Setting(db, data.SettingFixes, &f.on); err != nil {
 		return nil, err
 	}
@@ -137,6 +143,7 @@ func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.S
 	}
 	f.saved.fill()
 	f.loadChoices()
+	f.loadCustom()
 	return f, nil
 }
 
@@ -580,7 +587,11 @@ func (f *Fixer) Mark(problems []health.Problem, snaps []collect.Snapshot) {
 			p.Fix = whatFor(k, snaps)
 		}
 		if id, ok := strings.CutPrefix(p.Key, "service:"); ok && f.watched[id] != nil && f.watched[id].gaveUp {
-			p.Text += fmt.Sprintf(". Argus tried %d times to start it", maxTries)
+			if f.chosen[id].AutoFix != "" {
+				p.Text += ". Argus ran its fix, which didn't help"
+			} else {
+				p.Text += fmt.Sprintf(". Argus tried %d times to start it", maxTries)
+			}
 		}
 	}
 }
@@ -631,6 +642,9 @@ type List struct {
 	On    bool     `json:"on"`
 	Fixes []Public `json:"fixes"`
 	Allow []Allow  `json:"allow"`
+	// Custom are those that people wrote, and Machines where a script can run.
+	Custom   []PublicCustom `json:"custom"`
+	Machines []string       `json:"machines"`
 }
 
 // List returns what can be done about everything that is watched.
@@ -638,7 +652,7 @@ func (f *Fixer) List() List {
 	things := f.things()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	l := List{On: f.on, Fixes: []Public{}, Allow: []Allow{}}
+	l := List{On: f.on, Fixes: []Public{}, Allow: []Allow{}, Custom: f.customs(), Machines: f.scriptable()}
 	if !f.on {
 		return l
 	}
@@ -706,9 +720,18 @@ func (f *Fixer) Fix(ctx context.Context, key, from string) (string, error) {
 	return f.Do(ctx, key, "", from)
 }
 
-// Do starts, stops or restarts something, whether or not there is a problem.
-// Without what it is Fix.
+// Do starts, stops or restarts something, whether or not there is a problem, or
+// runs a fix of a service. Without what it is Fix.
 func (f *Fixer) Do(ctx context.Context, key, what, from string) (string, error) {
+	if id, ok := strings.CutPrefix(key, customPrefix); ok {
+		if what != "" {
+			return "", ErrUnknown // a script is only run
+		}
+		return f.runCustom(ctx, id, from)
+	}
+	if own, ok := strings.CutPrefix(what, DoFix); ok {
+		return f.runOwn(ctx, key, own, from)
+	}
 	if what != "" && !slices.Contains([]string{collect.DoStart, collect.DoStop, collect.DoRestart}, what) {
 		return "", ErrUnknown
 	}
@@ -726,7 +749,7 @@ func (f *Fixer) do(ctx context.Context, key, what, from string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return inTime(ctx, func(ctx context.Context) (string, error) {
+	return inTime(ctx, fixTimeout, func(ctx context.Context) (string, error) {
 		text, err := j.run(ctx)
 		f.end(j, from, err)
 		return text, err
@@ -734,14 +757,14 @@ func (f *Fixer) do(ctx context.Context, key, what, from string) (string, error) 
 }
 
 // inTime does something to its end, even if whoever asked for it is gone before.
-func inTime(ctx context.Context, do func(context.Context) (string, error)) (string, error) {
+func inTime(ctx context.Context, limit time.Duration, do func(context.Context) (string, error)) (string, error) {
 	type outcome struct {
 		text string
 		err  error
 	}
 	done := make(chan outcome, 1)
 	go func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, fixTimeout)
+		ctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		text, err := do(ctx)
 		done <- outcome{text, err}
@@ -808,25 +831,33 @@ func (j *job) run(ctx context.Context) (string, error) {
 		j.thing.machine.Look(ctx)
 		return name + " is stopped", nil
 	}
+	if !j.wellSoon(ctx) {
+		return "", fmt.Errorf("%s was started, but isn't well after a minute. Its own log may say why", name)
+	}
+	verb := "runs"
+	if j.thing.port != 0 {
+		verb = "answers"
+	}
+	took := j.now().Sub(j.began)
+	if j.thing.port != 0 && j.known.Way.Kind != collect.WayProgram {
+		j.thing.machine.Look(ctx) // it is in the list there, too
+	}
+	return fmt.Sprintf("%s %s again after %s", name, verb, seconds(took)), nil
+}
+
+// wellSoon waits for up to a minute until the problem is gone.
+func (j *job) wellSoon(ctx context.Context) bool {
 	for late := time.After(wellTimeout); ; {
 		if j.well(ctx) {
-			verb := "runs"
-			if j.thing.port != 0 {
-				verb = "answers"
-			}
-			took := j.now().Sub(j.began)
-			if j.thing.port != 0 && j.known.Way.Kind != collect.WayProgram {
-				j.thing.machine.Look(ctx) // it is in the list there, too
-			}
-			return fmt.Sprintf("%s %s again after %s", name, verb, seconds(took)), nil
+			return true
 		}
 		select {
 		case <-ctx.Done():
+			return false
 		case <-late:
+			return false
 		case <-time.After(j.pause):
-			continue
 		}
-		return "", fmt.Errorf("%s was started, but isn't well after a minute. Its own log may say why", name)
 	}
 }
 

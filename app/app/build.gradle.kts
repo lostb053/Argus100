@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.lostb053.argus"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = maxOf(1, releaseParts[0] * 10_000 + releaseParts[1] * 100 + releaseParts[2])
         versionName = release
     }
@@ -70,16 +70,15 @@ kotlin {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.core:core-ktx:1.20.0")
-    implementation("androidx.security:security-crypto:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.github.mwiede:jsch:2.28.10")
@@ -88,8 +87,8 @@ dependencies {
     // Scans the agent's pairing code on the phone itself, without Google Play services.
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // Dragging the dashboard's cards.
-    implementation("sh.calvin.reorderable:reorderable:2.4.3")
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Applies the startup profiles Compose and friends ship, which sideloaded installs otherwise skip.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

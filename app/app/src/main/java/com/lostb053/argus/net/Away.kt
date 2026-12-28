@@ -8,6 +8,9 @@ enum class Away {
     /** The phone has no connection at all. */
     OFFLINE,
 
+    /** Android 17 and newer only let it reach the network it is on when somebody has allowed that. */
+    NOT_ALLOWED,
+
     /** It has reached its services through a VPN before, and that is off now. */
     VPN_OFF,
 
@@ -17,11 +20,12 @@ enum class Away {
     companion object {
         /**
          * Null when something [answered], or when silence means trouble: the VPN is on, or the phone is on a network
-         * it has reached its services from before.
+         * it has reached its services from before. [allowed] is whether Android lets it reach the network it is on.
          */
-        fun judge(answered: Boolean, online: Boolean, vpn: Boolean, home: Boolean, vpnWorked: Boolean): Away? = when {
+        fun judge(answered: Boolean, online: Boolean, vpn: Boolean, home: Boolean, vpnWorked: Boolean, allowed: Boolean = true): Away? = when {
             answered -> null
             !online -> OFFLINE
+            !allowed -> NOT_ALLOWED
             vpn || home -> null
             vpnWorked -> VPN_OFF
             else -> ELSEWHERE
@@ -39,6 +43,9 @@ enum class Away {
             val home = cfg.services.filter { atHome(cfg.host(it.hostId)) }
             return home.isEmpty() || home.any { st[it.id]?.online == true }
         }
+
+        /** Whether [cfg] has anything on a home network, or in a VPN, to look for. */
+        fun looksAtHome(cfg: Config): Boolean = cfg.hosts.any { h -> h.addresses.any { isPrivate(it.address) } }
 
         /** It has no address that the whole Internet can reach. */
         private fun atHome(host: Host?): Boolean = host != null && host.addresses.isNotEmpty() && host.addresses.all { isPrivate(it.address) }

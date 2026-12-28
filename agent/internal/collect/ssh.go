@@ -250,31 +250,14 @@ func (s *SSH) connectLocked(ctx context.Context) (*ssh.Client, error) {
 	return s.client, nil
 }
 
-// run executes a shell script and returns its stdout. A session that cannot be opened on
-// an existing connection usually means the connection died quietly (the host
-// rebooted, Wi-Fi changed), so it redials once before giving up. Opening the
-// session has its own time limit: on a connection whose other end vanished it
-// would otherwise wait for TCP to give up, which can take many minutes.
+// run executes a shell script and returns its stdout.
 func (s *SSH) run(ctx context.Context, script string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var sess *ssh.Session
-	for attempt := 0; ; attempt++ {
-		client, err := s.connectLocked(ctx)
-		if err != nil {
-			return "", err
-		}
-		_ = s.conn.SetDeadline(time.Now().Add(s.cfg.DialTimeout))
-		sess, err = client.NewSession()
-		if err == nil {
-			_ = s.conn.SetDeadline(time.Time{})
-			break
-		}
-		_ = s.dropLocked()
-		if attempt > 0 {
-			return "", &stageError{stageSession, err}
-		}
+	sess, err := s.sessionLocked(ctx)
+	if err != nil {
+		return "", err
 	}
 	defer func() { _ = sess.Close() }()
 
@@ -297,6 +280,37 @@ func (s *SSH) run(ctx context.Context, script string) (string, error) {
 	case <-ctx.Done():
 		_ = s.dropLocked()
 		return stdout.String(), ctx.Err()
+	}
+}
+
+// session opens a session for something that takes longer than others can wait.
+func (s *SSH) session(ctx context.Context) (*ssh.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessionLocked(ctx)
+}
+
+// sessionLocked opens a session. One that cannot be opened on
+// an existing connection usually means the connection died quietly (the host
+// rebooted, Wi-Fi changed), so it redials once before giving up. Opening the
+// session has its own time limit: on a connection whose other end vanished it
+// would otherwise wait for TCP to give up, which can take many minutes.
+func (s *SSH) sessionLocked(ctx context.Context) (*ssh.Session, error) {
+	for attempt := 0; ; attempt++ {
+		client, err := s.connectLocked(ctx)
+		if err != nil {
+			return nil, err
+		}
+		_ = s.conn.SetDeadline(time.Now().Add(s.cfg.DialTimeout))
+		sess, err := client.NewSession()
+		if err == nil {
+			_ = s.conn.SetDeadline(time.Time{})
+			return sess, nil
+		}
+		_ = s.dropLocked()
+		if attempt > 0 {
+			return nil, &stageError{stageSession, err}
+		}
 	}
 }
 

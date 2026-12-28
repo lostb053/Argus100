@@ -14,12 +14,6 @@
 # Vendored termux terminal emulator (cheap to keep, avoids surprises).
 -keep class com.termux.terminal.** { *; }
 
-# Tink (inside security-crypto) references optional annotation and HTTP classes.
--dontwarn com.google.errorprone.annotations.**
--dontwarn javax.annotation.**
--dontwarn com.google.api.client.**
--dontwarn org.joda.time.**
-
 # Config enums are persisted by name.
 -keepclassmembers enum com.lostb053.argus.** { *; }
 

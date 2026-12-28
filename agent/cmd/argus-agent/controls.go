@@ -38,6 +38,8 @@ func (c *cli) runs(args []string) error {
 	fs.Var(&logs, "log", "")
 	programOptions, own := fs.String("options", "", ""), fs.Bool("own", false, "")
 	restart, noLogs := fs.String("restart", "", ""), fs.Bool("no-logs", false, "")
+	byItself := fs.String("by-itself", "", "")
+	script, scriptName, noFix := fs.String("fix", "", ""), fs.String("fix-name", "", ""), fs.Bool("no-fix", false, "")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -61,17 +63,26 @@ func (c *cli) runs(args []string) error {
 		}
 		return c.showOptions(id)
 	}
+	do, err := whatByItself(*restart, *byItself)
+	if err != nil {
+		return err
+	}
+	if err := c.writeFix(id, &now, *script, *scriptName, *noFix, do == fix.AutoFix); err != nil {
+		return err
+	}
+	if do == fix.AutoFix {
+		o, err := ownFix(now, *scriptName)
+		if err != nil {
+			return err
+		}
+		do += o.ID
+	}
 	choice := *now.Choice
 	if len(rest) > 1 {
 		if err := choose(&choice, rest[1:]); err != nil {
 			return err
 		}
 		choice.Own, choice.Options = *own, *programOptions
-	}
-	if *restart != "" {
-		if choice.Auto, err = onOff(*restart); err != nil {
-			return err
-		}
 	}
 	if *noLogs {
 		choice.Logs = nil
@@ -80,7 +91,87 @@ func (c *cli) runs(args []string) error {
 	if err := c.c.do("PUT", controlPath(id), choice, &now); err != nil {
 		return err
 	}
+	if do != "" {
+		if err := c.c.do("POST", "/v1/fix", map[string]string{"key": "service:" + id, "do": do}, nil); err != nil {
+			return err
+		}
+		now = fix.Control{}
+		if err := c.c.do("GET", controlPath(id), nil, &now); err != nil {
+			return err
+		}
+	}
 	return c.showControl(rest[0], now)
+}
+
+// whatByItself reads -by-itself, and -restart, which is what it was called before
+// there were fixes.
+func whatByItself(restart, byItself string) (string, error) {
+	switch byItself {
+	case "restart":
+		return fix.AutoOn, nil
+	case "fix":
+		return fix.AutoFix, nil
+	case "off":
+		return fix.AutoOff, nil
+	case "":
+	default:
+		return "", errors.New("say -by-itself restart, fix or off")
+	}
+	if restart == "" {
+		return "", nil
+	}
+	on, err := onOff(restart)
+	if on {
+		return fix.AutoOn, err
+	}
+	return fix.AutoOff, err
+}
+
+// ownFix finds a fix of a service by its name, or the only one without that.
+func ownFix(now fix.Control, name string) (fix.PublicOwn, error) {
+	switch {
+	case len(now.Fixes) == 0:
+		return fix.PublicOwn{}, errors.New("this service has no fix; add one with -fix FILE -fix-name TEXT")
+	case name == "" && len(now.Fixes) == 1:
+		return now.Fixes[0], nil
+	case name == "":
+		var names []string
+		for _, o := range now.Fixes {
+			names = append(names, o.Name)
+		}
+		return fix.PublicOwn{}, fmt.Errorf("this service has several fixes, so say which: %s", strings.Join(names, ", "))
+	}
+	return byName(now.Fixes, name, func(o fix.PublicOwn) (string, string) { return o.ID, o.Name })
+}
+
+// writeFix adds, changes or removes a fix of a service. now is how it is, and then how
+// it is after that. With picked, a name alone says which one is run by itself.
+func (c *cli) writeFix(id string, now *fix.Control, file, name string, remove, picked bool) error {
+	switch {
+	case remove && (file != "" || picked), file != "" && name == "", file == "" && name != "" && !remove && !picked:
+		return fmt.Errorf("give -fix FILE and -fix-name TEXT, or -no-fix; %w", errUsage)
+	case remove:
+		o, err := ownFix(*now, name)
+		if err != nil {
+			return err
+		}
+		*now = fix.Control{} // what is gone isn't in the answer
+		return c.c.do("DELETE", controlPath(id)+"/fixes/"+o.ID, nil, now)
+	case file == "":
+		return nil
+	}
+	script, err := c.readScript(file)
+	if err != nil {
+		return err
+	}
+	o := fix.Own{ID: newID(), Name: name, Script: script}
+	for _, x := range now.Fixes {
+		if strings.EqualFold(x.Name, name) {
+			o.ID = x.ID
+		}
+	}
+	*now = fix.Control{}
+	return c.c.do("PUT", controlPath(id)+"/fixes/"+o.ID, o, now)
 }
 
 // choose reads "auto", or a kind and what it is.
@@ -131,6 +222,13 @@ func (c *cli) showControl(name string, now fix.Control) error {
 	}
 	if now.Auto {
 		c.say("  It is started by itself when it stops")
+	}
+	for _, o := range now.Fixes {
+		if o.ID == now.AutoFix {
+			c.say("  Its own fix: %s, run by itself, once, when it is down", o.Name)
+		} else {
+			c.say("  Its own fix: %s", o.Name)
+		}
 	}
 	for i, l := range now.Choice.Logs {
 		c.say("  Log %d: %s", i+1, l)

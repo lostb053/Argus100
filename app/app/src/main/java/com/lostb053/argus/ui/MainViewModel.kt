@@ -17,6 +17,7 @@ import com.lostb053.argus.net.Controls
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Eyes
 import com.lostb053.argus.net.Fix
+import com.lostb053.argus.net.CustomFix
 import com.lostb053.argus.net.Fixes
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.PairingCode
@@ -105,6 +106,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** What was asked for here, and how it goes. */
     private val _efforts = MutableStateFlow<Map<String, Effort>>(emptyMap())
     val efforts: StateFlow<Map<String, Effort>> = _efforts
+
+    /** The scripts that were run from here, by agent and key, and how that went: null for as long as they run. */
+    private val _runs = MutableStateFlow<Map<String, Outcome?>>(emptyMap())
+    val runs: StateFlow<Map<String, Outcome?>> = _runs
 
     private val _vpnStep = MutableStateFlow(VpnStep.IDLE)
     internal val vpnStep: StateFlow<VpnStep> = _vpnStep
@@ -196,6 +201,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 delay(SAID_MILLIS)
                 _efforts.update { it - eye.key }
             }
+        }
+    }
+
+    /** Has the agent with this ID run a [fix] that somebody wrote, and tells [onDone] whether that worked. */
+    fun run(agentId: String, fix: CustomFix, onDone: (Boolean) -> Unit) {
+        val agent = _config.value.services.firstOrNull { it.id == agentId } ?: return
+        val id = "$agentId/${fix.key}"
+        if (id in _runs.value && _runs.value[id] == null) return
+        viewModelScope.launch {
+            _runs.update { it + (id to null) }
+            val base = _status.value[agent.id]?.url
+            val outcome = if (base == null) Outcome(false, "The agent can't be reached right now.") else withContext(Dispatchers.IO) { Fixes.ask(base, agent, fix.key) }
+            _runs.update { it + (id to outcome) }
+            onDone(outcome.well)
+            refreshJob?.join() // it may have looked before
+            refresh()
         }
     }
 

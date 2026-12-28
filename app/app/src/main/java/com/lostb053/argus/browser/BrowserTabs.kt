@@ -1,5 +1,7 @@
 package com.lostb053.argus.browser
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
@@ -86,7 +88,7 @@ object BrowserTabs {
     fun persist(ctx: Context) {
         val a = JSONArray()
         tabs.forEach { a.put(JSONObject().put("id", it.id).put("url", it.url.value).put("title", it.title.value)) }
-        prefs(ctx).edit().putString("tabs", JSONObject().put("tabs", a).put("active", active.value ?: "").toString()).apply()
+        prefs(ctx).edit { putString("tabs", JSONObject().put("tabs", a).put("active", active.value ?: "").toString()) }
     }
 
     fun newTab(ctx: Context, url: String = ""): WebTab {
@@ -99,8 +101,8 @@ object BrowserTabs {
 
     /** Open [url] in an existing tab already showing that site, or a new tab. */
     fun openUrl(ctx: Context, url: String): WebTab {
-        val host = Uri.parse(url).let { "${it.host}:${it.port}" }
-        val existing = tabs.firstOrNull { !it.isEmpty && Uri.parse(it.url.value).let { u -> "${u.host}:${u.port}" } == host }
+        val host = url.toUri().let { "${it.host}:${it.port}" }
+        val existing = tabs.firstOrNull { !it.isEmpty && it.url.value.toUri().let { u -> "${u.host}:${u.port}" } == host }
         if (existing != null) { active.value = existing.id; persist(ctx); return existing }
         val empty = current()?.takeIf { it.isEmpty }
         if (empty != null) { load(ctx, empty, url); return empty }
@@ -161,7 +163,7 @@ object BrowserTabs {
                 val u = request.url
                 if (u.scheme == "http" || u.scheme == "https") return false
                 // Only after a tap, and only once a person agrees.
-                if (request.hasGesture()) leave.value = LeaveRequest(Uri.parse(view.url.orEmpty()).host ?: "This page", u)
+                if (request.hasGesture()) leave.value = LeaveRequest(view.url.orEmpty().toUri().host ?: "This page", u)
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { tab.url.value = url; tab.progress.floatValue = 0.1f }
@@ -196,7 +198,7 @@ object BrowserTabs {
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             try {
                 val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                val req = DownloadManager.Request(Uri.parse(url))
+                val req = DownloadManager.Request(url.toUri())
                     .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
                     .addRequestHeader("User-Agent", userAgent)
                     .setMimeType(mimeType)

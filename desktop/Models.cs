@@ -80,7 +80,11 @@ public sealed record NewestFile(string Name, DateTimeOffset Modified);
 public sealed record CheckMachine(string Name, bool Local);
 
 /// <summary>What the agent can start again, and what has to be run once so that it may start more.</summary>
-public sealed record FixList(bool On, List<Fix> Fixes, List<Allow> Allow);
+public sealed record FixList(bool On, List<Fix> Fixes, List<Allow> Allow, List<CustomFix> Custom, List<string> Machines);
+/// <summary>A fix that somebody wrote. Last is how it went the last time, since the agent was started.</summary>
+public sealed record CustomFix(string Id, string Name, string Host, string Script, string Key, bool Busy, Ran? Last);
+public sealed record Ran(DateTimeOffset At, bool Well, string Output);
+public sealed record CustomChange(string Name, string Host, string Script);
 /// <summary>Does is what is run for it. Denied means that the agent may not do that yet. Note says why nothing can be done.</summary>
 public sealed record Fix(string Key, string Name, string Host, string? Kind, string? Does, bool Denied, string? Note)
 {
@@ -96,13 +100,17 @@ public sealed record Fixed(string Text);
 /// <summary>What can be done with one service. State is running, stopped, or empty when that isn't known.</summary>
 public sealed record Controlled(
     string Key, bool On, string? Kind, string? Name, string Host, string? State, List<string> Do, bool Busy, bool Auto, bool CanAuto, bool GaveUp, string? Note,
-    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, bool TakeOver, List<QuickAction> Actions, bool NeedsKey);
+    List<LogName> Logs, Choice Choice, string? Does, Allow? Allow, bool TakeOver, List<QuickAction> Actions, bool NeedsKey,
+    List<OwnFixName>? Fixes = null, string? AutoFix = null, bool CanWrite = false);
+/// <summary>A fix that was written for one service. Can means that it can be run right now, and Ran is how it went the last time.</summary>
+public sealed record OwnFixName(string Id, string Name, bool Can, Ran? Ran);
+public sealed record OwnFix(string Id, string Name, string Script);
 public sealed record LogName(string Id, string Name);
 /// <summary>Something that the service itself can be asked to do.</summary>
 public sealed record QuickAction(string Id, string Label);
 /// <summary>How a service runs. Without a kind, the agent finds that out.</summary>
 public sealed record Choice(
-    string Kind, bool Auto, List<string>? Logs, string? Name = null, bool Own = false, string? Path = null, string? Options = null, string? Machine = null);
+    string Kind, bool Auto, List<string>? Logs, string? Name = null, bool Own = false, string? Path = null, string? Options = null, string? Machine = null, List<OwnFix>? Fixes = null);
 /// <summary>What there is on a machine that a service may be. What fits comes first.</summary>
 public sealed record Candidates(List<string> Kinds, List<Candidate> Programs, List<Candidate> Services, List<Candidate> Containers, List<string> Logs);
 public sealed record Candidate(string Name, string? Title, string? Path, bool Own, bool Runs, bool Fits);
@@ -177,10 +185,12 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(CheckChange))]
 [JsonSerializable(typeof(FixList))]
 [JsonSerializable(typeof(FixThis))]
+[JsonSerializable(typeof(CustomChange))]
 [JsonSerializable(typeof(AllowThis))]
 [JsonSerializable(typeof(Fixed))]
 [JsonSerializable(typeof(Controlled))]
 [JsonSerializable(typeof(Choice))]
+[JsonSerializable(typeof(OwnFix))]
 [JsonSerializable(typeof(Candidates))]
 [JsonSerializable(typeof(LogText))]
 [JsonSerializable(typeof(DoAction))]

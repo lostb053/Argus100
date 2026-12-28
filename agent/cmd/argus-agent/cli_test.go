@@ -136,6 +136,10 @@ func TestCheckCommands(t *testing.T) {
 
 func TestFixCommands(t *testing.T) {
 	run := testAgent(t)
+	script := filepath.Join(t.TempDir(), "clear.sh")
+	if err := os.WriteFile(script, []byte("rm -rf cache\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, step := range []struct {
 		args []string
 		want string // in the output, or in the error after "!"
@@ -156,11 +160,25 @@ func TestFixCommands(t *testing.T) {
 		{[]string{"runs", "shop", "magic", "x"}, "!argus-agent help"},
 		{[]string{"runs", "shop", "-restart", "maybe"}, "!on or off"},
 		{[]string{"runs", "shop", "-restart", "on"}, "by itself when it stops"},
+		{[]string{"runs", "shop", "-by-itself", "later"}, "!restart, fix or off"},
+		{[]string{"runs", "shop", "-by-itself", "fix"}, "!has no fix"},
+		{[]string{"runs", "shop", "-fix", script, "-fix-name", "Clear it"}, "!can't run a script on this machine"},
+		{[]string{"runs", "shop", "-fix-name", "Clear it"}, "!give -fix"},
+		{[]string{"runs", "shop", "-fix", script}, "!give -fix"},
+		{[]string{"runs", "shop", "-fix", script, "-no-fix"}, "!give -fix"},
+		{[]string{"runs", "shop", "-no-fix"}, "!has no fix"},
+		{[]string{"fix", "shop", "fix"}, "!has no fix"},
+		{[]string{"fix", "shop", "fix", "a", "b"}, "!argus-agent help"},
 		{[]string{"runs", "shop", "-log", "shop.log"}, "!not the whole path"},
 		{[]string{"runs", "shop", "-log", "/var/log/shop.log", "-log", "/x.log"}, "/x.log"},
 		{[]string{"runs", "shop", "-no-logs"}, "by itself when it stops"},
 		{[]string{"log", "shop"}, "!no log"},
 		{[]string{"compose", "x.yaml", "-host", "server"}, "!can't read files on this machine"},
+		{[]string{"fixes", "add", "Clear the cache"}, "!give a name"},
+		{[]string{"fixes", "add", "Clear the cache", filepath.Join(t.TempDir(), "none.sh")}, "!none.sh"},
+		{[]string{"fixes", "add", "Clear the cache", "-"}, "!write what it should run"},
+		{[]string{"fixes", "add", "Clear the cache", script, "-host", "nas"}, "!can't run a script on \"nas\""},
+		{[]string{"fixes", "remove", "Clear the cache"}, "!there is no"},
 		{[]string{"fixes", "off"}, "starts nothing again"},
 	} {
 		out, err := run("", step.args...)

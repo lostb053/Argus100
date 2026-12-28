@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <!-- Home-lab services are usually plain HTTP on the LAN or VPN. -->
-    <base-config cleartextTrafficPermitted="true">
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Home-lab services are usually plain HTTP on the LAN or VPN, or have a certificate that their owner made. -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="AcceptsUserCertificates,InsecureBaseConfiguration">
         <trust-anchors>
             <certificates src="system" />
             <certificates src="user" />

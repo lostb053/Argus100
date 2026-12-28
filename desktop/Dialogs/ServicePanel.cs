@@ -125,9 +125,66 @@ sealed class ServicePanel : UserControl
         }
         var buttons = Ui.Row(8, [.. c.Do.Select(Button)]);
         if (buttons.Children.Count > 0) runs.Children.Add(buttons);
-        if (c.CanAuto || c.Auto)
-            runs.Children.Add(Ui.Setting("Start it again by itself", c.GaveUp ? "Three tries didn't help, so Argus leaves it alone until it runs again." : "Ten seconds after it stops, three times at most. Not if you stop it here.",
-                Ui.Toggle("Start it again by itself", c.Auto, async on => await session.Client.Do(HttpMethod.Post, "/v1/fix", new FixThis(c.Key, on ? "auto-on" : "auto-off"), Json.Default.FixThis, Json.Default.Fixed))));
+        if (c.CanWrite || c.Fixes is { Count: > 0 }) runs.Children.Add(OwnFixes(c));
+        if (c.CanAuto || c.Auto || c.Fixes is { Count: > 0 }) runs.Children.Add(ByItself(c));
+        Rest();
+    }
+
+    // The fixes that were written for this service only.
+    StackPanel OwnFixes(Controlled c)
+    {
+        void Write(OwnFix? old) => CustomFixDialog.Edit(this, session, Service!, c.Host, old, Show);
+        var add = Ui.Button("Add a fix", () => Write(null), "small", Icons.Add);
+        add.IsVisible = c.CanWrite;
+        var all = Ui.Column(12, Ui.Setting("Its own fixes", "Scripts that get this service going again.", add));
+        foreach (var fix in c.Fixes ?? [])
+        {
+            var run = Ui.Button("Run", () => AskToRun(fix), "small", Icons.Play);
+            run.IsEnabled = fix.Can;
+            var change = Ui.Button("Change", () => Write(c.Choice.Fixes?.Find(f => f.Id == fix.Id)), "small");
+            AutomationProperties.SetName(run, "Run " + fix.Name);
+            AutomationProperties.SetName(change, "Change " + fix.Name);
+            all.Children.Add(Ui.Column(6, Ui.Setting(fix.Name, Text.Capital(CustomFixDialog.How(fix.Ran)), run, change), CustomFixDialog.Output(fix.Ran)));
+        }
+        return all;
+    }
+
+    void AskToRun(OwnFixName fix)
+    {
+        var c = control!;
+        Sheet.Ask(this, $"Run {fix.Name}?", $"Its script runs on {c.Host}.", "Run", () =>
+        {
+            _ = Do("fix", () => session.Client.Do(HttpMethod.Post, "/v1/fix", new FixThis(c.Key, "fix:" + fix.Id), Json.Default.FixThis, Json.Default.Fixed));
+            return Task.CompletedTask;
+        });
+    }
+
+    // One thing at most is done by itself.
+    StackPanel ByItself(Controlled c)
+    {
+        List<(string Name, string Word)> ways = [("Nothing", "auto-off")];
+        if (c.CanAuto || c.Auto) ways.Add(("Start it again", "auto-on"));
+        ways.AddRange((c.Fixes ?? []).Select(f => ("Run: " + f.Name, "auto-fix:" + f.Id)));
+        var byFix = !string.IsNullOrEmpty(c.AutoFix);
+        var now = byFix ? "auto-fix:" + c.AutoFix : c.Auto ? "auto-on" : "auto-off";
+        var about = now switch
+        {
+            _ when byFix => c.GaveUp ? "That fix didn't help, so Argus leaves it alone until it runs again." : "Once, as soon as it counts as down. Not if you stop it here.",
+            "auto-on" => c.GaveUp ? "Three tries didn't help, so Argus leaves it alone until it runs again." : "Ten seconds after it stops, three times at most. Not if you stop it here.",
+            _ => "Argus only tells you.",
+        };
+        var choice = new ComboBox { ItemsSource = ways.Select(w => w.Name).ToList(), SelectedIndex = ways.FindIndex(w => w.Word == now), MaxWidth = 240 };
+        choice.SelectionChanged += (_, _) => { if (choice.SelectedIndex >= 0) _ = Set(ways[choice.SelectedIndex].Word); };
+        AutomationProperties.SetName(choice, "When it goes down");
+        return Ui.Column(0, Ui.Setting("When it goes down", about, choice));
+    }
+
+    async Task Set(string word)
+    {
+        runs.IsEnabled = said.IsVisible = false;
+        try { await session.Client.Do(HttpMethod.Post, "/v1/fix", new FixThis(control!.Key, word), Json.Default.FixThis, Json.Default.Fixed); }
+        catch (Exception e) when (Sheet.Expected(e)) { Say(Sheet.Explain(e), false); }
+        await Load();
         Rest();
     }
 

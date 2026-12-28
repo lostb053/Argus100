@@ -1,7 +1,12 @@
 package com.lostb053.argus.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.lostb053.argus.net.Away
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.WireGuard
@@ -47,11 +54,28 @@ internal fun Overview(eyes: List<Eye>, away: Away?, mending: Mending, vm: MainVi
     }
     OverviewCard(eyes, headline(eyes, away), subline(eyes, away), asleep = away != null || status.isEmpty(), look, onOpen, Looking(days, vm::lookBack), mending) {
         if (away == Away.VPN_OFF || away == Away.ELSEWHERE && cfg.vpnTunnel.isNotBlank()) VpnSwitch(step, { turnOn(cfg.vpnTunnel) }, { setUp = true })
+        if (away == Away.NOT_ALLOWED) AllowButton(vm)
     }
     if (setUp) TunnelDialog(cfg.vpnTunnel, "Turn on", onDismiss = { setUp = false }) { name ->
         setUp = false
         vm.update(vm.config.value.copy(vpnTunnel = name))
         if (name.isNotEmpty()) turnOn(name)
+    }
+}
+
+/** Asks to reach the home network. Once Android no longer asks, because that was refused twice, it opens the app's settings. */
+@Composable
+private fun AllowButton(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val activity = LocalActivity.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.refresh()
+        else if (activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) == false) {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${ctx.packageName}".toUri()))
+        }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+        Button(onClick = { permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) { Text("Allow") }
     }
 }
 

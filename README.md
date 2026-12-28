@@ -16,7 +16,7 @@ You can use the app on its own. With the agent, you scan one QR code instead of 
 
 - **A hundred eyes.** Every service, machine, disk and container is a feather that lights up. It turns amber or red when something is wrong, and free places stay grey.
 - **Rewind.** Drag the waveform of the last day, week or month to see how everything was at that moment: what went down, came back, restarted or got an update. All of that is listed below it as well, and picking a line goes to that moment.
-- **Going again with one tap.** Start, restart or stop a service, or start it right from the alert. The agent finds out how your programs, system services and containers run, or you choose it yourself. If you like, it starts a service again 10 seconds after it stopped. All of this is off until you switch it on.
+- **Going again with one tap.** Start, restart or stop a service, or start it right from the alert. The agent finds out how your programs, system services and containers run, or you choose it yourself. If you like, it starts a service again 10 seconds after it stopped, or runs a script that you wrote for that service instead. All of this is off until you switch it on.
 - **Logs at hand.** Read the end of a container's log or of any log file from the service it belongs to, on the phone too.
 - **Trouble that makes no sound.** Argus tells you when an address no longer asks for a login, when a backup no longer gets new files, and when a disk will be full within a week.
 - **"Your VPN is off."** When you are out and can't reach home, the app says so instead of showing everything as down. With WireGuard, it can switch the tunnel on for you.
@@ -67,7 +67,7 @@ Both can update themselves from their settings, and show there what changed in e
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
-To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
+To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. You can also add [your own fixes](docs/agent.md#your-own-fixes) there: a name, and the script that is run for it. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
 
 Everything else about the agent is in [docs/agent.md](docs/agent.md).
 
@@ -94,7 +94,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 - The agent shares API and SSH keys with your phone only if you switch that on. They travel encrypted.
 - The agent starts, stops and restarts nothing until you allow that on its own computer. After that, only you and phones that scanned its code can ask it to. It starts something by itself only where you switched that on.
 - Logs travel to the phone encrypted, and only to phones that scanned its code.
-- The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional.
+- The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional. Android 17 and newer also ask whether Argus may find devices nearby: without that it can't reach anything on your home network.
 
 ## Building
 

@@ -30,6 +30,7 @@ type controlled struct {
 // and, only for requests from the agent's own computer:
 //
 //	PUT  /v1/controls/{id}             set how it runs, and where its logs are
+//	PUT  /v1/controls/{id}/fixes/{fix} write one of its own fixes; DELETE removes it
 //	GET  /v1/controls/{id}/options     what to choose from for that
 //	GET  /v1/controls/{id}/logs/{log}  one of the logs
 //	POST /v1/services/{id}/do          have it do something itself, such as a search
@@ -44,6 +45,16 @@ func (s Services) registerControls(handle, local func(string, http.HandlerFunc),
 			return
 		}
 		waiting(w, r, func(ctx context.Context) error { return s.Fixes.Choose(ctx, r.PathValue("id"), c) }, func() { s.control(w, r) })
+	})
+	local("PUT /v1/controls/{id}/fixes/{fix}", func(w http.ResponseWriter, r *http.Request) {
+		var o fix.Own
+		if readJSON(w, r, &o) {
+			o.ID = r.PathValue("fix")
+			waiting(w, r, func(context.Context) error { return s.Fixes.PutOwn(r.PathValue("id"), o) }, func() { s.control(w, r) })
+		}
+	})
+	local("DELETE /v1/controls/{id}/fixes/{fix}", func(w http.ResponseWriter, r *http.Request) {
+		waiting(w, r, func(context.Context) error { return s.Fixes.DeleteOwn(r.PathValue("id"), r.PathValue("fix")) }, func() { s.control(w, r) })
 	})
 	local("GET /v1/controls/{id}/options", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, r, func(ctx context.Context) (*collect.Options, error) { return s.Fixes.Options(ctx, r.PathValue("id")) })
@@ -137,7 +148,15 @@ func asking(key, what string) string {
 // do does what POST /v1/fix asks for.
 func (s Services) do(ctx context.Context, key, what, from string) (string, error) {
 	id, service := strings.CutPrefix(key, "service:")
-	if what != fix.AutoOn && what != fix.AutoOff {
+	text := ""
+	switch {
+	case what == fix.AutoOn:
+		text = "It is started again when it stops"
+	case what == fix.AutoOff:
+		text = "It is left alone when it stops"
+	case strings.HasPrefix(what, fix.AutoFix):
+		text = "Its fix is run once when it is down"
+	default:
 		text, err := s.Fixes.Do(ctx, key, what, from)
 		if err == nil && service {
 			s.Monitor.Refresh()
@@ -150,10 +169,6 @@ func (s Services) do(ctx context.Context, key, what, from string) (string, error
 	err := s.Fixes.Set(id, what)
 	if errors.Is(err, services.ErrNotFound) {
 		err = fix.ErrUnknown
-	}
-	text := "It is started again when it stops"
-	if what == fix.AutoOff {
-		text = "It is left alone when it stops"
 	}
 	return text, err
 }
