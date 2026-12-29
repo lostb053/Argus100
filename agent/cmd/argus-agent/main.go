@@ -115,6 +115,9 @@ func main() {
 		return
 	}
 	path := resolveConfig(*cfgPath, *trayMode)
+	if p, err := filepath.Abs(path); err == nil { // it is shown, and Windows starts it from elsewhere
+		path = p
+	}
 	if flag.NArg() > 0 {
 		if err := runCommand(path, flag.Args()); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, "argus-agent:", err)

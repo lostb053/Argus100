@@ -114,7 +114,7 @@ cd app && ./gradlew testDebugUnitTest lintRelease assembleRelease
 **Windows**
 
 - [ ] S10 from a WSL distribution. With Docker Desktop it is tested: a container gets no more than its login allows, and Windows itself still counts as local.
-- [ ] The window against a running agent: every page, dark and light.
+- [ ] The real window in the light look. In the dark one, every page was tried against a running agent, and the web page in both looks.
 - [ ] As a Windows service and from the tray: start, stop, "Let phones connect" with chosen networks.
 
 **Phone** (nothing on this branch has run on a real one)

@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,15 +20,24 @@ func TestRelays(t *testing.T) {
 	}
 }
 
+func over(c *conn, auth string) *http.Request {
+	r := request("127.0.0.1", auth, false)
+	return r.WithContext(context.WithValue(r.Context(), connKey{}, c))
+}
+
 // A container that comes with an address of this computer is not this computer.
 func TestContainersAreNotHere(t *testing.T) {
 	h := open(t, false)
 	for _, inside := range []bool{false, true} {
 		c := &conn{inside: inside}
 		c.once.Do(func() {})
-		r := request("127.0.0.1", token, false)
-		r = r.WithContext(context.WithValue(r.Context(), connKey{}, c))
-		l, v, err := h.ask(r)
+		l, v, err := h.ask(over(c, token))
+		for range guesses {
+			_, _, _ = h.ask(over(c, "guess"))
+		}
+		if _, _, many := h.ask(over(c, "guess")); errors.Is(many, ErrMany) != inside {
+			t.Errorf("inside %v, after many guesses: %v", inside, many)
+		}
 		if v.Here == inside || !v.Private || (err == nil) == inside || l.Manage == inside {
 			t.Errorf("inside %v: %+v, %+v, %v", inside, l, v, err)
 		}

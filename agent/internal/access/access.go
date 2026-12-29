@@ -255,7 +255,7 @@ func (k *Keeper) Enter(v Visit, kind Kind, name, with, key string) (Entry, Login
 	if !v.Private {
 		return Entry{}, Login{}, ErrPlain
 	}
-	if k.blocked(v.From) {
+	if !v.Here && k.blocked(v.From) {
 		return Entry{}, Login{}, ErrMany
 	}
 	byToken := kind == Browser && hmac.Equal([]byte(with), []byte(k.token))

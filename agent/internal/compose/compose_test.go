@@ -38,7 +38,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /anonymous
   tunnel:
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080", "[::1]:8080:8080"]
   loader:
     network_mode: "service:tunnel"
   hub:

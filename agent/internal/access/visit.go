@@ -179,7 +179,7 @@ func (k *Keeper) miss(from netip.Addr) {
 
 func (k *Keeper) blocked(from netip.Addr) bool {
 	w, now := k.wrong[from], k.now()
-	if w == nil || from.IsLoopback() {
+	if w == nil {
 		return false
 	}
 	w.at = slices.DeleteFunc(w.at, func(t time.Time) bool { return now.Sub(t) > window })

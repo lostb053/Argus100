@@ -179,7 +179,9 @@ func ports(list yaml.Node) []int {
 			}
 		}
 		for p := max(a, 1); p <= min(b, 65535); p++ {
-			out = append(out, p)
+			if !slices.Contains(out, p) { // it may be there for two addresses
+				out = append(out, p)
+			}
 		}
 	}
 	return out
