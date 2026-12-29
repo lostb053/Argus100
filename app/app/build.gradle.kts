@@ -11,7 +11,9 @@ val releaseParts = release.split(".").map { it.toInt() }
 
 android {
     namespace = "com.lostb053.argus"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.lostb053.argus"
