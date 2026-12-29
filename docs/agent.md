@@ -51,6 +51,8 @@ Listen on home network and VPN addresses only. The agent is not meant to be reac
 
 Don't put a reverse proxy or a tunnel to the outside on the agent's computer in front of it. To the agent, every visitor would then come from its own computer, where the token is enough to change everything. It refuses that where the proxy says that it is one, with a header such as `X-Forwarded-For`, but not every proxy does. An SSH tunnel for yourself is fine.
 
+Containers under Docker Desktop, and programs in WSL, reach the agent with an address of the computer itself. On Windows the agent looks up which program opened the connection, and doesn't count those as its own computer. They need a login like any other device. On Linux, a container that was given the computer's own network does count.
+
 ## What it reports
 
 For each host:

@@ -26,7 +26,7 @@ These are the owner's. Please don't undo them without asking.
 
 ## The audit and what was done
 
-L is logic, S is security, U is the interface. All are done on this branch except S10.
+L is logic, S is security, U is the interface. All are done on this branch.
 
 ### Logic
 
@@ -67,7 +67,9 @@ L is logic, S is security, U is the interface. All are done on this branch excep
 | S7 | "Let phones connect" listened on every network | You choose the networks, and a list that is there is kept |
 | S8 | "Fetch API keys" tried one login on every service | You tick the services first |
 | S9 | "Erase everything" left some things behind | Browser data and the uptime history go too |
-| S10 | Whether containers under Docker Desktop are treated like programs on the agent's own computer | **Open.** Being checked on Windows |
+| S10 | Containers under Docker Desktop counted as the agent's own computer | On Windows the agent looks up which program opened the connection, and containers need a login like any other device |
+
+The check of S10 turned up one more: wrong tokens under a made-up address could lock out a phone. A good login now always gets in.
 
 ### Interface
 
@@ -93,7 +95,7 @@ L is logic, S is security, U is the interface. All are done on this branch excep
 
 ## What was tested
 
-- **Agent:** all Go tests and golangci-lint on Linux. On Windows all tests passed but `TestSaveReplacesInOneStep`. The test itself was wrong there and has been changed, but not run again on Windows.
+- **Agent:** all Go tests and golangci-lint on Linux. On Windows all passed as well, before the change for S10.
 - **Window:** all 86 tests, dark and light, on Linux and on Windows.
 - **Phone:** all unit tests that need no running agent, lint, and the release build. `PinTest` passed against a running agent: pairing, the pinned certificate, and removal.
 - **Page:** tried in Chrome, dark, light and narrow. Looking back, checks, fixes, logs, adding a machine over SSH, access, codes, and a login that may only read.
@@ -111,8 +113,7 @@ cd app && ./gradlew testDebugUnitTest lintRelease assembleRelease
 
 **Windows**
 
-- [ ] `go test ./internal/config` again.
-- [ ] S10. If containers count as local, keep them out, for example with a secret that only the computer's own users can read.
+- [ ] `go test ./internal/access` with the change for S10, and a request from a real container and from WSL.
 - [ ] The window against a running agent: every page, dark and light.
 - [ ] As a Windows service and from the tray: start, stop, "Let phones connect" with chosen networks.
 
@@ -141,7 +142,7 @@ cd app && ./gradlew testDebugUnitTest lintRelease assembleRelease
 
 ## Before a release
 
-- [ ] Set the secret `RELEASE_SIGNING_KEY`. The public half is already in `agent/internal/update/release.pub`. A release stops without the secret.
+- [x] Set the secret `RELEASE_SIGNING_KEY`. The public half is in `agent/internal/update/release.pub`.
 - [ ] Keep the private half in a password manager as well. The owner also keeps the file on their computer.
 - [ ] Set the version and date at the top of `legal/PRIVACY.md`.
 - [ ] Take new pictures for `docs/pictures`.

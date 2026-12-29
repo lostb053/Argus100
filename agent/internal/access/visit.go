@@ -26,7 +26,7 @@ const (
 type Visit struct {
 	// From is the address of whoever asks, also behind a proxy that is trusted.
 	From netip.Addr
-	// Here is whether that is the agent's own computer.
+	// Here is whether that is the agent's own computer, and not a container on it.
 	Here bool
 	// Private is whether nobody on the way can read along, or somebody has said
 	// that this address may do without.
@@ -62,7 +62,7 @@ func (k *Keeper) Visit(r *http.Request) Visit {
 	// Behind a proxy on this computer, every visitor would look local.
 	v.Proxied = slices.ContainsFunc(forwarding, func(name string) bool { return len(r.Header.Values(name)) > 0 })
 	if !v.Proxied {
-		v.Here, v.Safe = own, v.Private
+		v.Here, v.Safe = own && !contained(r.Context()), v.Private
 		return v
 	}
 	if own || listed { // it can be believed
@@ -93,14 +93,19 @@ func (k *Keeper) Who(r *http.Request, v Visit) (Login, error) {
 		k.saveSeen(now)
 		return Login{ID: string(Shared), Kind: Shared, Name: "paired before"}, nil
 	}
-	if !v.Here && k.blocked(v.From) {
+	hash := hashOf(got)
+	i := slices.IndexFunc(k.s.Logins, func(l Login) bool { return hmac.Equal(l.Hash, hash) })
+	if !ok || got == "" {
+		i = -1
+	}
+	// A good login always gets in. Otherwise somebody behind the same address,
+	// or a program that makes one up, could lock out a phone.
+	if i < 0 && !v.Here && k.blocked(v.From) {
 		return Login{}, ErrMany
 	}
 	if !ok || got == "" {
 		return Login{}, ErrToken
 	}
-	hash := hashOf(got)
-	i := slices.IndexFunc(k.s.Logins, func(l Login) bool { return hmac.Equal(l.Hash, hash) })
 	if i < 0 {
 		if !v.Here && !slices.ContainsFunc(k.s.Forgotten, func(h []byte) bool { return hmac.Equal(h, hash) }) {
 			k.miss(v.From)

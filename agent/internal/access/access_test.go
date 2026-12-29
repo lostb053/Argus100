@@ -282,8 +282,11 @@ func TestWarnings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := h.ask(request("203.0.113.9", e.Token, true)); !errors.Is(err, ErrMany) {
+	if _, _, err := h.ask(request("203.0.113.9", "guess", true)); !errors.Is(err, ErrMany) {
 		t.Errorf("after many guesses: %v", err)
+	}
+	if _, _, err := h.ask(request("203.0.113.9", e.Token, true)); err != nil {
+		t.Errorf("a good login from there: %v", err)
 	}
 	if got := problems(h); got != "203.0.113.9 tried 10 wrong tokens" {
 		t.Errorf("got %q", got)
@@ -292,7 +295,7 @@ func TestWarnings(t *testing.T) {
 		t.Error("not dismissed")
 	}
 	h.now = h.now.Add(11 * time.Minute)
-	if _, _, err := h.ask(request("203.0.113.9", e.Token, true)); err != nil {
+	if _, _, err := h.ask(request("203.0.113.9", "guess", true)); !errors.Is(err, ErrToken) {
 		t.Errorf("later: %v", err)
 	}
 
