@@ -12,6 +12,7 @@ public sealed class Settings : Page
     readonly Pulse looking = new() { IsVisible = false };
     readonly TextBlock update = Ui.Label("", "muted small", wrap: true);
     readonly Button check;
+    readonly StackPanel daily = Ui.Column(0);
     readonly Border dockerCard;
     string? newVersion;
 
@@ -27,6 +28,7 @@ public sealed class Settings : Page
                 Ui.Setting("Restore from a backup", "Replaces what is here now. The old data is kept beside it.", Ui.Button("Restore", () => Try(RestoreFrom))))),
             Ui.Card(Ui.Column(18, Ui.Label("About", "heading"),
                 Spread(Ui.Column(2, Ui.Label("Updates", "", Palette.Ink), update), Ui.Button("Changelog", () => ChangelogDialog.Open(this, Session)), check),
+                daily,
                 Ui.Setting("Privacy", "What Argus keeps, and what it sends to whom.", Ui.Button("Privacy policy", () => PrivacyDialog.Open(this))),
                 Ui.Setting("Argus Agent is open source", "Free under the MIT licence.",
                     Ui.Button("Licences", Licences), Ui.Button("GitHub", () => Ui.Browse(this, "https://github.com/lostb053/Argus100"), icon: Icons.Out)))))));
@@ -73,6 +75,16 @@ public sealed class Settings : Page
             toggle.IsEnabled = !h.Fixed;
             docker.Children.Add(Ui.Setting(h.Name, h.Fixed ? "Switched on in the config." : string.IsNullOrEmpty(h.Error) ? "Lists its Docker containers." : Text.Sentence(h.Error), toggle));
         }
+
+        // An agent that can't update itself has no such switch.
+        daily.Children.Clear();
+        try
+        {
+            var on = (await c.Get("/v1/update/daily", Json.Default.Switch)).On;
+            daily.Children.Add(Ui.Setting("Look for updates once a day", "Asks GitHub, and says so when there is one. Nothing is installed by itself.",
+                Ui.Toggle("Look for updates once a day", on, yes => c.Do(HttpMethod.Put, "/v1/update/daily", new Switch(yes), Json.Default.Switch))));
+        }
+        catch (AgentException) { }
         dockerCard.IsVisible = docker.Children.Count > 0;
     }
 
@@ -161,7 +173,8 @@ public sealed class Settings : Page
                 update.Text = $"Installing {newVersion}…";
                 await Restarting(() => Session.Client.Do(HttpMethod.Post, "/v1/update", Json.Default.Installed));
                 update.Text = $"Updated to {newVersion}. Open this window again to see what is new in it.";
-                (newVersion, check.Content) = (null, "Check for updates");
+                newVersion = null;
+                Ui.Say(check, "Check for updates");
                 return;
             }
             update.Text = "Asking GitHub…";
@@ -170,7 +183,8 @@ public sealed class Settings : Page
             else
             {
                 update.Text = $"Version {r.Latest} is out.";
-                (newVersion, check.Content) = (r.Latest, "Install and restart");
+                newVersion = r.Latest;
+                Ui.Say(check, "Install and restart");
             }
         }
         catch
@@ -192,6 +206,11 @@ public sealed class Settings : Page
 
     public override void Refresh()
     {
-        if (update.Text == "" && Session.Status is { } s) update.Text = "You have version " + s.Agent.Version + ".";
+        if (Session.Status is not { } s) return;
+        if (update.Text == "") update.Text = "You have version " + s.Agent.Version + ".";
+        if (string.IsNullOrEmpty(s.Update) || newVersion is not null || !check.IsEnabled) return;
+        update.Text = $"Version {s.Update} is out.";
+        newVersion = s.Update;
+        Ui.Say(check, "Install and restart");
     }
 }

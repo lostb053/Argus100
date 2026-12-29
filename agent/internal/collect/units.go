@@ -47,6 +47,8 @@ type Unit struct {
 	// when the container is not running.
 	CPUPercent *float64 `json:"cpuPercent,omitempty"`
 	Memory     uint64   `json:"memory,omitempty"` // in bytes
+	// OutOfMemory means that this is what ended it.
+	OutOfMemory bool `json:"outOfMemory,omitempty"`
 }
 
 // UnitReader is implemented by collectors that can list containers and services.
@@ -62,6 +64,9 @@ var (
 
 const dockerFormat = "{{json .}}"
 
+// oomFormat names a container if it was ended because it ran out of memory.
+const oomFormat = "{{if .State.OOMKilled}}{{.Name}}{{end}}"
+
 // linuxUnitsScript lists every container if docker is set, every failed unit and the state of
 // the watched names, which config.Host.Watch limits to safe characters.
 func linuxUnitsScript(watch []string, docker bool) string {
@@ -71,6 +76,7 @@ func linuxUnitsScript(watch []string, docker bool) string {
   echo '@@nodocker'
 elif echo '@@docker'; timeout 8 docker ps -a --format '` + dockerFormat + `' 2>/dev/null; then
   echo '@@stats'; timeout 8 docker stats --no-stream --format '` + dockerFormat + `' 2>/dev/null
+  echo '@@oom'; timeout 8 docker ps -aq -f exited=137 2>/dev/null | head -50 | xargs -r timeout 8 docker inspect --format '` + oomFormat + `' 2>/dev/null
 else
   echo '@@dockerdown'
 fi
@@ -91,6 +97,7 @@ func parseLinuxUnits(out string, watch []string) ([]Unit, error) {
 		return nil, err
 	}
 	units, err := parseDocker(sec["docker"], sec["stats"], watch)
+	markOutOfMemory(units, sec["oom"])
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +140,17 @@ func parseDocker(ps, stats string, watch []string) ([]Unit, error) {
 	}
 	slices.SortFunc(units, func(a, b Unit) int { return strings.Compare(a.Name, b.Name) })
 	return units, nil
+}
+
+// markOutOfMemory reads the names from docker inspect with oomFormat.
+func markOutOfMemory(units []Unit, names string) {
+	for _, name := range strings.Fields(names) {
+		for i := range units {
+			if units[i].Kind == UnitDocker && units[i].Name == strings.TrimPrefix(name, "/") {
+				units[i].OutOfMemory = !units[i].Up
+			}
+		}
+	}
 }
 
 type dockerUse struct {

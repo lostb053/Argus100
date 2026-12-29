@@ -185,7 +185,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     sheetFor?.let { s ->
-        ServiceSheet(s, status[s.id], uptime[s.id], mend = { MendService(s, eyes, mending) }, runs = { HowItRuns(vm, s, mending) }, onDismiss = { sheetFor = null },
+        ServiceSheet(s, status[s.id], uptime[s.id], mend = { MendService(s, eyes, mending) }, runs = { HowItRuns(vm, s, mending); PausePart(vm, s, cfg.host(s.hostId)?.name) }, onDismiss = { sheetFor = null },
             onOpen = { url -> sheetFor = null; onOpenInTab(url) },
             onOpenExternal = ::openOutside,
             onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } })
@@ -397,6 +397,7 @@ private fun lineOf(st: ServiceStatus?, type: String): String = when {
     st == null -> Eyes.CHECKING
     st.hidden -> Eyes.HIDDEN
     !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { stateOf(st) }
+    st.certificate != null -> "certificate ${st.certificate}"
     st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
         .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }
     else -> st.via?.takeIf { it != AgentServices.VIA } ?: type
@@ -525,6 +526,7 @@ private fun aboutOf(s: Service, st: ServiceStatus?): String = listOfNotNull(
     st?.latencyMs?.let { "$it ms" },
     st?.httpCode?.takeIf { st.online }?.let { "HTTP $it" },
     if (st?.hidden == true) Eyes.HIDDEN else if (st?.online == false) st.error else null,
+    st?.certificate?.let { "its certificate $it" },
 ).joinToString(" · ")
 
 @Composable

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lostb053.argus.alerts.AlertWorker
+import com.lostb053.argus.alerts.Pauses
 import com.lostb053.argus.alerts.backgroundMinutes
 import com.lostb053.argus.data.Backup
 import com.lostb053.argus.data.History
@@ -440,6 +441,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _alerts = MutableStateFlow(store.alertsEnabled)
     val alerts: StateFlow<Boolean> = _alerts
+
+    private val _pauses = MutableStateFlow(store.pauses)
+    val pauses: StateFlow<Map<String, Long>> = _pauses
+
+    /** Has the phone say nothing about [key] for so many [hours], or go on when that is null. See Pauses. */
+    fun pause(key: String, hours: Int?) {
+        val now = System.currentTimeMillis()
+        store.pauses = Pauses.with(store.pauses, key, hours?.let { now + it * 3_600_000L }, now)
+        _pauses.value = store.pauses
+    }
 
     private val _updateCheck = MutableStateFlow(store.updateCheck)
     val updateCheck: StateFlow<Boolean> = _updateCheck

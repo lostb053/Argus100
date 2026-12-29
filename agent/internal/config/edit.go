@@ -141,6 +141,21 @@ func PutHost(raw []byte, h Host) ([]byte, error) {
 	}, h.Name)
 }
 
+// RenameHost gives a host another name.
+func RenameHost(raw []byte, from, to string) ([]byte, error) {
+	return editHosts(raw, func(hosts *yaml.Node, at int) error {
+		if at < 0 {
+			return ErrNoHost
+		}
+		n, err := node(to, false)
+		if err != nil {
+			return err
+		}
+		setKey(hosts.Content[at], "name", n)
+		return nil
+	}, from)
+}
+
 // ErrNoHost means the config has no host of that name.
 var ErrNoHost = errors.New("there is no such host")
 

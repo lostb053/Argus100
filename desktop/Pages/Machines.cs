@@ -14,6 +14,7 @@ public sealed class Machines : Page
 
     readonly ContentControl tabs = new(), body = new();
     readonly StackPanel edit = Ui.Row(6);
+    readonly Button pause;
     List<string> names = [];
     string? selected;
     MachineDetail? detail;
@@ -23,6 +24,8 @@ public sealed class Machines : Page
 
     public Machines(Session session) : base(session)
     {
+        pause = PauseDialog.Button(session, () => "machine:" + selected, () => selected ?? "");
+        edit.Children.Add(pause);
         edit.Children.Add(Ui.IconButton(Icons.Edit, "Change this machine", () => Try(async () => MachineDialog.Open(this, Session, Restarting, await Known(), selected))));
         edit.Children.Add(Ui.Button("Add a machine", Add, icon: Icons.Add));
         tabs.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
@@ -65,6 +68,7 @@ public sealed class Machines : Page
             });
             body.Content = detail;
         }
+        PauseDialog.Dress(pause, Session, "machine:" + m.Name);
         detail.Update(m, history);
         if (DateTime.UtcNow - readAt >= Every) _ = Read();
     }

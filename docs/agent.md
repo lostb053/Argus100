@@ -19,7 +19,7 @@ The token can come from the `ARGUS_AGENT_TOKEN` environment variable instead of 
 
 ### Updating
 
-**Settings > Updates** on the agent's page looks for a newer version on GitHub, installs it and restarts the agent. Nothing is looked up unless you click. The download has to match the release's checksum and start on your computer before it replaces the old program, which stays beside it as `.old` until the next start.
+**Settings > Updates** on the agent's page looks for a newer version on GitHub, installs it and restarts the agent. Nothing is looked up unless you click, or switch on the daily look there, and nothing is installed unless you say so. The download has to match the release's checksum and start on your computer before it replaces the old program, which stays beside it as `.old` until the next start.
 
 **Changelog**, beside it in the window, shows the notes of the latest 50 releases without leaving the window. They come from GitHub each time you open it.
 
@@ -62,7 +62,9 @@ For each host:
 - **Drive health** (SMART, every 30 minutes): the drive's own verdict, temperature, hours, wear, and replaced, unreadable or uncorrectable sectors. A drive that lost more sectors within a month is a warning. Sleeping drives are not woken.
 - **Containers and services** (every minute): Docker containers (where switched on), failed systemd units, and the services you name in `watch`.
 
-If a collection fails, the last good data is kept and marked: `ok: false`, the `error`, and `lastOkAt` saying how old it is.
+If a collection fails, the last good data is kept and marked: `ok: false`, the `error`, and `lastOkAt` saying how old it is. One miss is no problem yet; a second in a row is.
+
+The agent also notices what isn't there any more: a disk or drive that had been there for a day and is gone, a container that stopped with an error or ran out of memory, and containers or drives that it could read before and can't now. Where that is meant to be so, **Dismiss** takes it away for good, or `argus-agent dismiss`.
 
 ## API
 
@@ -153,6 +155,12 @@ You get one message when something becomes a problem and one when it is well aga
 
 Tokens and addresses are encrypted in the agent's database and are part of its backup. The agent can't tell you that its own computer is off or offline.
 
+### Quiet for a while
+
+**Pause** on a machine or a service says nothing about it for up to 24 hours and starts nothing on it again. What is still wrong after that is said then. In a terminal it is `argus-agent pause NAME 2h`, and `resume` ends it. Argus on the phone has a pause of its own, in the sheet of a service, for the alerts of that phone.
+
+When a machine is down, that is one problem, which names the services on it, and not one for each of them.
+
 ## Starting things again
 
 Switch on **Settings > Fixes** in the window, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
@@ -233,7 +241,7 @@ For each service you choose one of three, in the window, in a terminal, or on a 
 Services are checked once a minute, so it can take that much longer until the agent notices.
 
 - If the service still isn't well after that, Argus says so and leaves it alone. After it ran well for 10 minutes, the count begins anew.
-- What you stop in Argus stays off. So does what wasn't running when the agent started.
+- What you stop in Argus stays off. So does what wasn't running when the agent was last seen to watch it. After a restart of the computer, everything that ran before gets two minutes to come up by itself.
 - A container or service that runs but doesn't answer is restarted once it counts as down. A program is never ended by itself, unless a fix does that.
 
 ### Logs
@@ -286,6 +294,10 @@ Version 1.0 kept its data in three files. They are taken over at the first start
 **Settings > Show pairing code** shows a QR code with the agent's addresses, its token and a pairing secret. Scan it in Argus under **Settings > Scan agent code**.
 
 Argus also gets a terminal for each SSH host in `config.yaml`. Keys are not shared until you switch **Share keys** on. That covers the API keys and the SSH private keys the agent logs in with, so a paired phone can open those terminals without a password. It keeps its copy of an SSH key even after you revoke key access: to shut it out, remove that key from the host. Traffic to the agent is plain HTTP, so the keys are encrypted (AES-256-GCM, with a key derived from the pairing secret) and the secret is never sent over the network. Someone who picks up the token can read status and services, but not the keys, and cannot start or change anything. [Starting something again](#starting-things-again) takes the pairing secret as well, and everything else only works from the agent's own computer. To manage an agent on a machine without a screen, use a tunnel: `ssh -L 7781:127.0.0.1:7780 host`, then open `http://127.0.0.1:7781`. For that the agent has to listen on `127.0.0.1` too.
+
+## Its own log
+
+On Windows the agent writes to `argus-agent.log`, next to its data. At 5 MB it begins a new one and keeps the last as `argus-agent.log.old`. On Linux the journal has it.
 
 ## Reliability log
 

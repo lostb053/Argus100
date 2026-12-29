@@ -45,6 +45,8 @@ public sealed class AppTests
 
     static void Click(MainWindow w, string name) => Named<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+    static bool Has(MainWindow w, string button) => w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == button && b.IsEffectivelyVisible);
+
     static bool Says(MainWindow w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
 
     static JsonElement Body(FakeAgent agent, string request) => agent.Changes.Last(c => c.Request == request).Body;
@@ -890,6 +892,67 @@ public sealed class AppTests
         Click(w, "Changelog");
         await Until(() => Says(w, "The agent answered 404"));
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task PauseAndResume()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.OpenMachine("server");
+        await Until(() => Has(w, "Pause"));
+        Click(w, "Pause");
+        await Until(() => Says(w, "Pause server"));
+        await Picture(w, "pause");
+        Click(w, "Pause");
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/pauses"));
+        Assert.Equal(("machine:server", 60), (Body(agent, "POST /v1/pauses").GetProperty("key").GetString(), Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32()));
+        w.Open("Overview");
+        await Until(() => Says(w, "server is paused until"));
+        Click(w, "Resume server");
+        await Until(() => !Says(w, "server is paused until"));
+        Assert.Equal(0, Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32());
+    }
+
+    [AvaloniaFact]
+    public async Task DismissWhatIsMeantToBeGone()
+    {
+        using var agent = new FakeAgent { Gone = true };
+        var w = await Open(agent);
+        await Until(() => Says(w, "server /backup is gone"));
+        await Picture(w, "gone");
+        Click(w, "Dismiss");
+        await Until(() => !Says(w, "server /backup is gone"));
+        Assert.Equal("server:disk:/backup", Body(agent, "POST /v1/dismiss").GetProperty("key").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task DailyLookForUpdates()
+    {
+        using var agent = new FakeAgent { Update = "1.4.0" };
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Version 1.4.0 is out") && Says(w, "Look for updates once a day"));
+        Named<Button>(w, "Install and restart");
+        Named<ToggleSwitch>(w, "Look for updates once a day").IsChecked = true;
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/update/daily"));
+        Assert.True(Body(agent, "PUT /v1/update/daily").GetProperty("on").GetBoolean());
+    }
+
+    [AvaloniaFact]
+    public async Task RenameAMachine()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.OpenMachine("server");
+        await Until(() => Has(w, "Change this machine"));
+        Click(w, "Change this machine");
+        await Until(() => w.GetVisualDescendants().OfType<TextBox>().Any(t => t.Text == "server"));
+        w.GetVisualDescendants().OfType<TextBox>().First(t => t.Text == "server").Text = "box";
+        Click(w, "Save");
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/machines/server"));
+        var sent = Body(agent, "PUT /v1/machines/server");
+        Assert.Equal(("server", "box"), (sent.GetProperty("name").GetString(), sent.GetProperty("rename").GetString()));
     }
 }
 

@@ -13,9 +13,18 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
+import java.security.cert.CertificateExpiredException
+import java.security.cert.CertificateNotYetValidException
+import java.security.cert.X509Certificate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.X509TrustManager
 
 /** Reads a service's extra details into [out]. */
 private typealias Fetcher = (base: String, key: String, out: MutableList<Pair<String, String>>) -> Unit
@@ -31,6 +40,8 @@ data class ServiceStatus(
     val error: String? = null,
     /** It could not be seen from the network the phone is on, which says nothing about how it is. See [Away]. */
     val hidden: Boolean = false,
+    /** What is wrong with its certificate, such as "has expired". It is up all the same. */
+    val certificate: String? = null,
 ) {
     /** Something answered, even if only to say that it is broken. */
     val answered: Boolean get() = online || httpCode != null
@@ -54,6 +65,35 @@ object StatusChecker {
         .addNetworkInterceptor(KeyGuard)
         .build()
 
+    /**
+     * For a service whose certificate isn't trusted, only to see whether it answers. It never sends a key, and nothing
+     * that comes back is used but the status code.
+     */
+    private val lax: OkHttpClient by lazy {
+        @android.annotation.SuppressLint("CustomX509TrustManager")
+        val anyone = object : X509TrustManager {
+            @android.annotation.SuppressLint("TrustAllX509TrustManager")
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            @android.annotation.SuppressLint("TrustAllX509TrustManager")
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(anyone), null) }
+        client.newBuilder().sslSocketFactory(tls.socketFactory, anyone).hostnameVerifier { _, _ -> true }.build()
+    }
+
+    /** Why [e] says that a certificate isn't trusted, or null when it is about something else. */
+    internal fun distrust(e: Throwable): String? {
+        val causes = generateSequence(e) { it.cause }.take(8).toList()
+        return when {
+            causes.any { it is SSLPeerUnverifiedException } -> "is for another name"
+            causes.any { it is CertificateExpiredException } -> "has expired"
+            causes.any { it is CertificateNotYetValidException } -> "isn't valid yet"
+            causes.any { it is CertificateException || it is CertPathValidatorException } -> "isn't from anyone this phone trusts"
+            else -> null
+        }
+    }
+
     fun baseUrl(service: Service, address: String): String {
         val host = Resolver.stripHost(address).let { if (it.contains(":")) "[$it]" else it }
         val path = service.path.trim().trimEnd('/').let { if (it.isNotEmpty() && !it.startsWith("/")) "/$it" else it }
@@ -66,14 +106,17 @@ object StatusChecker {
         val addr = address ?: Resolver.pick(host, service.port, ssid).first
         if (addr == null) return@withContext ServiceStatus(false, error = "Host has no addresses")
         val base = baseUrl(service, addr.address)
-        val start = System.nanoTime()
-        try {
-            client.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
+        fun look(with: OkHttpClient, certificate: String?): ServiceStatus {
+            val start = System.nanoTime()
+            return with.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
                 val ms = (System.nanoTime() - start) / 1_000_000
                 val trouble = trouble(service, r.code)
-                val details = if (withDetails && trouble == null) detailsOrWhy(service, base) else emptyList()
-                ServiceStatus(trouble == null, r.code, ms, base, addr.label.ifBlank { addr.address }, details, trouble)
+                val details = if (withDetails && trouble == null && certificate == null) detailsOrWhy(service, base) else emptyList()
+                ServiceStatus(trouble == null, r.code, ms, base, addr.label.ifBlank { addr.address }, details, trouble, certificate = certificate)
             }
+        }
+        try {
+            try { look(client, null) } catch (e: SSLException) { look(lax, distrust(e) ?: throw e) }
         } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
             ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
         }

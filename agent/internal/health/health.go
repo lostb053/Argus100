@@ -55,6 +55,11 @@ type Problem struct {
 	Text  string `json:"text"`
 	// Fix is what the agent can do about it, if anything; see package fix.
 	Fix string `json:"fix,omitempty"`
+	// Dismiss means that it can be dismissed: it is about what was there before,
+	// and may be meant to be that way now.
+	Dismiss bool `json:"dismiss,omitempty"`
+	// Covers are the keys of the problems that this one is the reason for.
+	Covers []string `json:"covers,omitempty"`
 }
 
 // Problems lists hosts that are not reporting, memory or disks at CritPercent
@@ -81,6 +86,14 @@ func Problems(snaps []collect.Snapshot) []Problem {
 				// Its own key, so that being full is news again.
 				add("disk:"+d.Mount+":soon", l, "%s %s", d.Mount, why)
 			}
+		}
+		for _, n := range s.Notes {
+			about := n.Text
+			if n.Name != "" {
+				about = n.Name + " " + n.Text
+			}
+			add(n.Key, NoteLevel(n), "%s", about)
+			out[len(out)-1].Dismiss = true
 		}
 		for _, u := range s.Units {
 			if l, why := UnitLevel(u); l > OK {
@@ -170,6 +183,14 @@ func UnitLevel(u collect.Unit) (Level, string) {
 	return OK, ""
 }
 
+// NoteLevel judges what is missing or stopped.
+func NoteLevel(n collect.Note) Level {
+	if n.Serious {
+		return Crit
+	}
+	return Warn
+}
+
 // DriveName is what people call it.
 func DriveName(d collect.Drive) string {
 	if d.Model == "" {
@@ -230,6 +251,9 @@ func HostLevel(s collect.Snapshot) Level {
 			l = Warn
 		}
 		worst = max(worst, l)
+	}
+	for _, n := range s.Notes {
+		worst = max(worst, NoteLevel(n))
 	}
 	for _, u := range s.Units {
 		l, _ := UnitLevel(u)

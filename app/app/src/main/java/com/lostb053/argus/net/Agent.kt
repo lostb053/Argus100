@@ -75,6 +75,8 @@ data class UnitHealth(
 data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList(), val problems: List<Problem> = emptyList(),
     /** Fixes that somebody wrote on the agent's computer. */
     val custom: List<CustomFix> = emptyList(),
+    /** What it leaves alone for now, by the keys that problems have. It doesn't list the problems of those. */
+    val paused: Set<String> = emptySet(),
 )
 
 /** Talks to argus-agent (https://github.com/lostb053/Argus100). */
@@ -100,7 +102,7 @@ object Agent {
         val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
         return try {
             val hosts = parse(body)
-            Report(hosts, Eyes.parse(body), Check.parse(body), reported(body) ?: problems(hosts).map { Problem(it.key, it.value) }, CustomFix.parse(body))
+            Report(hosts, Eyes.parse(body), Check.parse(body), reported(body) ?: problems(hosts).map { Problem(it.key, it.value) }, CustomFix.parse(body), paused(body))
         } catch (e: org.json.JSONException) {
             android.util.Log.w("Argus", "argus-agent at $base sent an unreadable status", e)
             null
@@ -139,7 +141,12 @@ object Agent {
 
     /** The agent's own list of problems in the body of GET /v1/status, or null from an agent too old to send one. */
     fun reported(body: String): List<Problem>? =
-        JSONObject(body).optJSONArray("problems")?.objects()?.map { Problem(it.optString("key"), it.optString("text"), Way.from(it.optString("fix"))) }
+        JSONObject(body).optJSONArray("problems")?.objects()?.map { Problem(it.optString("key"), it.optString("text"), Way.from(it.optString("fix")), it.optJSONArray("covers").strings()) }
+
+    private fun paused(body: String): Set<String> =
+        JSONObject(body).optJSONArray("paused").objects().flatMap { it.optJSONArray("covers").strings() + it.optString("key") }.toSet()
+
+    private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
     private fun drive(d: JSONObject) = DriveHealth(
         name = d.optString("model").ifBlank { d.optString("device") },

@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/lostb053/Argus100/agent/internal/alert"
+	"github.com/lostb053/Argus100/agent/internal/calm"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,6 +20,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/pairing"
+	"github.com/lostb053/Argus100/agent/internal/roll"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -32,6 +35,14 @@ type Services struct {
 	Fixes *fix.Fixer
 	// Alerts may be nil, for none.
 	Alerts *alert.Sender
+	// Calm knows what is paused, and Roll what was there. Both may be nil.
+	Calm *calm.Keeper
+	Roll *roll.Book
+	// Broken says what doesn't work about the agent itself, in words that follow
+	// "Argus". Its own data matters most: without it, most of this is nil.
+	Broken []string
+	// News says which version is out that this one isn't, or nothing. It may be nil.
+	News func() string
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -50,8 +61,16 @@ type Services struct {
 // Problems lists what is wrong with the services and the checks.
 func (s Services) Problems() []health.Problem {
 	var out []health.Problem
+	for _, b := range s.Broken {
+		out = append(out, health.Problem{Key: fmt.Sprintf("agent:%d", len(out)), Level: health.Crit, Text: "Argus " + b})
+	}
+	if s.Fixes != nil {
+		if err := s.Fixes.Broken(); err != nil {
+			out = append(out, health.Problem{Key: "agent:fixes", Level: health.Warn, Text: "Argus lost part of its settings: " + err.Error()})
+		}
+	}
 	if s.Monitor != nil {
-		out = s.Monitor.Problems()
+		out = append(out, s.Monitor.Problems()...)
 	}
 	if s.Guard != nil {
 		out = append(out, s.Guard.Problems()...)
@@ -125,6 +144,7 @@ func (s Services) register(mux *http.ServeMux, token string) {
 	s.Docker.register(local)
 	s.registerChecks(local)
 	s.registerAlerts(local)
+	s.registerCalm(local)
 	s.registerFixes(handle, local)
 	s.Updates.register(mux, token)
 	s.Backups.register(local)

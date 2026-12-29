@@ -103,20 +103,19 @@ func (f *Fixer) PutOwn(id string, o Own) error {
 		return err
 	}
 	o.Host = t.machine.Name
-	f.mu.Lock()
-	c := f.chosen[id]
-	f.mu.Unlock()
-	fixes := slices.Clone(c.Fixes)
-	if slices.ContainsFunc(fixes, func(x Own) bool { return x.ID != o.ID && strings.EqualFold(x.Name, o.Name) }) {
-		return fmt.Errorf("this service has a fix called %s already", o.Name)
-	}
-	if i := slices.IndexFunc(fixes, func(x Own) bool { return x.ID == o.ID }); i >= 0 {
-		fixes[i] = o
-	} else if fixes = append(fixes, o); len(fixes) > maxOwn {
-		return fmt.Errorf("no more than %d fixes for one service", maxOwn)
-	}
-	c.Fixes = fixes
-	return f.setOwn(id, c, o.ID)
+	return f.changeOwn(id, o.ID, func(c *Choice) error {
+		fixes := slices.Clone(c.Fixes)
+		if slices.ContainsFunc(fixes, func(x Own) bool { return x.ID != o.ID && strings.EqualFold(x.Name, o.Name) }) {
+			return fmt.Errorf("this service has a fix called %s already", o.Name)
+		}
+		if i := slices.IndexFunc(fixes, func(x Own) bool { return x.ID == o.ID }); i >= 0 {
+			fixes[i] = o
+		} else if fixes = append(fixes, o); len(fixes) > maxOwn {
+			return fmt.Errorf("no more than %d fixes for one service", maxOwn)
+		}
+		c.Fixes = fixes
+		return nil
+	})
 }
 
 // DeleteOwn removes a fix. If it was the one that is run by itself, the service is
@@ -125,28 +124,33 @@ func (f *Fixer) DeleteOwn(id, own string) error {
 	if _, err := f.thing(id); err != nil {
 		return err
 	}
-	f.mu.Lock()
-	c := f.chosen[id]
-	f.mu.Unlock()
-	if c.own(own) == nil {
-		return errNoFix
-	}
-	c.Fixes = slices.DeleteFunc(slices.Clone(c.Fixes), func(x Own) bool { return x.ID == own })
-	if c.AutoFix == own {
-		c.AutoFix = ""
-	}
-	return f.setOwn(id, c, own)
+	return f.changeOwn(id, own, func(c *Choice) error {
+		if c.own(own) == nil {
+			return errNoFix
+		}
+		c.Fixes = slices.DeleteFunc(slices.Clone(c.Fixes), func(x Own) bool { return x.ID == own })
+		if c.AutoFix == own {
+			c.AutoFix = ""
+		}
+		return nil
+	})
 }
 
-// setOwn saves c, in which one fix is another now.
-func (f *Fixer) setOwn(id string, c Choice, own string) error {
-	if err := f.choose(map[string]Choice{id: c}); err != nil {
-		return fmt.Errorf("saving it: %w", err)
+// changeOwn saves another choice, in which one fix is another now.
+func (f *Fixer) changeOwn(id, own string, edit func(*Choice) error) error {
+	auto := ""
+	err := f.change(id, func(c *Choice) error {
+		err := edit(c)
+		auto = c.AutoFix
+		return err
+	})
+	if err != nil {
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.last, ranKey("service:"+id, own))
-	if c.AutoFix == own {
+	if auto == own {
 		delete(f.watched, id) // another script may help
 	}
 	return nil

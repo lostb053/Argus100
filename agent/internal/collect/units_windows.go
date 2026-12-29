@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -75,7 +76,26 @@ func (l *Local) containers(ctx context.Context) ([]Unit, error) {
 		}
 		return string(out)
 	})
-	return parseDocker(string(ps), stats, l.watch)
+	units, err = parseDocker(string(ps), stats, l.watch)
+	if err == nil {
+		markOutOfMemory(units, outOfMemory(ctx, exe, units))
+	}
+	return units, err
+}
+
+// outOfMemory asks about the containers that were killed, if any.
+func outOfMemory(ctx context.Context, exe string, units []Unit) string {
+	args := []string{"inspect", "--format", oomFormat}
+	for _, u := range units {
+		if strings.HasPrefix(u.Detail, "Exited (137)") && len(args) < 50 {
+			args = append(args, u.ID)
+		}
+	}
+	if len(args) == 3 {
+		return ""
+	}
+	out, _ := hidden(ctx, exe, args...).Output()
+	return string(out)
 }
 
 var serviceStates = map[uint32]string{

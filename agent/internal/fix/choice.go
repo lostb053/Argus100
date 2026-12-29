@@ -149,7 +149,7 @@ func (f *Fixer) loadChoices() {
 		err = json.Unmarshal(raw, &f.chosen)
 	}
 	if err != nil && !errors.Is(err, data.ErrNoSecret) {
-		// The rest works without, and the next choice replaces it.
+		f.chosenErr = fmt.Errorf("what was set for the services can't be read: %w", err)
 		f.log.Error("reading how services were set to run", "err", err)
 	}
 	if f.chosen == nil {
@@ -157,11 +157,36 @@ func (f *Fixer) loadChoices() {
 	}
 }
 
-// choose saves choices by the ID of their service, all of them or none.
-func (f *Fixer) choose(changed map[string]Choice) error {
+// Broken says what was saved but can't be read, if anything.
+func (f *Fixer) Broken() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return errors.Join(f.chosenErr, f.customErr)
+}
+
+// change saves another choice for one service.
+func (f *Fixer) change(id string, edit func(*Choice) error) error {
+	return f.choose(func(was map[string]Choice) (map[string]Choice, error) {
+		c := was[id]
+		err := edit(&c)
+		return map[string]Choice{id: c}, err
+	})
+}
+
+// choose saves choices by the ID of their service, all of them or none. edit makes
+// the new ones from those there are, which it must not change. Nobody else can
+// change one meanwhile.
+func (f *Fixer) choose(edit func(was map[string]Choice) (map[string]Choice, error)) error {
 	there := f.services.Now().Services
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.chosenErr != nil {
+		return f.chosenErr // or they would be replaced
+	}
+	changed, err := edit(f.chosen)
+	if err != nil {
+		return err
+	}
 	next := map[string]Choice{}
 	for _, s := range there { // those of deleted services go
 		c, ok := changed[s.ID]
@@ -177,7 +202,7 @@ func (f *Fixer) choose(changed map[string]Choice) error {
 		return err
 	}
 	if err := f.db.SetSecret(f.db, data.SecretChoices, raw); err != nil {
-		return err
+		return fmt.Errorf("saving it: %w", err)
 	}
 	f.saved.Ways = maps.Clone(f.saved.Ways) // find works with the one before
 	for id, c := range changed {

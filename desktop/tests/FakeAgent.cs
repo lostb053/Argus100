@@ -22,6 +22,8 @@ public sealed class FakeAgent : IDisposable
     /// <summary>A disk is above 80%, which is no problem yet.</summary>
     public bool Filling { get; init; }
     public bool Empty { get; init; }
+    /// <summary>A disk that was always there isn't any more.</summary>
+    public bool Gone { get; init; }
     /// <summary>An address stopped asking for a login, and a backup is late.</summary>
     public bool Ajar { get; init; }
     /// <summary>Nothing was set up to be checked yet.</summary>
@@ -34,6 +36,10 @@ public sealed class FakeAgent : IDisposable
     /// <summary>What a fix waits for.</summary>
     public Task Mending { get; set; } = Task.CompletedTask;
     bool mended;
+    /// <summary>What is left alone for now.</summary>
+    readonly List<object> paused = [];
+    bool dismissed, daily;
+    public string Update { get; set; } = "";
 
     public FakeAgent()
     {
@@ -111,6 +117,14 @@ public sealed class FakeAgent : IDisposable
         if (request == "PUT /v1/setup/network") Network = true;
         if (request == "PUT /v1/fixes") Mends = Changes.Last().Body.GetProperty("on").GetBoolean();
         if (request == "POST /v1/fix") mended = true;
+        if (request == "POST /v1/dismiss") dismissed = true;
+        if (request == "PUT /v1/update/daily") daily = Changes.Last().Body.GetProperty("on").GetBoolean();
+        if (request == "POST /v1/pauses")
+        {
+            paused.Clear();
+            var (key, minutes) = (Changes.Last().Body.GetProperty("key").GetString()!, Changes.Last().Body.GetProperty("minutes").GetInt32());
+            if (minutes > 0) paused.Add(new { key, name = key == "machine:server" ? "server" : "Sonarr", until = DateTimeOffset.Now.AddMinutes(minutes) });
+        }
         return request switch
         {
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
@@ -326,6 +340,7 @@ public sealed class FakeAgent : IDisposable
                 new { version = "1.1.0", published = "2026-12-22T22:01:13Z", newer = false, notes = "## What's Changed\r\n* Make one program for Windows by @someone in https://github.com/example/example/pull/4\r\n\r\n**Full Changelog**: https://github.com/example/example/compare/v1.0.0...v1.1.0" },
             },
         },
+        "GET /v1/update/daily" => new { on = daily },
         "GET /v1/update" => new { current = "1.1.0", latest = "1.2.0", newer = true, page = "https://example.com" },
         _ => null,
     };
@@ -360,9 +375,9 @@ public sealed class FakeAgent : IDisposable
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
         var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
-        var problems = Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
+        var problems = Gone && !dismissed ? [new { key = "server:disk:/backup", host = "server", level = "crit", text = "server /backup is gone", dismiss = true }] : Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
-        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes() };
+        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes(), paused, update = Update };
     }
 
     sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");

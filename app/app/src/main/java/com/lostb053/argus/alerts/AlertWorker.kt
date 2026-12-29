@@ -59,41 +59,73 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 async { s.id to StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false) }
             }.awaitAll().toMap()
 
-        val first = checkAll(cfg.services.map { it.id })
-        val down = first.filterValues { !it.online }.keys
-        // Re-check anything that looks down once, so a single dropped packet doesn't alert.
-        val all = if (down.isEmpty()) first else { delay(15_000); first + checkAll(down) }
+        // Whatever looks down is checked again, so that a single dropped packet doesn't alert. With everything silent it is
+        // more likely the connection, such as a VPN that is still starting, so that is given more time.
+        var all = checkAll(cfg.services.map { it.id })
+        for (wait in listOf(15_000L, 45_000L)) {
+            val down = all.filterValues { !it.online }.keys
+            if (down.isEmpty() || wait > 15_000 && down.size < all.size) break
+            delay(wait)
+            all = all + checkAll(down)
+        }
         val away = withContext(Dispatchers.IO) { WifiInfo.lookAround(applicationContext, store, cfg, all) }
         // What can't be seen from here says nothing about how it is.
         val status = Away.hide(away, cfg, all).filterValues { !it.hidden }
         val now = status.mapValues { it.value.online }
 
-        // If every service is unreachable, it is probably the connection: don't alert. With only agents set up there
-        // is nothing to compare with, but then something is wrong unless the phone is away from home.
-        if (now.values.none { it } && !(away == null && cfg.services.all { it.type == ServiceType.AGENT }))
-            return@coroutineScope Result.success()
+        // Away from home, silence from everything is the connection. On a network that worked before, it is an outage.
+        if (now.isEmpty() || away != null && now.values.none { it }) return@coroutineScope Result.success()
         History.record(applicationContext, now)
-        val before = store.lastStates()
-        if (!store.alertsEnabled) { store.saveStates(before + now); return@coroutineScope Result.success() }
-
-        val names = cfg.services.associate { it.id to it.name }
-        val wentDown = now.filter { (id, up) -> !up && before[id] != false }.keys
-        val cameBack = now.filter { (id, up) -> up && before[id] == false }.keys
-        fun named(ids: Set<String>) = ids.mapNotNull { names[it] }.joinToString()
-        store.saveStates(before.filterKeys { it in names } + now)
-        val agents = Said(cfg, AgentServices.fromCache(store.agentCache), readAgents(cfg, status))
-        val fixes = wentDown.mapNotNull { agents.fixes["${Eye.SERVICE}:$it"] }
-        if (wentDown.isNotEmpty()) notify(applicationContext, 1, "Down: ${named(wentDown)}", "${now.count { it.value }}/${now.size} services online", FixWorker.labels(fixes))
-        if (cameBack.isNotEmpty()) notify(applicationContext, 2, "Back up: ${named(cameBack)}", "${now.count { it.value }}/${now.size} services online")
-        healthAlerts(store, agents)
+        if (!store.alertsEnabled) { store.saveStates(store.lastStates() + now); return@coroutineScope Result.success() }
+        speak(store, cfg, now, Said(cfg, AgentServices.fromCache(store.agentCache), readAgents(cfg, status), now))
         Result.success()
     }
 
+    /** Says what is new, each thing in a notification of its own. */
+    private fun speak(store: Store, cfg: Config, now: Map<String, Boolean>, agents: Said) {
+        val names = cfg.services.associate { it.id to it.name }
+        // Those of the agents, too.
+        val paused = AgentServices.merge(cfg, agents.catalogs).config.services.filter { Pauses.covers(store.pauses, it, System.currentTimeMillis()) }.map { it.id }.toSet()
+        val services = Rounds.services(store.lastStates(), now, paused + agents.covered, names.keys)
+        val problems = Rounds.problems(store.lastProblems(), agents.said(paused))
+        store.saveStates(services.states)
+        store.saveProblems(problems.open)
+
+        val online = "${now.count { it.value }} of ${now.size} services online"
+        if (services.down.size > 1 && now.values.none { it }) {
+            say(applicationContext, EVERYTHING, "Nothing answers", "All of them went silent at once: ${services.down.mapNotNull { names[it] }.joinToString()}")
+        } else {
+            services.down.forEach { id -> say(applicationContext, id, "${names[id]} is down", online, agents.fixes["${Eye.SERVICE}:$id"]) }
+        }
+        if (now.values.any { it }) NotificationManagerCompat.from(applicationContext).cancel(numberOf(EVERYTHING))
+        services.back.forEach { id -> say(applicationContext, id, "${names[id]} is back up", online) }
+        problems.fresh.forEach { (key, text) -> say(applicationContext, key, text.replaceFirstChar { it.uppercase() }, "Found by ${agents.nameOf(key)}", agents.fixes.values.firstOrNull { it.id == key }) }
+        problems.over.forEach { (key, text) -> say(applicationContext, key, "Over: $text", "Found by ${agents.nameOf(key)}") }
+    }
+
     /** What the agents said this time, by their ID, and what they can start again. Null for one that couldn't be read. */
-    private data class Said(val cfg: Config, val catalogs: Map<String, AgentCatalog>, val reports: Map<String, Report?>) {
+    private data class Said(val cfg: Config, val catalogs: Map<String, AgentCatalog>, val reports: Map<String, Report?>, val up: Map<String, Boolean>) {
         /** By the key of its feather, and only from agents that let this phone do it. */
         val fixes: Map<String, Fix> = Fixes.all(cfg, catalogs, reports.mapNotNull { (id, r) -> r?.let { id to it } }.toMap())
             .filterValues { f -> f.way != Way.BUSY && cfg.services.any { it.id == f.agent && it.pairing.isNotBlank() } }
+
+        private fun twins(agent: String): Map<String, String> = catalogs[agent]?.let { AgentServices.twins(cfg, it) }.orEmpty()
+
+        /** The phone's services that an agent says enough about. */
+        val covered: Set<String> = reports.flatMap { (id, r) ->
+            val keys = r?.let(Rounds::covered).orEmpty()
+            twins(id).filterValues { "${Eye.SERVICE}:$it" in keys }.keys
+        }.toSet()
+
+        /** All agents that this phone has a token for, but for those that are [paused]. */
+        fun said(paused: Set<String>): Map<String, Rounds.Said> = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.associate { s ->
+            // Services also set up on the phone have their own check.
+            val report = reports[s.id].takeIf { s.id !in paused }
+            val here = paused.filter { it.startsWith("${s.id}:") }.map { "${Eye.SERVICE}:${it.substringAfter(':')}" }
+            s.id to Rounds.Said(s.name, report?.copy(paused = report.paused + here), twins(s.id).values.map { "${Eye.SERVICE}:$it" }.toSet(), reachable = up[s.id] == true && s.id !in paused)
+        }
+
+        fun nameOf(key: String): String = cfg.services.firstOrNull { key.startsWith("${it.id}/") }?.name ?: "the agent"
     }
 
     private suspend fun readAgents(cfg: Config, status: Map<String, ServiceStatus>): Map<String, Report?> =
@@ -115,26 +147,6 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         notify(applicationContext, 5, "Argus $latest is out", "Install it under Settings, About")
     }
 
-    /** Notifies when an Argus Agent reports a new problem (a host, disk, drive, container or service in trouble) or one clears. */
-    private fun healthAlerts(store: Store, agents: Said) {
-        if (agents.reports.isEmpty()) return
-        val problems = linkedMapOf<String, String>()
-        agents.reports.forEach { (id, report) ->
-            // An agent we couldn't read tells us nothing: keep the old state rather than announce everything as cleared.
-            if (report == null) return
-            // Services also set up on the phone have had their own check above.
-            val own = agents.catalogs[id]?.let { AgentServices.twins(agents.cfg, it).values.map { s -> "${Eye.SERVICE}:$s" } }.orEmpty()
-            report.problems.filter { it.key !in own }.forEach { problems["$id/${it.key}"] = it.text }
-        }
-        val before = store.lastHealth()
-        val fresh = problems.filterKeys { it !in before }
-        val cleared = before.count { it !in problems }
-        store.saveHealth(problems.keys)
-        val fixes = agents.fixes.values.filter { it.id in fresh }
-        if (fresh.isNotEmpty()) notify(applicationContext, 3, "Problem: ${fresh.values.joinToString()}", "${problems.size} open issue(s)", FixWorker.labels(fixes))
-        else if (cleared > 0 && problems.isEmpty()) notify(applicationContext, 4, "Everything back to normal", "No open issues")
-    }
-
     companion object {
         private const val WORK = "argus-alerts"
         private const val CHANNEL = "status"
@@ -149,12 +161,26 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
         }
 
+        private const val GROUP = "problems"
+        private const val SUMMARY = 3
+        private const val EVERYTHING = "everything"
+
+        /** The number of the notification about [key]. Those of the other alerts, and of FixWorker, are lower. */
+        private fun numberOf(key: String): Int = 1_000_000 + (key.hashCode() and 0xFFFFF)
+
+        /** One notification for each thing: that it is over takes the place of what was wrong. Several are folded into one. */
+        private fun say(ctx: Context, key: String, title: String, text: String, fix: Fix? = null) {
+            notify(ctx, numberOf(key), title, text, FixWorker.labels(listOfNotNull(fix)), GROUP)
+            show(ctx, SUMMARY, builder(ctx, "Argus", "Several things changed").setGroup(GROUP).setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setAutoCancel(true).build())
+        }
+
         /** As many buttons as Android shows in a notification. */
         private const val BUTTONS = 3
 
         /** With [fixes] there is a button for each, which starts it again. */
-        fun notify(ctx: Context, id: Int, title: String, text: String, fixes: List<Pair<String, Fix>> = emptyList()) {
-            val b = builder(ctx, title, text).setAutoCancel(true).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        fun notify(ctx: Context, id: Int, title: String, text: String, fixes: List<Pair<String, Fix>> = emptyList(), group: String? = null) {
+            val b = builder(ctx, title, text).setGroup(group).setAutoCancel(true).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             fixes.take(BUTTONS).forEach { (label, fix) -> b.addAction(FixWorker.button(ctx, label, fix, id.takeIf { fixes.size == 1 })) }
             show(ctx, id, b.build())
         }

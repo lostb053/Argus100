@@ -42,6 +42,9 @@ var ErrUnknown = errors.New("there is no such way to send alerts")
 type Scene struct {
 	Problems []health.Problem
 	Eyes     []eyes.Eye
+	// Doubtful are the keys of problems whose reason may turn out to be another
+	// one, so they have to wait a little.
+	Doubtful map[string]bool
 	// Machines names all of them, also those that were not read yet.
 	Machines []string
 }
@@ -236,7 +239,7 @@ func (s *Sender) Run(ctx context.Context) {
 // Look tells every channel what it doesn't know yet.
 func (s *Sender) Look(ctx context.Context) {
 	now, scene := s.now(), s.look()
-	due := s.due(scene.Problems, now)
+	due := s.due(scene, now)
 	s.mu.Lock()
 	on := map[string]Channel{}
 	for k, c := range s.channels {
@@ -260,16 +263,16 @@ func own(key string) bool {
 }
 
 // due returns the problems that have lasted long enough.
-func (s *Sender) due(all []health.Problem, now time.Time) []health.Problem {
-	since := make(map[string]time.Time, len(all))
+func (s *Sender) due(scene Scene, now time.Time) []health.Problem {
+	since := make(map[string]time.Time, len(scene.Problems))
 	var out []health.Problem
-	for _, p := range all {
+	for _, p := range scene.Problems {
 		first, ok := s.since[p.Key]
 		if !ok {
 			first = now
 		}
 		since[p.Key] = first
-		if own(p.Key) || now.Sub(first) >= s.hold {
+		if own(p.Key) && !scene.Doubtful[p.Key] || now.Sub(first) >= s.hold {
 			out = append(out, p)
 		}
 	}
@@ -350,7 +353,7 @@ func (s Scene) readable(key string, seen map[string]eyes.Eye) bool {
 
 // eyeOf returns the key of the eye that sees the problem with this key.
 func eyeOf(key string) string {
-	for _, end := range []string{":down", ":mem"} {
+	for _, end := range []string{":down", ":mem", ":unread:units", ":unread:drives"} {
 		if host, ok := strings.CutSuffix(key, end); ok && !own(key) && !strings.Contains(host, ":") {
 			return host + ":" + eyes.KindMachine
 		}

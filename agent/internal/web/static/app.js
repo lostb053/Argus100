@@ -99,7 +99,8 @@ function hostCard(h) {
       el("span", { class: "host-name" }, h.name),
       routeBadges(h),
       el("span", { class: "spacer" }),
-      info.uptimeSec ? el("span", { class: "uptime" }, `up ${uptime(info.uptimeSec)}`) : null),
+      info.uptimeSec ? el("span", { class: "uptime" }, `up ${uptime(info.uptimeSec)}`) : null,
+      pauseButton(`machine:${h.name}`, h.name)),
     sub ? el("p", { class: "sub" }, sub) : null,
     meters.length ? el("div", { class: "meters" }, meters) : null,
     driveList(h),
@@ -272,6 +273,49 @@ function showView() {
   }
 }
 
+// What is left alone for now, as in the status.
+let paused = [];
+
+function renderProblems(problems) {
+  const list = $("#problems");
+  // The buttons stay as they are unless something changed, to keep the focus.
+  const now = JSON.stringify([problems, paused, catalog.canManage]);
+  if (list.dataset.shown === now) return;
+  list.dataset.shown = now;
+  list.replaceChildren(
+    ...problems.map((p) => el("li", { class: p.level }, el("span", {}, p.text),
+      p.dismiss && catalog.canManage ? button("Dismiss", "ghost small", () => change("/v1/dismiss", { key: p.key }), `Dismiss: ${p.text}`) : null)),
+    ...paused.map((p) => el("li", { class: "muted" }, el("span", {}, `${p.name} is paused until ${clock(p.until)}`),
+      catalog.canManage ? button("Resume", "ghost small", () => change("/v1/pauses", { key: p.key, minutes: 0 }), `Resume ${p.name}`) : null)));
+}
+
+function clock(time) {
+  return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+async function change(path, body) {
+  try { await api("POST", path, body); } catch (e) { alert(e.message); }
+  await load();
+}
+
+function pauseButton(key, name) {
+  if (!catalog.canManage || paused.some((p) => p.key === key)) return null;
+  return button("Pause", "ghost small", () => pauseDialog(key, name), `Pause ${name}`);
+}
+
+function pauseDialog(key, name) {
+  const minutes = select([["60", "One hour"], ["240", "4 hours"], ["480", "8 hours"], ["1440", "24 hours"]], "60");
+  openDialog({
+    title: `Pause ${name}`,
+    content: [el("p", { class: "hint" }, "For when you work on it. Argus says nothing about it and starts nothing again until then."), field("For", minutes)],
+    save: "Pause",
+    onSave: async () => {
+      await api("POST", "/v1/pauses", { key, minutes: Number(minutes.value) });
+      void load();
+    },
+  });
+}
+
 function badge(text, cls) {
   return el("span", { class: `badge ${cls || ""}` }, text);
 }
@@ -285,8 +329,10 @@ function render(status) {
       problems === 0 ? badge(`All ${hosts.length} healthy`, healthy === hosts.length ? "ok" : "warn") :
         badge(`${problems} issue${problems === 1 ? "" : "s"} · ${healthy}/${hosts.length} healthy`, "bad"),
     badge(`v${status.agent.version}`),
+    status.update ? badge(`${status.update} is out`, "sky") : "",
     badge(`updated ${new Date().toLocaleTimeString()}`));
-  $("#problems").replaceChildren(...status.problems.map((p) => el("li", { class: p.level }, p.text)));
+  paused = status.paused || [];
+  renderProblems(status.problems);
   $("#host-count").textContent = `${healthy}/${hosts.length}`;
   $("#hosts").replaceChildren(...hosts.map(hostCard));
   $("#login").hidden = true;
@@ -304,6 +350,7 @@ function showLogin(message) {
   $("#forget").hidden = true;
   $("#badges").replaceChildren();
   $("#problems").replaceChildren();
+  delete $("#problems").dataset.shown;
   $("#login-error").textContent = message || "";
   $("#token").focus();
 }

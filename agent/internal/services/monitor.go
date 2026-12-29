@@ -67,7 +67,7 @@ type Monitor struct {
 	// lax takes any certificate. It only ever asks for a front page, and never
 	// sends a key.
 	lax *http.Client
-	now    func() time.Time
+	now func() time.Time
 
 	mu     sync.RWMutex
 	status map[string]Status

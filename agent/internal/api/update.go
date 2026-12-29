@@ -21,12 +21,16 @@ type Updates struct {
 	// Install returns the new version, which runs after Restart.
 	Install func(context.Context) (string, error)
 	Restart func()
+	// Daily is whether the agent looks for a new version by itself. Both may be nil.
+	Daily    func() bool
+	SetDaily func(on bool) error
 }
 
 // register adds, only for requests from the agent's own computer:
 //
 //	GET  /v1/update     the latest release, asked from GitHub
 //	POST /v1/update     install it and restart
+//	GET  /v1/update/daily  whether it looks for one by itself; PUT changes that
 //	GET  /v1/changelog  the notes of the latest releases, asked from GitHub
 func (u Updates) register(mux *http.ServeMux, token string) {
 	if u.Check == nil {
@@ -34,6 +38,22 @@ func (u Updates) register(mux *http.ServeMux, token string) {
 	}
 	var installing sync.Mutex
 	mux.Handle("GET /v1/update", requireToken(token, onlyLocal(fromGitHub(u.Check))))
+	if u.Daily != nil {
+		mux.Handle("GET /v1/update/daily", requireToken(token, onlyLocal(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]bool{"on": u.Daily()})
+		})))
+		mux.Handle("PUT /v1/update/daily", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if !readJSON(w, r, &in) {
+				return
+			}
+			if err := u.SetDaily(in.On); err != nil {
+				fail(w, http.StatusInternalServerError, "that could not be saved; see the agent's log")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]bool{"on": in.On})
+		})))
+	}
 	mux.Handle("GET /v1/changelog", requireToken(token, onlyLocal(fromGitHub(u.Changelog))))
 	mux.Handle("POST /v1/update", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
 		if !installing.TryLock() {

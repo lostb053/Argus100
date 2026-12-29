@@ -27,6 +27,7 @@ async function loadServices() {
     if (catalog.canManage && !types.length) types = (await api("GET", "/v1/manage")).types;
     if (catalog.canManage && !askingDrives) renderDriveReader(await api("GET", "/v1/drive-reader"));
     if (catalog.canManage && !switchingDocker) renderDocker((await api("GET", "/v1/docker")).hosts);
+    if (catalog.canManage) void renderDaily();
     if (catalog.canManage) renderAlerts((await api("GET", "/v1/alerts")).channels);
     renderServices();
     renderSettings();
@@ -77,6 +78,7 @@ function serviceCard(s) {
       s.hasKey ? el("span", { class: "badge" }, s.keepKey ? "key, not shared" : "key") : null,
       el("span", { class: "spacer" }),
       catalog.canManage ? moveButtons("services", catalog.services.filter((x) => x.host === s.host), s) : null,
+      pauseButton(`service:${s.id}`, s.name),
       catalog.canManage ? button("Edit", "ghost small", () => serviceDialog(s), `Edit ${s.name}`) : null),
     el("p", { class: "sub mono" }, serviceFacts(s)),
     u ? uptimeBar(u) : null,
@@ -156,6 +158,19 @@ async function setDocker(host, box) {
   try { await api("PUT", `/v1/docker/${encodeURIComponent(host)}`, { on: box.checked }); } catch (e) { alert(e.message); }
   switchingDocker = false;
   void loadServices();
+}
+
+// Not every agent can update itself, and then this one has no switch either.
+async function renderDaily() {
+  try {
+    $("#daily").checked = (await api("GET", "/v1/update/daily")).on;
+    $("#daily-row").hidden = false;
+  } catch { $("#daily-row").hidden = true; }
+}
+
+async function setDaily(ev) {
+  try { await api("PUT", "/v1/update/daily", { on: ev.target.checked }); } catch (e) { alert(e.message); }
+  void renderDaily();
 }
 
 async function setDriveReader(ev) {

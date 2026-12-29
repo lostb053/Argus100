@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -238,31 +237,33 @@ func (f *Fixer) UseCompose(ctx context.Context, file ComposeFile, matches []Comp
 	if err != nil {
 		return err
 	}
-	f.mu.Lock()
-	was := maps.Clone(f.chosen)
-	f.mu.Unlock()
+	err = f.choose(func(was map[string]Choice) (map[string]Choice, error) { return f.fromCompose(file, read, matches, was) })
+	if err != nil {
+		return err
+	}
+	f.find(ctx, false)
+	return nil
+}
+
+func (f *Fixer) fromCompose(file ComposeFile, read *Composed, matches []ComposeMatch, was map[string]Choice) (map[string]Choice, error) {
 	changed := map[string]Choice{}
 	for _, m := range matches {
 		i := slices.IndexFunc(read.Rows, func(r ComposeRow) bool { return r.Entry == m.Entry })
 		if i < 0 {
-			return fmt.Errorf("%q is not in the file", m.Entry)
+			return nil, fmt.Errorf("%q is not in the file", m.Entry)
 		}
 		if !slices.ContainsFunc(read.Services, func(s LogName) bool { return s.ID == m.Service }) {
-			return services.ErrNotFound
+			return nil, services.ErrNotFound
 		}
 		if _, twice := changed[m.Service]; twice {
-			return errors.New("a service can only be one of the containers")
+			return nil, errors.New("a service can only be one of the containers")
 		}
 		c := was[m.Service]
 		c.Kind, c.Name, c.Logs = collect.UnitDocker, read.Rows[i].Container, slices.Concat(c.Logs, read.Rows[i].Logs)
 		if err := c.check(f.machine(file.Machine)); err != nil {
-			return err
+			return nil, err
 		}
 		changed[m.Service] = c
 	}
-	if err := f.choose(changed); err != nil {
-		return fmt.Errorf("saving it: %w", err)
-	}
-	f.find(ctx, false)
-	return nil
+	return changed, nil
 }

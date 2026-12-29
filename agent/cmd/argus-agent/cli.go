@@ -55,6 +55,14 @@ Look after what goes wrong without a sound
   check now [NAME]...                 look right now
   check remove NAME
 
+Keep it quiet for a while
+  pause NAME [30m|2h]                 leave a service or a machine alone, for an hour if
+                                      not said otherwise: no alerts, no automatic start
+  resume NAME                         look after it again
+  pause                               what is paused
+  dismiss [KEY]...                    forget what is missing or stopped on purpose, or
+                                      show what there is
+
 Hear about it, without the app. All of this is off until you set it up
   alerts                              where alerts go
   alerts ntfy on [-topic TOPIC] [-server ADDRESS] [-token]
@@ -134,7 +142,7 @@ func runCommand(cfgPath string, args []string) error {
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
 		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
 		"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose,
-		"alerts": (*cli).alerts,
+		"alerts": (*cli).alerts, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)
@@ -239,6 +247,12 @@ func (c *cli) status(_ []string) error {
 	}
 	if len(st.Problems) == 0 {
 		c.say("No problems.")
+	}
+	for _, p := range st.Paused {
+		c.say("%s is paused until %s.", p.Name, p.Until.Local().Format("15:04"))
+	}
+	if st.Update != "" {
+		c.say("Version %s is out: argus-agent update", st.Update)
 	}
 	return nil
 }

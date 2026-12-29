@@ -59,7 +59,7 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
 
     /** That it is back has been said, so the next round doesn't say it again. */
     private fun forget(store: Store, fix: Fix) {
-        store.saveHealth(store.lastHealth() - fix.id)
+        store.saveProblems(store.lastProblems() - fix.id)
         val catalog = AgentServices.fromCache(store.agentCache)[fix.agent] ?: return
         val mine = AgentServices.twins(store.load(), catalog).filterValues { "${Eye.SERVICE}:$it" == fix.key }.keys
         if (mine.isNotEmpty()) store.saveStates(store.lastStates() + mine.associateWith { true })

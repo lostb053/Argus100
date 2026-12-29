@@ -169,7 +169,23 @@ func (a *agent) putMachine(m api.MachineChange) error {
 			return err
 		}
 	}
-	return a.editConfig(func(raw []byte) ([]byte, error) { return config.PutHost(raw, h) })
+	to := strings.TrimSpace(m.Rename)
+	if to == "" || to == m.Name {
+		return a.editConfig(func(raw []byte) ([]byte, error) { return config.PutHost(raw, h) })
+	}
+	if a.machine(to) != nil {
+		return fmt.Errorf("there is a machine called %s already", to)
+	}
+	if err := a.db.Planned(data.Rename{From: m.Name, To: to}); err != nil {
+		return err
+	}
+	return a.editConfig(func(raw []byte) ([]byte, error) {
+		raw, err := config.PutHost(raw, h)
+		if err != nil {
+			return nil, err
+		}
+		return config.RenameHost(raw, m.Name, to)
+	})
 }
 
 func defaultKnownHosts() string {

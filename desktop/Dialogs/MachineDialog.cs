@@ -19,7 +19,6 @@ static class MachineDialog
         // Only one machine is this computer.
         var ways = Ways.Where(w => w.Mode != "local" || old?.Mode == "local" || !setup.Machines.Exists(m => m.Mode == "local")).ToList();
         var name = Ui.Input(old?.Name, "Such as server");
-        name.IsEnabled = old is null;
         var address = Ui.Input(old?.Address, "IP address or name");
         var user = Ui.Input(old?.User);
         var url = Ui.Input(old?.AgentUrl, "http://192.168.1.10:7780");
@@ -52,8 +51,9 @@ static class MachineDialog
         var choice = Ui.Choice(ways.Select(w => w.Label), start, Way);
         Way(start);
 
-        MachineChange Read() => new((name.Text ?? "").Trim(), ways[way].Mode, (address.Text ?? "").Trim(), (user.Text ?? "").Trim(), key.Length > 0 ? null : old?.KeyFile, (url.Text ?? "").Trim(),
-            [.. (watch.Text ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)], key, hostKey, token.Text);
+        string Called() => (name.Text ?? "").Trim();
+        MachineChange Read() => new(old?.Name ?? Called(), ways[way].Mode, (address.Text ?? "").Trim(), (user.Text ?? "").Trim(), key.Length > 0 ? null : old?.KeyFile, (url.Text ?? "").Trim(),
+            [.. (watch.Text ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)], key, hostKey, token.Text, old is null || old.Name == Called() ? null : Called());
         async Task<bool> Save()
         {
             var m = Read();
@@ -71,7 +71,7 @@ static class MachineDialog
             Ui.Field("Services to watch", watch, "Containers and system services by name. You hear about it when one stops.")), "Save", async () =>
         {
             var m = Read();
-            if (m.Name.Length == 0) throw new AgentException("Give it a name.");
+            if (Called().Length == 0) throw new AgentException("Give it a name.");
             if (m.Mode is not ("ssh" or "both") || (old is not null && old.Address == m.Address && old.User == m.User && key.Length == 0)) return await Save();
             var probe = await session.Client.Do(HttpMethod.Post, "/v1/machines/probe", m, Json.Default.MachineChange, Json.Default.Probe);
             if (!probe.LoggedIn) throw new AgentException($"{m.Address} answers, but doesn't let {m.User} in with this key. {Text.Sentence(probe.Error ?? "")}");

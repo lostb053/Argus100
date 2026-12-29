@@ -70,10 +70,14 @@ func Look(snaps []collect.Snapshot, list *services.List, checks []Eye) []Eye {
 		}
 		for _, d := range s.Drives {
 			l, note := ofDrive(d)
+			if n := noteOn(s, "drive:"+d.Device); n != nil {
+				l, note = health.NoteLevel(*n), n.Text
+			}
 			see(KindDrive, "drive:"+d.Device, health.DriveName(d), l, note)
 		}
 	}
 	for _, s := range snaps {
+		out = append(out, missing(s)...)
 		for _, u := range s.Units {
 			if !isEye(u) {
 				continue
@@ -82,11 +86,42 @@ func Look(snaps []collect.Snapshot, list *services.List, checks []Eye) []Eye {
 			if u.Kind == collect.UnitDocker {
 				e.Kind = KindContainer
 			}
-			if e.Level, e.Note = ofUnit(u); !s.OK {
+			e.Level, e.Note = ofUnit(u)
+			if n := noteOn(s, "unit:"+u.Name); n != nil {
+				e.Level, e.Note = health.NoteLevel(*n), n.Text
+			}
+			if !s.OK {
 				e.Level, e.Note = health.Unknown, noNews
 			}
 			out = append(out, e)
 		}
+	}
+	return out
+}
+
+func noteOn(s collect.Snapshot, key string) *collect.Note {
+	if i := slices.IndexFunc(s.Notes, func(n collect.Note) bool { return n.Key == key }); i >= 0 {
+		return &s.Notes[i]
+	}
+	return nil
+}
+
+// missing returns eyes for the disks and drives that were there before.
+func missing(s collect.Snapshot) []Eye {
+	var out []Eye
+	for _, n := range s.Notes {
+		here := n.Kind == collect.NoteDrive && slices.ContainsFunc(s.Drives, func(d collect.Drive) bool { return "drive:"+d.Device == n.Key })
+		if n.Kind != collect.NoteDisk && n.Kind != collect.NoteDrive || here {
+			continue
+		}
+		e := Eye{Key: s.Name + ":" + n.Key, Kind: KindDisk, Name: n.Name, Host: s.Name, Level: health.NoteLevel(n), Note: n.Text}
+		if n.Kind == collect.NoteDrive {
+			e.Kind = KindDrive
+		}
+		if !s.OK {
+			e.Level, e.Note = health.Unknown, noNews
+		}
+		out = append(out, e)
 	}
 	return out
 }

@@ -26,7 +26,10 @@ enum class Way {
 
 /** Something an agent finds wrong. Its [key] stays the same for as long as it lasts. */
 @Immutable
-data class Problem(val key: String, val text: String, val way: Way? = null)
+data class Problem(val key: String, val text: String, val way: Way? = null,
+    /** The keys of what is only down because of this, such as the services on a machine that is off. */
+    val covers: List<String> = emptyList(),
+)
 
 /** What the [agent] with this ID can do about [name], which it calls [key]. */
 @Immutable

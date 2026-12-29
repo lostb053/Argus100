@@ -30,6 +30,8 @@ type MachineChange struct {
 	HostKey string `json:"hostKey"`
 	// AgentToken is the token of the agent there. Empty keeps the saved one.
 	AgentToken string `json:"agentToken"`
+	// Rename is another name for it, which keeps its history. Empty keeps the name.
+	Rename string `json:"rename,omitempty"`
 }
 
 // State is what the config says about this agent.

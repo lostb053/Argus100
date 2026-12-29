@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/calm"
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
@@ -54,6 +55,11 @@ type Status struct {
 	Checks []guard.Public `json:"checks"`
 	// Custom are the fixes that people wrote, which can be run with POST /v1/fix.
 	Custom []fix.Offer `json:"custom"`
+	// Paused is what is left alone for now. Its problems are not listed.
+	Paused []calm.Pause `json:"paused"`
+	// Update is the version that is out and newer than this one, if the agent is
+	// set to look for one.
+	Update string `json:"update,omitempty"`
 }
 
 // Host is a snapshot with its verdict.
@@ -63,8 +69,11 @@ type Host struct {
 }
 
 func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
-	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: append(health.Problems(snaps), svc.Problems()...), Checks: []guard.Public{}, Custom: []fix.Offer{}}
+	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: svc.AllProblems(snaps), Paused: svc.Calm.Pauses(), Checks: []guard.Public{}, Custom: []fix.Offer{}}
 	st.Eyes = eyes.Look(snaps, svc.now(), svc.checks())
+	if svc.News != nil {
+		st.Update = svc.News()
+	}
 	if svc.Guard != nil {
 		st.Checks = svc.Guard.List()
 	}

@@ -17,6 +17,7 @@ sealed class ServicePanel : UserControl
     readonly TextBlock state = Ui.Label("", ""), about = Ui.Label("", "muted small"), uptime = Ui.Label("", "small", Palette.InkMuted);
     readonly UptimeBar bar = new();
     readonly WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8 };
+    readonly Button pause;
     readonly StackPanel actionsPart, runs = new() { Spacing = 12 };
     readonly TextBlock said = Ui.Label("", "small", wrap: true);
     readonly Pulse pulse = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -31,11 +32,12 @@ sealed class ServicePanel : UserControl
         AutomationProperties.SetLiveSetting(said, AutomationLiveSetting.Polite);
         actionsPart = Ui.Column(8, Ui.Label("Ask it to", "section"), actions);
         actionsPart.IsVisible = false;
+        pause = PauseDialog.Button(session, () => "service:" + id, () => Service?.Name ?? "it");
         var open = Ui.Button("Open", () => Ui.Browse(this, Url()), "primary", Icons.Out);
         AutomationProperties.SetName(open, "Open in the browser");
         open.IsVisible = Url().Length > 0;
         Content = Ui.Column(18,
-            Ui.Spread(Ui.Column(3, Ui.Row(9, dot, state), about), Ui.Button("Logs", () => LogDialog.Open(this, session, id), icon: Icons.Log), open),
+            Ui.Spread(Ui.Column(3, Ui.Row(9, dot, state), about), pause, Ui.Button("Logs", () => LogDialog.Open(this, session, id), icon: Icons.Log), open),
             Ui.Column(6, bar, uptime),
             actionsPart,
             Ui.Column(10, runs, pulse, said));
@@ -66,6 +68,7 @@ sealed class ServicePanel : UserControl
     void Dress()
     {
         if (Service is not { } s) return;
+        PauseDialog.Dress(pause, session, "service:" + id);
         dot.Fill = ServiceCard.Colour(s);
         state.Text = s.Status switch { null => "Not checked yet", { Online: true } => "Up", { Down: true } st => "Down: " + (st.Error ?? "no answer"), { } st => "Didn't answer just now: " + (st.Error ?? "no answer") };
         about.Text = string.Join("  ·  ", new[]

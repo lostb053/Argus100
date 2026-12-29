@@ -92,6 +92,7 @@ object AgentServices {
         latencyMs = if (o.optBoolean(ONLINE)) o.optLong("latencyMs") else null,
         via = VIA,
         error = o.optString("error").ifBlank { null },
+        certificate = o.optString("certificate").ifBlank { null },
     )
 
     private fun uptime(o: JSONObject): History.Summary {

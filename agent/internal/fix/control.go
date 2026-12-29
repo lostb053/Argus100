@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -305,15 +304,16 @@ func (f *Fixer) Choose(ctx context.Context, id string, c Choice) error {
 	if err := c.check(t.machine); err != nil {
 		return err
 	}
-	f.mu.Lock()
-	was := f.chosen[id]
-	f.mu.Unlock()
-	c.Fixes, c.AutoFix = was.Fixes, was.AutoFix
-	if c.Auto {
-		c.AutoFix = ""
-	}
-	if err := f.choose(map[string]Choice{id: c}); err != nil {
-		return fmt.Errorf("saving it: %w", err)
+	err = f.change(id, func(now *Choice) error {
+		c.Fixes, c.AutoFix = now.Fixes, now.AutoFix
+		if c.Auto {
+			c.AutoFix = ""
+		}
+		*now = c
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	f.find(ctx, false)
 	return nil
@@ -325,15 +325,14 @@ func (f *Fixer) Set(id, what string) error {
 	if _, err := f.thing(id); err != nil {
 		return err
 	}
-	f.mu.Lock()
-	c := f.chosen[id]
-	f.mu.Unlock()
-	own, byFix := strings.CutPrefix(what, AutoFix)
-	if !byFix {
-		own = ""
-	} else if c.own(own) == nil {
-		return errNoFix
-	}
-	c.Auto, c.AutoFix = what == AutoOn, own
-	return f.choose(map[string]Choice{id: c})
+	return f.change(id, func(c *Choice) error {
+		own, byFix := strings.CutPrefix(what, AutoFix)
+		if !byFix {
+			own = ""
+		} else if c.own(own) == nil {
+			return errNoFix
+		}
+		c.Auto, c.AutoFix = what == AutoOn, own
+		return nil
+	})
 }

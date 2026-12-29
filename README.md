@@ -80,7 +80,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 - **Services:** tap one to see how it is doing, what it can be asked to do, how it runs, and its logs.
 - **Rearrange:** hold a card and move it. Hold it and let go to edit it.
 - **Addresses:** a host can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
-- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Where the agent may start things again, the alert has a button for it.
+- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Each problem has a notification of its own, and that it is over takes its place. You can pause a service or a whole host for up to 24 hours. Where the agent may start things again, the alert has a button for it.
 - **Feathers:** touch one to see what it is and how it is doing. Drag the waveform below them to look back, or press play.
 - **What happened:** the latest events of the day, week or month chosen above. Tap one to look back at it, or show all of them.
 - **WireGuard:** the button asks once for your tunnel's name, and needs **Allow remote control apps** switched on in WireGuard's settings. With any other VPN app it opens Android's VPN settings.

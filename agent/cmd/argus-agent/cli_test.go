@@ -37,7 +37,7 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
 			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "alerts": (*cli).alerts, "checks": (*cli).checks,
-			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose}[args[0]]
+			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
 	}
@@ -61,6 +61,15 @@ func TestCommands(t *testing.T) {
 		{"", "service explode TV", "!unknown action"},
 		{"", "host remove server", "!still runs on it"},
 		{"", "keys share on", "is on"},
+		{"", "pause", "Nothing is paused"},
+		{"", "pause tv 2h", "left alone until"},
+		{"", "pause tv 30h", "!24 hours"},
+		{"", "pause tv soon", "!such as 30m"},
+		{"", "pause nobody", "!nobody"},
+		{"", "pause", "TV is paused"},
+		{"", "resume tv", "looked after again"},
+		{"", "dismiss", "nothing to dismiss"},
+		{"", "dismiss pc:disk:/x", "!nothing to dismiss"},
 		{"", "service edit tv -no-key -name Shows", "Saved"},
 		{"", "alerts ntfy off -topic no/pe", "argus-"},
 		{"", "alerts ntfy on -topic no/pe", "!a topic has"},

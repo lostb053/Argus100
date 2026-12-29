@@ -79,12 +79,29 @@ class Store(private val context: Context) {
         vault["last_states"] = JSONObject(states as Map<*, *>).toString()
     }
 
-    /** Host health problems already notified (see Agent.problems), so each is announced once. */
-    fun lastHealth(): Set<String> = vault.getSet("last_health")
-
-    fun saveHealth(keys: Set<String>) {
-        vault.setSet("last_health", keys)
+    /** What was wrong at the last look and has been said, by its key and in words. See Rounds. */
+    fun lastProblems(): Map<String, String> {
+        // Up to version 1.6 only the keys were kept.
+        val raw = vault[KEY_PROBLEMS] ?: return vault.getSet(KEY_HEALTH).associateWith { it.substringAfter('/') }
+        return try {
+            val o = JSONObject(raw); o.keys().asSequence().associateWith { o.getString(it) }
+        } catch (e: JSONException) {
+            android.util.Log.w("Argus", "last problems are unreadable", e)
+            emptyMap() // then they are said once more
+        }
     }
+
+    fun saveProblems(said: Map<String, String>) {
+        vault[KEY_PROBLEMS] = JSONObject(said as Map<*, *>).toString()
+        vault.remove(KEY_HEALTH)
+    }
+
+    /** What to be silent about, and until when in epoch milliseconds. By a service's ID, or "host:" and a host's. */
+    var pauses: Map<String, Long>
+        get() = try {
+            val o = JSONObject(vault[KEY_PAUSES] ?: "{}"); o.keys().asSequence().associateWith { o.getLong(it) }
+        } catch (_: JSONException) { emptyMap() } // then nothing is paused
+        set(v) { vault[KEY_PAUSES] = JSONObject(v as Map<*, *>).toString() }
 
     /** What the agents last reported (see AgentServices.toCache). It holds API keys, so it is only kept in encrypted storage. */
     var agentCache: String?
@@ -122,6 +139,9 @@ class Store(private val context: Context) {
     private companion object {
         const val KEY_CONFIG = "config"
         const val KEY_HOMES = "homes"
+        const val KEY_HEALTH = "last_health"
+        const val KEY_PROBLEMS = "last_problems"
+        const val KEY_PAUSES = "pauses"
         const val KEY_VPN_WORKED = "vpn_worked"
         const val OLD_STORE = "argus_secure"
 

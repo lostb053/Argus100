@@ -5,10 +5,18 @@ namespace Argus.Desktop;
 
 // What the agent answers. Fields the window doesn't show are left out.
 
-public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes);
+public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes, List<Pause>? Paused = null, string? Update = null);
 public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
-/// <summary>Fix is what the agent can do about it: start, restart, or busy while it does. Empty if nothing.</summary>
-public sealed record Problem(string Key, string Host, string Level, string Text, string? Fix);
+/// <summary>
+/// Fix is what the agent can do about it: start, restart, or busy while it does. Empty if nothing.
+/// Dismiss is whether a person can say that it is meant to be like that.
+/// </summary>
+public sealed record Problem(string Key, string Host, string Level, string Text, string? Fix, bool Dismiss = false);
+/// <summary>A machine or a service that is left alone until then. Key is "machine:" and its name, or "service:" and its ID.</summary>
+public sealed record Pause(string Key, string Name, DateTimeOffset Until);
+/// <summary>No minutes end a pause.</summary>
+public sealed record PauseChange(string Key, int Minutes);
+public sealed record DismissThis(string Key);
 
 /// <summary>
 /// One thing that is watched, for the hundred eyes. Level is unknown when it can't be seen or is switched off,
@@ -139,7 +147,8 @@ public sealed record Setup(List<SetupMachine> Machines, List<string> Listen, boo
 public sealed record SetupMachine(string Name, string Mode, string? Address, string? User, string? KeyFile, string? AgentUrl, List<string>? Watch);
 public sealed record MachineChange(
     string Name, string Mode, string? Address, string? User, string? KeyFile, string? AgentUrl, List<string>? Watch,
-    string? Key, string? HostKey, string? AgentToken);
+    string? Key, string? HostKey, string? AgentToken,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Rename = null);
 public sealed record Probe(string HostKey, string Fingerprint, bool LoggedIn, string? Error);
 
 public sealed record DockerHosts(List<DockerHost> Hosts);
@@ -230,6 +239,8 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(FetchKeys))]
 [JsonSerializable(typeof(PairWith))]
 [JsonSerializable(typeof(ImportBackup))]
+[JsonSerializable(typeof(PauseChange))]
+[JsonSerializable(typeof(DismissThis))]
 [JsonSerializable(typeof(WindowState))]
 public sealed partial class Json : JsonSerializerContext;
 
