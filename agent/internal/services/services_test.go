@@ -363,17 +363,22 @@ func TestFetchKeys(t *testing.T) {
 		return out
 	}
 	ctx := context.Background()
-	res, err := m.FetchKeys(ctx, "", "", true)
+	res, err := m.FetchKeys(ctx, "", "", true, nil)
 	must(t, err)
 	if k := keys(); k["sabnzbd"] != key32 || k["sonarr"] != "" || k["adguard"] != "" {
 		t.Errorf("without a login: %v %+v", k, res)
 	}
-	_, err = m.FetchKeys(ctx, "me", "wrong", true)
+	_, err = m.FetchKeys(ctx, "me", "wrong", true, nil)
 	must(t, err)
 	if k := keys(); k["sonarr"] != "" || k["adguard"] != "" {
 		t.Errorf("wrong login: %v", k)
 	}
-	res, err = m.FetchKeys(ctx, "me", "pw", true)
+	res, err = m.FetchKeys(ctx, "me", "pw", true, []string{"sabnzbd"})
+	must(t, err)
+	if len(res) != 0 || keys()["sonarr"] != "" || keys()["adguard"] != "" {
+		t.Errorf("only sabnzbd was asked for, which has a key: %+v", res)
+	}
+	res, err = m.FetchKeys(ctx, "me", "pw", true, nil)
 	must(t, err)
 	if k := keys(); k["sonarr"] != key32 || k["adguard"] != "me:pw" || len(res) != 2 {
 		t.Errorf("right login: %v %+v", k, res)
@@ -391,7 +396,7 @@ func TestProwlarrFillsIn(t *testing.T) {
 			_, _ = io.WriteString(w, `[{"fields":[{"name":"baseUrl","value":"http://sonarr:`+strconv.Itoa(v.Port)+`/tv/"},{"name":"apiKey","value":"fromprowlarr"},{"name":"n","value":[1]}]}]`)
 		}
 	}))
-	_, err := m.FetchKeys(context.Background(), "", "", true)
+	_, err := m.FetchKeys(context.Background(), "", "", true, nil)
 	must(t, err)
 	if k := s.snapshot().Services[0].APIKey; k != "fromprowlarr" {
 		t.Errorf("key = %q", k)

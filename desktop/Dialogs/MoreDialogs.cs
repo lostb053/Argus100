@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -37,12 +38,19 @@ static class KeysDialog
     public static void Open(Control from, Session session)
     {
         var (user, password) = (Ui.Input(""), Ui.Input("", secret: true));
-        var missing = new CheckBox { Content = "Only services without a key", IsChecked = true };
-        Sheet.Open(from, "Fetch API keys", Ui.Column(14,
-            Ui.Label("The agent signs in to each service once with this name and password and saves the key it gets, so check first that their addresses are right. The password is not kept.", "muted", wrap: true),
-            Ui.Field("User name", user), Ui.Field("Password", password), missing), "Fetch", async () =>
+        var hosts = session.Catalog!.Hosts.ToDictionary(h => h.Id);
+        var boxes = session.Catalog.Services.Where(s => session.TypeOf(s.Type).Fetch).Select(s =>
         {
-            var results = (await session.Client.Do(HttpMethod.Post, "/v1/keys/fetch", new FetchKeys((user.Text ?? "").Trim(), password.Text ?? "", missing.IsChecked == true), Json.Default.FetchKeys, Json.Default.KeyResults)).Results ?? [];
+            var where = hosts.TryGetValue(s.Host, out var h) ? string.Join(" or ", h.Addresses.Select(a => a.Value)) : "?";
+            var box = new CheckBox { IsChecked = !s.HasKey, Tag = s.Id, Content = Ui.Row(10, Ui.Label(s.Name, "", Palette.Ink), Ui.Label($"{s.Scheme}://{where}:{s.Port}" + (s.HasKey ? ", has a key" : ""), "muted small")) };
+            AutomationProperties.SetName(box, s.Name);
+            return box;
+        }).ToList();
+        Sheet.Open(from, "Fetch API keys", Ui.Column(14,
+            Ui.Label("The agent signs in to the services you tick with this name and password and saves the keys it gets, so check that their addresses are right. The password is not kept.", "muted", wrap: true),
+            Ui.Field("User name", user), Ui.Field("Password", password), Ui.Column(4, [.. boxes])), "Fetch", async () =>
+        {
+            var results = (await session.Client.Do(HttpMethod.Post, "/v1/keys/fetch", new FetchKeys((user.Text ?? "").Trim(), password.Text ?? "", [.. boxes.Where(b => b.IsChecked == true).Select(b => (string)b.Tag!)]), Json.Default.FetchKeys, Json.Default.KeyResults)).Results ?? [];
             await session.Refresh();
             var rows = results.Select(r => Ui.Row(10, Ui.Dot(r.Found ? Palette.Green : Palette.InkTertiary), Ui.Label(r.Name, "", Palette.Ink), Ui.Label(r.Message, "muted small"))).ToArray();
             Sheet.Open(from, results.Count == 0 ? "Nothing to fetch" : $"{results.Count(r => r.Found)} of {Text.Count(results.Count, "key")} found", Ui.Column(8, rows), width: 520);

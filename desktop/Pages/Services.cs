@@ -33,7 +33,7 @@ public sealed class Services : Page
         var more = Ui.Button("More", () => { });
         more.Flyout = new MenuFlyout
         {
-            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch missing API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
+            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
         };
         Show(Ui.Column(18, Header("Services", search, more, Ui.Button("Add a service", () => Edit(null), "primary", Icons.Add)), nothing, tiles, hostsPart));
     }

@@ -309,6 +309,8 @@ func (s Services) fetchKeys(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		User, Password string
 		OnlyMissing    bool
+		// Services are the IDs of those that get to see the login. Without a list it is all of them.
+		Services []string
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -316,7 +318,7 @@ func (s Services) fetchKeys(w http.ResponseWriter, r *http.Request) {
 	slow(w)
 	ctx, cancel := context.WithTimeout(r.Context(), slowTimeout-10*time.Second)
 	defer cancel()
-	res, err := s.Monitor.FetchKeys(ctx, in.User, in.Password, in.OnlyMissing)
+	res, err := s.Monitor.FetchKeys(ctx, in.User, in.Password, in.OnlyMissing, in.Services)
 	if err != nil {
 		slog.Error("saving fetched keys", "err", err)
 		fail(w, http.StatusInternalServerError, "the keys could not be saved; see the agent's log")

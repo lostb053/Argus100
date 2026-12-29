@@ -101,7 +101,8 @@ Get things going again
                                       and take that over
 
 Keys and phones
-  keys fetch [-user NAME] [-all]      read API keys from the services
+  keys fetch [-user NAME] [-all] [SERVICE...]
+                                      read API keys from the services, or only these
   keys share on|off                   let paired phones read the keys
   pair [ADDRESS]...                   show the code to scan in Argus, good for one phone
                                       and ten minutes
@@ -592,8 +593,17 @@ func (c *cli) keys(args []string) error {
 	}
 	fs := options("keys")
 	user, all := fs.String("user", "", ""), fs.Bool("all", false, "")
-	if _, err := parse(fs, args); err != nil {
+	names, err := parse(fs, args)
+	if err != nil {
 		return err
+	}
+	var only []string
+	for _, n := range names {
+		id, err := c.serviceID(n)
+		if err != nil {
+			return err
+		}
+		only = append(only, id)
 	}
 	password := ""
 	if *user != "" {
@@ -602,7 +612,7 @@ func (c *cli) keys(args []string) error {
 		}
 	}
 	var res struct{ Results []services.KeyResult }
-	if err := c.c.do("POST", "/v1/keys/fetch", map[string]any{"user": *user, "password": password, "onlyMissing": !*all}, &res); err != nil {
+	if err := c.c.do("POST", "/v1/keys/fetch", map[string]any{"user": *user, "password": password, "onlyMissing": !*all && only == nil, "services": only}, &res); err != nil {
 		return err
 	}
 	if len(res.Results) == 0 {

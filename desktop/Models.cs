@@ -202,7 +202,7 @@ public sealed record FixThis(string Key, [property: JsonIgnore(Condition = JsonI
 public sealed record DoAction(string Action);
 public sealed record UseCompose(string Machine, string Path, List<ComposeMatch> Matches);
 public sealed record CheckChange(string Kind, string Name, string? Url, string? Host, string? Path, int Hours);
-public sealed record FetchKeys(string User, string Password, bool OnlyMissing);
+public sealed record FetchKeys(string User, string Password, List<string> Services);
 public sealed record PairWith(List<string> Addresses);
 public sealed record ImportBackup(JsonElement Backup, string Password);
 

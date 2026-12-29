@@ -2,7 +2,10 @@ package update
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -81,14 +84,24 @@ func release(t *testing.T, program []byte, sum string) *Updater {
 		{"tag_name":"v2.0.0-beta","prerelease":true},{"tag_name":"nightly"},
 		{"tag_name":"v1.0.0","body":null,"published_at":"2026-04-01T12:00:00Z"}]`)
 	answer("/dl/v2.0.0/agent", string(program))
-	answer("/dl/v2.0.0/SHA256SUMS.txt", sum+"  agent\n")
+	pub, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums := sum + "  agent\n"
+	answer("/dl/v2.0.0/SHA256SUMS.txt", sums)
+	answer("/dl/v2.0.0/SHA256SUMS.txt.sig", string(ed25519.Sign(private, []byte(sums))))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	exe := filepath.Join(t.TempDir(), "argus-agent.exe")
 	if err := os.WriteFile(exe, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &Updater{Version: "1.0.0", Asset: "agent", exe: exe, latest: srv.URL + "/latest", releases: srv.URL + "/releases", downloads: srv.URL + "/dl", client: srv.Client()}
+	return &Updater{Version: "1.0.0", Asset: "agent", key: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), exe: exe, latest: srv.URL + "/latest", releases: srv.URL + "/releases", downloads: srv.URL + "/dl", client: srv.Client()}
 }
 
 func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -144,5 +157,34 @@ func TestApplyKeepsTheOldProgram(t *testing.T) {
 				t.Errorf("files left behind: %v", left)
 			}
 		})
+	}
+}
+
+func TestApplyWantsTheRightSignature(t *testing.T) {
+	program := []byte("not a program")
+	for name, c := range map[string]struct {
+		key  []byte
+		want string
+	}{
+		"no key":          {nil, "can't check"},
+		"somebody else's": {release(t, program, sum(program)).key, "not signed by Argus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := release(t, program, sum(program))
+			u.key = c.key
+			if _, err := u.Apply(context.Background()); err == nil || !strings.Contains(err.Error(), c.want) || content(t, u.exe) != "old" {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestRunsWantsTheRightVersion(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runs(t.Context(), self, "3.0.0"); err == nil || !strings.Contains(err.Error(), "version 2.0.0, not 3.0.0") {
+		t.Errorf("got %v", err)
 	}
 }

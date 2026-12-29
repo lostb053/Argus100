@@ -35,6 +35,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # to create the release
+      id-token: write # to have GitHub vouch for where the files were built
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +47,26 @@ jobs:
           path: dist
           pattern: "{Argus.apk,argus-agent-*}" # the parts are inside these
           merge-multiple: true
+      - name: Sign
+        env:
+          KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          # Agents only install what was signed with this key, so never release without it.
+          [ -n "$KEY" ] || { echo "::error::The secret RELEASE_SIGNING_KEY is missing; see docs/releasing.md"; exit 1; }
+          cp agent/config.example.yaml agent/install/install-linux.sh agent/install/install-windows.ps1 dist/
+          (cd dist && sha256sum -- * > /tmp/sums && mv /tmp/sums SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (umask 077 && printf '%s\n' "$KEY" > "$RUNNER_TEMP/release.pem")
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/release.pem" -in dist/SHA256SUMS.txt -out dist/SHA256SUMS.txt.sig
+          rm "$RUNNER_TEMP/release.pem"
+          openssl pkeyutl -verify -rawin -pubin -inkey agent/internal/update/release.pub -in dist/SHA256SUMS.txt -sigfile dist/SHA256SUMS.txt.sig
+      # gh attestation verify FILE --repo lostb053/Argus100 then shows which commit it was built from.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp agent/config.example.yaml agent/install/install-linux.sh agent/install/install-windows.ps1 dist/
-          (cd dist && sha256sum -- * > /tmp/sums && mv /tmp/sums SHA256SUMS.txt && cat SHA256SUMS.txt)
           # The release exists already if it was drafted on GitHub's website.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber

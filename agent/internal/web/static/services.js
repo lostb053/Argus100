@@ -527,19 +527,23 @@ async function discoverDialog() {
 function fetchKeysDialog() {
   const user = textInput("", { autocomplete: "off" });
   const pass = textInput("", { type: "password", autocomplete: "off" });
-  const missing = check("Only services without a key", true);
+  const boxes = catalog.services.filter((s) => typeOf(s.type).fetch).map((s) => {
+    const host = catalog.hosts.find((h) => h.id === s.host);
+    const where = (host?.addresses || []).map((a) => a.address).join(" or ");
+    return { s, ...check(`${s.name} · ${s.scheme}://${where}:${s.port}${s.hasKey ? ", has a key" : ""}`, !s.hasKey) };
+  });
   openDialog({
     title: "Fetch API keys",
-    content: [el("p", { class: "muted" }, "The login you use for these services' own web pages. It is tried on each of them, so check first that their addresses are right. Leave it empty for services that ask for none on your network. It is kept only for AdGuard Home and Navidrome, where it is the key."),
-      field("Username", user), field("Password", pass), missing.node],
+    content: [el("p", { class: "muted" }, "The login you use for these services' own web pages. It is sent to those you tick, so check that their addresses are right. Leave it empty for services that ask for none on your network. It is kept only for AdGuard Home and Navidrome, where it is the key."),
+      field("Username", user), field("Password", pass), boxes.map((b) => b.node)],
     save: "Fetch",
     onSave: async () => {
-      const { results } = await api("POST", "/v1/keys/fetch", { user: user.value.trim(), password: pass.value, onlyMissing: missing.input.checked });
+      const { results } = await api("POST", "/v1/keys/fetch", { user: user.value.trim(), password: pass.value, services: boxes.filter((b) => b.input.checked).map((b) => b.s.id) });
       openDialog({
         title: "Fetch API keys",
         content: results?.length
           ? results.map((r) => el("div", { class: `result ${r.found ? "ok" : "down"}` }, el("span", { class: "dot" }), el("span", {}, r.name), el("span", { class: "spacer" }), el("span", { class: "muted" }, r.message)))
-          : el("p", {}, "Every service that has a key already has it saved."),
+          : el("p", {}, "You ticked no service."),
       });
       return false;
     },
