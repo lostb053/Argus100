@@ -618,6 +618,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#backup").addEventListener("click", backupDialog);
   $("#restore").addEventListener("click", restoreDialog);
   $("#drive-reader").addEventListener("change", setDriveReader);
+  $("#daily").addEventListener("change", setDaily);
   $("#update").addEventListener("click", () => void checkUpdate());
   $("#share").addEventListener("change", async (ev) => {
     try { await api("PUT", "/v1/keys/sharing", { on: ev.target.checked }); } catch (e) { alert(e.message); }
