@@ -1,8 +1,13 @@
-time=2026-12-29T02:53:43.104Z level=INFO msg=listening addr=0.0.0.0:7790 version=dev
-time=2026-12-29T02:53:43.608Z level=WARN msg="reading drives failed" host=pc err="smartctl is not installed (package smartmontools)"
-2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48646: remote error: tls: unknown certificate
-2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48666: remote error: tls: unknown certificate
-2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48684: remote error: tls: unknown certificate
-2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48672: remote error: tls: unknown certificate
-2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48688: remote error: tls: unknown certificate
-time=2026-12-29T02:54:19.026Z level=INFO msg="shutting down"
+time=2026-12-29T07:44:11.271Z level=WARN msg="this computer doesn't have that address now; trying again" addr=10.77.0.2:7790
+time=2026-12-29T07:44:11.271Z level=WARN msg="this computer doesn't have that address now; trying again" addr=10.78.0.2:7790
+time=2026-12-29T07:44:11.271Z level=INFO msg=listening addr=127.0.0.1:7790 version=dev
+time=2026-12-29T07:44:11.776Z level=WARN msg="reading drives failed" host=pc err="smartctl is not installed (package smartmontools)"
+time=2026-12-29T07:44:20.704Z level=INFO msg="a new login" kind=browser name="Chrome on Linux (6)" from=192.168.1.33
+time=2026-12-29T07:44:21.624Z level=INFO msg="a new login" kind=browser name="Chrome on Linux (7)" from=192.168.1.34
+time=2026-12-29T07:44:22.906Z level=INFO msg="a new login" kind=agent name="nas (4)" from=""
+time=2026-12-29T07:44:35.971Z level=INFO msg="a login was removed" kind=browser name="Chrome on Linux (7)"
+time=2026-12-29T07:44:36.740Z level=WARN msg="this computer doesn't have that address now; trying again" addr=10.77.0.2:7790
+time=2026-12-29T07:44:36.740Z level=WARN msg="this computer doesn't have that address now; trying again" addr=10.78.0.2:7790
+time=2026-12-29T07:44:36.740Z level=INFO msg=listening addr=127.0.0.1:7790 version=dev
+time=2026-12-29T07:44:37.244Z level=WARN msg="reading drives failed" host=pc err="smartctl is not installed (package smartmontools)"
+time=2026-12-29T07:44:38.407Z level=INFO msg="shutting down"

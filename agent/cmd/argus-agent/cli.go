@@ -31,7 +31,7 @@ const usage = `Usage: argus-agent [-config FILE] COMMAND
 See how things are
   status                              machines, problems and services
   services [-json]                    services with their uptime
-  hosts                               hosts and their addresses, the first one tried first
+  hosts                               machines and their addresses, the first one tried first
   checks                              logins and backups that are looked after
 
 Change them
