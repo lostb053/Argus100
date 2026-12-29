@@ -103,13 +103,10 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
     var snippetsOpen by remember { mutableStateOf(false) }
     var stripOpen by remember { mutableStateOf(true) }
     var picker by remember { mutableStateOf(false) }
-    var askPassword by remember { mutableStateOf<com.lostb053.argus.data.SshTarget?>(null) }
+    var offerKey by remember { mutableStateOf(false) }
     var inputView by remember { mutableStateOf<TermInputView?>(null) }
 
-    fun open(t: com.lostb053.argus.data.SshTarget) {
-        if (t.savePassword && t.password.isNotEmpty() || t.privateKey.isNotBlank() && t.password.isEmpty() && t.savePassword) vm.openTerminal(t, t.password, t.savePassword)
-        else askPassword = t
-    }
+    val open = vm::openTerminal
 
     Scaffold(
         topBar = {
@@ -147,6 +144,9 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(secretClip("terminal", session.transcript()))
                                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
                             })
+                            if (session.way.collectAsState().value.let { it != null && it != SshSession.Way.PHONE }) {
+                                DropdownMenuItem(text = { Text("Use this phone's key") }, onClick = { menu = false; offerKey = true })
+                            }
                             DropdownMenuItem(text = { Text("Reconnect") }, onClick = {
                                 menu = false
                                 tab.let { tb -> cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t -> Sessions.close(ctx, tb.id); open(t) } }
@@ -214,11 +214,60 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
             confirmButton = { TextButton(onClick = { picker = false }) { Text("Cancel") } },
         )
     }
-    askPassword?.let { t ->
-        PasswordDialog(t, onDismiss = { askPassword = null }) { pw, rem -> askPassword = null; vm.openTerminal(t, pw, rem) }
+    if (session != null) {
+        val target = cfg.ssh.firstOrNull { it.id == tab.targetId }
+        if (session.wantsPassword.collectAsState().value && target != null) {
+            PasswordDialog(target, onDismiss = session::giveUp) { pw, remember -> vm.answerPassword(session, target.id, pw, remember) }
+        }
+        val way by session.way.collectAsState()
+        val state by session.state.collectAsState()
+        LaunchedEffect(session, way, state) {
+            if (state == SshSession.State.CONNECTED && way == SshSession.Way.PASSWORD && !session.offered && vm.offersKey(tab.targetId)) { session.offered = true; offerKey = true }
+        }
+        if (offerKey) PhoneKeyDialog(vm, session, tab.title, onDismiss = { offerKey = false }, onNo = { offerKey = false; vm.declineKey(tab.targetId) })
     }
     NewKeyDialog(session, tab?.title.orEmpty())
     LaunchedEffect(inputView, tab?.id) { if (tab != null) inputView?.showKeyboard() }
+}
+
+/** Offers to have the server let this phone in with a key of its own, so that no password is needed any more. */
+@Composable
+private fun PhoneKeyDialog(vm: MainViewModel, session: SshSession, name: String, onDismiss: () -> Unit, onNo: () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var trouble by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (trouble == null) "Log in without a password?" else "That didn't work") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val why = trouble
+                if (why == null) {
+                    Text("This phone has an SSH key of its own, which never leaves it. Argus can add its public half to the keys that $name lets in as this user. The terminal then opens without a password.")
+                    if (busy) Text("Adding it…", color = Tok.Sky)
+                } else {
+                    Text("$name said: $why")
+                    Text("You can add the key by hand. This line belongs into ~/.ssh/authorized_keys there:")
+                    Text(vm.phoneKeyLine(), fontFamily = TermFont, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            if (trouble == null) TextButton(enabled = !busy, onClick = {
+                busy = true
+                vm.addPhoneKey(session) { why ->
+                    busy = false
+                    trouble = why
+                    if (why == null) { onDismiss(); Toast.makeText(ctx, "$name now knows this phone", Toast.LENGTH_SHORT).show() }
+                }
+            }) { Text("Add the key") }
+            else TextButton(onClick = {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SSH key", vm.phoneKeyLine()))
+                onDismiss()
+            }) { Text("Copy the line") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = if (trouble == null) onNo else onDismiss) { Text(if (trouble == null) "No" else "Close") } },
+    )
 }
 
 /** Shows the key of a server that isn't known yet. Until a person agrees to it, no password or key is sent. */

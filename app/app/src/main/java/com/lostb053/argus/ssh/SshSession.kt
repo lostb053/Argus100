@@ -25,12 +25,17 @@ class SshSession(
     private val host: String,
     private val port: Int,
     private val user: String,
-    private val password: String,
+    /** A saved password, or the passphrase of [privateKey]. Without one it is asked for when it is needed. See [wantsPassword]. */
+    @Volatile private var password: String,
     private val privateKey: String,
     /** Pinned host key (base64), or blank to have a person look at it first. See [newKey]. */
     @Volatile private var pinnedKey: String = "",
     /** Called with the server's key once a person has agreed to it. */
     private val onPinKey: (String) -> Unit = {},
+    /** This phone's own key, which is tried first. */
+    private val phoneKey: PhoneKey? = null,
+    /** Called when the server lets [phoneKey] in, or no longer does. */
+    private val onPhoneKey: (Boolean) -> Unit = {},
 ) {
     enum class State { CONNECTING, CONNECTED, CLOSED, FAILED }
 
@@ -87,6 +92,21 @@ class SshSession(
     private val _newKey = MutableStateFlow<String?>(null)
     val newKey: StateFlow<String?> = _newKey
 
+    /** The server wants a password that isn't saved, or not the saved one. [answer] gives it. */
+    private val _wantsPassword = MutableStateFlow(false)
+    val wantsPassword: StateFlow<Boolean> = _wantsPassword
+
+    /** How the login went: with a password, a key that somebody gave this terminal, or the phone's own. */
+    enum class Way { PASSWORD, KEY, PHONE }
+    private val _way = MutableStateFlow<Way?>(null)
+    val way: StateFlow<Way?> = _way
+
+    /** Whether the phone's own key was offered in this session. */
+    var offered = false
+
+    /** What to do with an answered password once it was the right one. */
+    private var onRight: () -> Unit = {}
+
     private fun local(text: String) {
         val b = text.toByteArray()
         synchronized(lock) { emulator.append(b, b.size) }
@@ -128,16 +148,59 @@ class SshSession(
         _state.value = State.FAILED
     }
 
+    /** Logs in with this [password], and calls [onRight] if that worked. */
+    fun answer(password: String, onRight: () -> Unit) {
+        if (!_wantsPassword.value) return
+        _wantsPassword.value = false
+        this.password = password
+        this.onRight = onRight
+        logIn()
+    }
+
+    fun giveUp() {
+        if (!_wantsPassword.value) return
+        _wantsPassword.value = false
+        _error.value = "Not logged in"
+        local("Not logged in.\r\n")
+        _state.value = State.FAILED
+    }
+
+    /** Has the server let this phone in with its own key, and tries that. Returns what went wrong, or null. It takes a moment. */
+    fun addPhoneKey(name: String): String? {
+        val (s, key) = (session ?: return "not connected") to (phoneKey ?: return "this phone has no key")
+        return try {
+            addKey(s, key.line(name)) ?: tryPhoneKey(key).also { if (it == null) { _way.value = Way.PHONE; onPhoneKey(true) } }
+        } catch (e: Exception) { // jsch can throw more than its own. skipcq: KT-W1009
+            e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    private fun tryPhoneKey(key: PhoneKey): String? {
+        val jsch = JSch().apply { addIdentity(identity("phone", key.private, ""), null) }
+        val s = jsch.getSession(user, host, port)
+        s.hostKeyRepository = PinnedKeys(pinnedKey)
+        s.setConfig(Properties().apply { put(STRICT, "yes"); put(METHODS, "publickey") })
+        return try {
+            s.connect(CONNECT_MILLIS)
+            null
+        } catch (e: JSchException) {
+            if (refused(e)) "it was added there, but the server still refuses it. Its settings may not allow keys." else throw e
+        } finally {
+            s.disconnect()
+        }
+    }
+
     private fun failed(e: Exception) {
         _error.value = e.message ?: e.javaClass.simpleName
         local("\r\n\u001b[31mConnection failed: ${_error.value}\u001b[0m\r\n")
         _state.value = State.FAILED
     }
 
-    private fun JSch.addKey() {
+    private fun JSch.addKeys() {
+        phoneKey?.let { addIdentity(Noticed(identity("phone", it.private, "")) { _way.value = Way.PHONE }, null) }
         if (privateKey.isBlank()) return
         try {
-            addIdentity("key", privateKey.trim().toByteArray(), null, password.takeIf { it.isNotEmpty() }?.toByteArray())
+            addIdentity(Noticed(identity("key", privateKey, password)) { _way.value = Way.KEY }, null)
         } catch (e: JSchException) {
             // What was typed may be the password of the server, not the passphrase of the key.
             local("\u001b[2mThe private key was not used: ${e.message}\u001b[0m\r\n")
@@ -145,20 +208,24 @@ class SshSession(
     }
 
     private fun logIn() {
+        _way.value = null
         scope.launch {
             try {
-                val jsch = JSch().apply { addKey() }
+                val jsch = JSch().apply { addKeys() }
                 val s = jsch.getSession(user, host, port)
                 if (password.isNotEmpty()) s.setPassword(password)
                 s.hostKeyRepository = PinnedKeys(pinnedKey)
                 s.setConfig(Properties().apply {
                     // Any key but the pinned one ends the connection before a password is sent.
                     put(STRICT, "yes")
-                    put("PreferredAuthentications", "publickey,keyboard-interactive,password")
+                    put(METHODS, "publickey,keyboard-interactive,password")
                 })
                 s.serverAliveInterval = 30_000
                 s.connect(CONNECT_MILLIS)
                 session = s
+                if (_way.value == null) _way.value = Way.PASSWORD
+                onPhoneKey(_way.value == Way.PHONE)
+                onRight()
                 val ch = s.openChannel("shell") as ChannelShell
                 ch.setPtyType("xterm-256color", cols, rows, 0, 0)
                 ch.setEnv("LANG", "en_US.UTF-8")
@@ -179,6 +246,11 @@ class SshSession(
                 local("\r\n\u001b[2m[session closed]\u001b[0m\r\n")
                 _state.value = State.CLOSED
             } catch (e: Exception) { // jsch can throw more than its own, and here that would crash the app. skipcq: KT-W1009
+                if (refused(e)) {
+                    if (password.isNotEmpty()) local("That login was refused.\r\n")
+                    _wantsPassword.value = true
+                    return@launch
+                }
                 if (e.javaClass.simpleName != "JSchChangedHostKeyException" && e.message?.contains("HostKey has been changed") != true) {
                     failed(e)
                     return@launch
@@ -225,14 +297,19 @@ class SshSession(
         try { session?.disconnect() } catch (_: Exception) {}
         outgoing.close()
         _newKey.value = null
+        _wantsPassword.value = false
         if (_state.value == State.CONNECTING || _state.value == State.CONNECTED) _state.value = State.CLOSED
         scope.cancel()
     }
 }
 
 private const val TYPE_AT = 4
+private const val METHODS = "PreferredAuthentications"
 private const val STRICT = "StrictHostKeyChecking"
 private const val CONNECT_MILLIS = 15_000
+
+/** The server didn't accept any login. */
+private fun refused(e: Exception): Boolean = e is JSchException && e.message.orEmpty().let { it.startsWith("Auth ") || it.startsWith("USERAUTH") }
 
 /** The key that a server shows. It is unknown here, which ends the connection before any login. */
 internal fun readHostKey(host: String, port: Int, user: String): String {

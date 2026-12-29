@@ -2,6 +2,7 @@ package com.lostb053.argus.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.lostb053.argus.ssh.PhoneKey
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -113,6 +114,23 @@ class Store(private val context: Context) {
         get() = encrypted?.get("eyes_cache")
         set(v) { encrypted?.set("eyes_cache", v) }
 
+    /** The SSH key that this phone made for itself, or null where it can't be kept safe. It is in no backup. */
+    @Synchronized
+    fun phoneKey(): PhoneKey? {
+        val safe = encrypted ?: return null
+        return safe[KEY_PHONE]?.let(::PhoneKey) ?: PhoneKey.make().also { safe[KEY_PHONE] = it.private }
+    }
+
+    /** Terminals, by ID, whose servers let the phone in with that key. */
+    var keyed: Set<String>
+        get() = vault.getSet(KEY_KEYED)
+        set(v) = vault.setSet(KEY_KEYED, v)
+
+    /** Terminals for which it was offered and not wanted. */
+    var unkeyed: Set<String>
+        get() = vault.getSet(KEY_UNKEYED)
+        set(v) = vault.setSet(KEY_UNKEYED, v)
+
     /** Networks the services were reached from without a VPN. */
     val homes: Set<String> get() = vault.getSet(KEY_HOMES)
 
@@ -142,6 +160,9 @@ class Store(private val context: Context) {
         const val KEY_HEALTH = "last_health"
         const val KEY_PROBLEMS = "last_problems"
         const val KEY_PAUSES = "pauses"
+        const val KEY_PHONE = "phone_key"
+        const val KEY_KEYED = "keyed"
+        const val KEY_UNKEYED = "unkeyed"
         const val KEY_VPN_WORKED = "vpn_worked"
         const val OLD_STORE = "argus_secure"
 

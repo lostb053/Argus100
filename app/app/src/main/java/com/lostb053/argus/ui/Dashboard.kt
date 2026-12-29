@@ -122,7 +122,6 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val scope = rememberCoroutineScope()
     val look = rememberLookBack(rewind)
     val ctx = LocalContext.current
-    var askPassword by remember { mutableStateOf<SshTarget?>(null) }
     var sheetFor by remember { mutableStateOf<Service?>(null) }
     var eyeFor by remember { mutableStateOf<Eye?>(null) }
     val eyes = remember(cfg, status, reports) { Eyes.all(cfg, status, reports.values.map { it.eyes }) }
@@ -167,7 +166,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 terminalSection(cfg.ssh) { t ->
                     Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
                         SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
-                            if (t.opensWithoutAsking) { vm.openTerminal(t, t.password, t.savePassword); onTerminals() } else askPassword = t
+                            vm.openTerminal(t); onTerminals()
                         }
                     }
                 }
@@ -194,13 +193,6 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     eyeFor?.let { e ->
         val check = remember(e, checks) { checks.firstOrNull { it.key == e.key } }
         AboutEye(asItIs(e, eyes), check, hosts, mending, onDismiss = { eyeFor = null }, onOpen = { url -> eyeFor = null; onOpenInTab(url) }, onOpenExternal = ::openOutside)
-    }
-
-    askPassword?.let { t ->
-        PasswordDialog(t, onDismiss = { askPassword = null }) { pw, remember ->
-            askPassword = null
-            vm.openTerminal(t, pw, remember); onTerminals()
-        }
     }
 }
 
@@ -352,10 +344,6 @@ private fun LazyGridScope.hints(cfg: Config, now: NowData, onSettings: () -> Uni
 private fun Tip(text: String, onClick: () -> Unit) {
     Text("Tip: $text", style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary, modifier = Modifier.clickable(onClick = onClick).padding(4.dp))
 }
-
-/** Its login is saved: a password, or a key that needs no passphrase. */
-private val SshTarget.opensWithoutAsking: Boolean
-    get() = savePassword && (password.isNotEmpty() || privateKey.isNotBlank())
 
 @Composable
 private fun SectionTitle(text: String, count: String?) {

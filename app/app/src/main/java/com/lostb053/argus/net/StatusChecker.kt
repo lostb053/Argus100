@@ -149,6 +149,12 @@ object StatusChecker {
         with.newCall(b.delete().build()).execute().close()
     }
 
+    /** For PUT requests, whose answer says nothing of interest. */
+    internal fun put(url: String, body: String, headers: Map<String, String>) {
+        val (b, with) = request(url, headers)
+        with.newCall(b.put(body.toRequestBody("application/json".toMediaType())).build()).execute().close()
+    }
+
     /** With a [Pin.HEADER], what is sent goes encrypted to the one agent that it is for, whatever the [url] says. */
     private fun request(url: String, headers: Map<String, String>): Pair<Request.Builder, OkHttpClient> {
         val pin = headers[Pin.HEADER]

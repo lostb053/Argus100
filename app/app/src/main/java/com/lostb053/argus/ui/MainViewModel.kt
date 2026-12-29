@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.update
 import com.lostb053.argus.data.orderAfterMove
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -329,9 +330,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val ids = agents.map { it.id }.toSet()
         catalogs = catalogs.filterKeys { it in ids } + fresh
+        withContext(Dispatchers.IO) { agents.forEach { a -> st[a.id]?.takeIf { a.id in fresh }?.url?.let { tellKey(it, a) } } }
         store.agentCache = AgentServices.toCache(catalogs)
         remerge()
         return fresh.keys
+    }
+
+    /** Agents that were asked in this run of the app to let the phone's own SSH key in. */
+    private val told = mutableSetOf<String>()
+
+    /** One that this phone was paired with before it had a key learns of it here. */
+    private fun tellKey(base: String, agent: Service) {
+        if (Pin.split(agent.apiKey).second == null || !told.add(agent.id + agent.apiKey)) return
+        val key = store.phoneKey() ?: return
+        Agent.attempt("telling the agent this phone's SSH key") {
+            StatusChecker.put("$base/v1/me/key", JSONObject().put("key", key.public).toString(), Agent.auth(agent.apiKey))
+        }
     }
 
     private fun remerge() {
@@ -354,7 +368,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val (login, why) = withContext(Dispatchers.IO) {
-                Agent.attempt("pairing") { code.enter(address?.address.orEmpty(), phoneName(ctx)) }
+                Agent.attempt("pairing") { code.enter(address?.address.orEmpty(), phoneName(ctx), store.phoneKey()?.public.orEmpty()) }
             } ?: (null to "the connection broke off, or another agent answered than the one that showed the code")
             if (login == null) {
                 onDone(PairResult("${code.name} didn't let this phone in: $why."))
@@ -559,14 +573,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun eraseSetup() { store.forgetNetworks(); update(Config.empty()); refresh() }
 
-    /** Open an SSH shell. [password] overrides the saved one; when [remember] is true it is saved. */
-    fun openTerminal(target: SshTarget, password: String, remember: Boolean) {
-        if (remember != target.savePassword || (remember && password != target.password)) {
-            val cfg = _config.value
-            update(cfg.copy(ssh = cfg.ssh.map {
-                if (it.id == target.id) it.copy(savePassword = remember, password = if (remember) password else "") else it
-            }))
-        }
+    /** Opens an SSH shell with this phone's own key or the login that is saved. Without either the terminal asks. */
+    fun openTerminal(target: SshTarget) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val cfg = _config.value
@@ -574,19 +582,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val address = host?.let { Resolver.pick(it, target.port, WifiInfo.currentSsid(app)).first }
             val pinned = cfg.ssh.firstOrNull { it.id == target.id }?.hostKey.orEmpty()
             val s = SshSession(
-                Resolver.stripHost(address?.address.orEmpty()), target.port, target.username, password, target.privateKey,
+                Resolver.stripHost(address?.address.orEmpty()), target.port, target.username, if (target.savePassword) target.password else "", target.privateKey,
                 pinnedKey = pinned,
-                onPinKey = { key ->
-                    viewModelScope.launch {
-                        val c = _config.value
-                        update(c.copy(ssh = c.ssh.map { if (it.id == target.id && it.hostKey.isBlank()) it.copy(hostKey = key) else it }))
-                    }
-                },
+                onPinKey = { key -> changeTerminal(target.id) { if (it.hostKey.isBlank()) it.copy(hostKey = key) else it } },
+                phoneKey = withContext(Dispatchers.IO) { store.phoneKey() },
+                onPhoneKey = { works -> if (works != (target.id in store.keyed)) store.keyed = if (works) store.keyed + target.id else store.keyed - target.id },
             )
             Sessions.add(app, target.id, target.name, "${target.username} via ${address?.label ?: "?"}", s)
             s.connect()
         }
     }
+
+    private fun changeTerminal(id: String, change: (SshTarget) -> SshTarget) {
+        viewModelScope.launch { _config.value.let { c -> update(c.copy(ssh = c.ssh.map { if (it.id == id) change(it) else it })) } }
+    }
+
+    /** Gives [session] the password it asked for, and saves it if it was right and that is wanted. */
+    fun answerPassword(session: SshSession, target: String, password: String, remember: Boolean) = session.answer(password) {
+        changeTerminal(target) { it.copy(savePassword = remember, password = if (remember) password else "") }
+    }
+
+    /** Whether to offer that this terminal opens with the phone's own key from now on. */
+    fun offersKey(target: String): Boolean = store.isEncrypted && target !in store.unkeyed
+
+    fun declineKey(target: String) { store.unkeyed += target }
+
+    /** Has the server of [session] let the phone's own key in, and tells [onDone] what went wrong, or null. */
+    fun addPhoneKey(session: SshSession, onDone: (String?) -> Unit) {
+        viewModelScope.launch { onDone(withContext(Dispatchers.IO) { session.addPhoneKey(phoneName(getApplication())) }) }
+    }
+
+    /** What to add to authorized_keys by hand. */
+    fun phoneKeyLine(): String = store.phoneKey()?.line(phoneName(getApplication())).orEmpty()
 
     private companion object {
         const val LOAD_MILLIS = 10 * 60_000L
