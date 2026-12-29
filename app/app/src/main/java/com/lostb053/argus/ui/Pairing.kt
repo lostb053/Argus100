@@ -20,10 +20,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.lostb053.argus.data.Service
+import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.PairingCode
+import com.lostb053.argus.net.Pin
 
 /** Settings entry that connects an argus-agent by scanning the QR code on its page. */
 @Composable
@@ -36,14 +39,18 @@ internal fun PairAgentPanel(vm: MainViewModel) {
         if (code == null) Toast.makeText(ctx, "That is not an Argus Agent code", Toast.LENGTH_LONG).show()
         else vm.pair(code) { result = it }
     }
+    val cfg by vm.config.collectAsStateWithLifecycle()
+    val old = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() && it.scheme == "http" && Pin.split(it.apiKey).second == null }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(::pair) }
     Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
         Text("Argus Agent", style = MaterialTheme.typography.labelLarge)
-        Text("On the agent's page, choose Settings, Show pairing code. Argus then gets host health, services, uptime, terminals and shared keys from that one agent.",
+        Text("Optional. On the agent's computer, open its window and choose Phone, or its page and choose Access, or run argus-agent pair. Argus then gets host health, services, uptime, terminals and shared keys from that one agent.",
             style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+        if (old.isNotEmpty()) Text("${old.joinToString { it.name }}: paired before version 1.7, so the connection isn't encrypted and the login is the same for all phones. Update the agent and scan a new code.",
+            style = MaterialTheme.typography.bodySmall, color = Tok.Warning)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
-                scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code on the agent's page")
+                scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code that the agent shows")
                     .setBeepEnabled(false).setOrientationLocked(false))
             }) { Text("Scan agent code") }
             TextButton(onClick = { typing = true }) { Text("Paste code") }

@@ -7,7 +7,9 @@ import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.Agent
 import com.lostb053.argus.net.AgentServices
+import com.lostb053.argus.net.Login
 import com.lostb053.argus.net.PairingCode
+import com.lostb053.argus.net.Pin
 import com.lostb053.argus.net.ServiceStatus
 import org.json.JSONArray
 import org.json.JSONObject
@@ -149,24 +151,39 @@ class AgentServicesTest {
 
     private val link = "argus-agent://pair?addr=192.168.1.1%7CEthernet&addr=10.8.0.4%7Cwg%201&name=My%20PC&port=7780&secret=AQEB&token=a%2Bb%2Fc%3D%26d&v=1"
 
+    private val print = "A".repeat(43)
+    private val link2 = "argus-agent://pair?addr=192.168.1.1%7CEthernet&code=x-_y&fp=$print&name=My%20PC&port=7780&v=2"
+
     private fun code() = requireNotNull(PairingCode.parse(link))
 
     @Test fun readsPairingCodes() {
         val c = code()
         assertEquals(PC_NAME, c.name)
         assertEquals(7780, c.port)
-        assertEquals("a+b/c=&d", c.token)
+        assertEquals(Login("a+b/c=&d", "AQEB"), c.shared)
         assertEquals(listOf(Address("Ethernet", PC_LAN, 1), Address("wg 1", PC_VPN, 2)), c.addresses)
-        listOf("", "https://example.com", "hello world", "WIFI:S:x;;", link.replace("v=1", "v=2"), link.replace("7780", "0"), link.replace(PC_LAN, "a%2Fb").replace(PC_VPN, "c%40d"))
+        listOf("", "https://example.com", "hello world", "WIFI:S:x;;", link.replace("v=1", "v=2"), link.replace("v=1", "v=3"), link2.replace("fp=A", "fp="), link.replace("7780", "0"), link.replace(PC_LAN, "a%2Fb").replace(PC_VPN, "c%40d"))
             .forEach { assertNull(it, PairingCode.parse(it)) }
     }
 
+    @Test fun pairsWithALoginOfItsOwn() {
+        val c = requireNotNull(PairingCode.parse(link2))
+        assertEquals(listOf("x-_y", print, null), listOf(c.code, c.fingerprint, c.shared))
+        val (cfg, agent) = c.addTo(config(), Login(Pin.join("t.o", print), "AQEB"))
+        assertEquals(AGENT, agent.id)
+        assertEquals("https", cfg.services.single().scheme)
+        assertEquals("t.o" to print, Pin.split(agent.apiKey))
+        assertEquals(mapOf("Authorization" to "Bearer t.o", "Argus-Pin" to print), Agent.auth(agent.apiKey))
+        assertEquals(mapOf("Authorization" to "Bearer a.b"), Agent.auth(" a.b "))
+        assertEquals(agent, c.before(cfg))
+    }
+
     @Test fun pairingReusesHostAndAgent() {
-        val (cfg, paired) = code().addTo(config())
+        val (cfg, paired) = code().addTo(config(), requireNotNull(code().shared))
         assertEquals(AGENT, paired.id)
         assertEquals("AQEB", cfg.services.single().pairing)
         assertEquals(listOf(pc), cfg.hosts)
-        val (fresh, added) = code().addTo(Config(emptyList(), emptyList(), emptyList()))
+        val (fresh, added) = code().addTo(Config(emptyList(), emptyList(), emptyList()), requireNotNull(code().shared))
         assertEquals(PC_NAME, fresh.hosts.single().name)
         assertEquals(fresh.hosts.single().id, added.hostId)
         // The secret survives saving, but not an export without secrets.

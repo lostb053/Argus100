@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lostb053.argus.alerts.AlertWorker
 import com.lostb053.argus.alerts.Pauses
 import com.lostb053.argus.alerts.backgroundMinutes
+import com.lostb053.argus.browser.BrowserTabs
 import com.lostb053.argus.data.Backup
 import com.lostb053.argus.data.History
 import com.lostb053.argus.net.Activity
@@ -22,6 +23,7 @@ import com.lostb053.argus.net.CustomFix
 import com.lostb053.argus.net.Fixes
 import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.PairingCode
+import com.lostb053.argus.net.Pin
 import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.KeyFetcher
 import com.lostb053.argus.net.LoadHistory
@@ -136,7 +138,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var stopWatching: (() -> Unit)? = null
 
-    init { scheduleBackground() }
+    init {
+        BrowserTabs.agents = agentPins(_config.value)
+        scheduleBackground()
+    }
 
     private fun scheduleBackground() =
         AlertWorker.schedule(getApplication(), backgroundMinutes(_config.value, store.alertsEnabled, store.updateCheck))
@@ -331,17 +336,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun remerge() {
         merged = AgentServices.merge(_config.value, catalogs)
+        BrowserTabs.agents = agentPins(_config.value)
         _view.value = merged.config
     }
 
     /** How many services [agentId] brings, for its line in Settings. */
     fun servicesFrom(agentId: String): Int = catalogs[agentId]?.services?.size ?: 0
 
-    /** Adds the agent in [code] and reads its services. */
+    /** Gets a login from the agent in [code], adds it and reads its services. */
     fun pair(code: PairingCode, onDone: (PairResult) -> Unit) {
         viewModelScope.launch {
-            val (cfg, agent) = code.addTo(_config.value)
+            val ctx = getApplication<Application>()
+            val before = code.before(_config.value)
+            val (address, there) = Resolver.pick(Host("", code.name, code.addresses), code.port, WifiInfo.currentSsid(ctx))
+            if (code.shared == null && !there) {
+                onDone(PairResult("${code.name} doesn't answer, so nothing was changed. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall. Then scan the code again."))
+                return@launch
+            }
+            val (login, why) = withContext(Dispatchers.IO) {
+                Agent.attempt("pairing") { code.enter(address?.address.orEmpty(), phoneName(ctx)) }
+            } ?: (null to "the connection broke off, or another agent answered than the one that showed the code")
+            if (login == null) {
+                onDone(PairResult("${code.name} didn't let this phone in: $why."))
+                return@launch
+            }
+            val (cfg, agent) = code.addTo(_config.value, login)
             update(cfg)
+            // The login it had before would only stay in the agent's list.
+            if (before != null && Pin.split(before.apiKey).second == code.fingerprint) withContext(Dispatchers.IO) {
+                Agent.attempt("signing the old login out") { StatusChecker.delete("${StatusChecker.baseUrl(agent, address?.address.orEmpty())}/v1/me", Agent.auth(before.apiKey)) }
+            }
             // A refresh may be on its way with the old config: let it finish, then ask with the new one.
             refreshJob?.join()
             refresh()
@@ -363,6 +387,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             })
         }
     }
+
+    /** What this phone is called in its settings, or else its model. */
+    private fun phoneName(ctx: Application): String =
+        android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: android.os.Build.MODEL ?: "Android phone"
 
     fun removeServices(list: List<Service>) {
         val ids = list.map { it.id }.toSet()
@@ -391,6 +419,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _rewind.value = Rewind.merge(agents.mapNotNull { pasts[it.id]?.second })
         now
     }
+
+    private fun agentPins(cfg: Config): Set<String> =
+        cfg.services.filter { it.type == ServiceType.AGENT }.mapNotNull { Pin.split(it.apiKey).second }.toSet()
 
     private fun agentsOf(cfg: Config) = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }
 

@@ -14,7 +14,7 @@ import (
 // ServerName is what phones and other agents ask for in the TLS handshake. They
 // get the certificate that the agent made itself, whose key they know from the
 // pairing code, also where browsers get another one.
-const ServerName = "argus-agent"
+const ServerName = "argus-agent.internal" // Android leaves out a name without a dot
 
 // Of is the SHA-256 of the key in a certificate, in base64url. It stays the
 // same when the certificate is renewed.

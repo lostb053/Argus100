@@ -116,9 +116,12 @@ object StatusChecker {
             }
         }
         try {
-            try { look(client, null) } catch (e: SSLException) { look(lax, distrust(e) ?: throw e) }
+            val pin = if (service.type == ServiceType.AGENT) Pin.split(service.apiKey).second else null
+            if (pin != null) look(Pin.client(pin, client), null)
+            else try { look(client, null) } catch (e: SSLException) { look(lax, distrust(e) ?: throw e) }
         } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
-            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
+            val other = generateSequence<Throwable>(e) { it.cause }.take(8).any { it is OtherAgentException }
+            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = if (other) "this is another agent than the one you paired" else e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
         }
     }
 
@@ -130,16 +133,28 @@ object StatusChecker {
 
     /** With [patience], in seconds, it waits longer than usual for the answer. */
     internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), patience: Long? = null): Pair<Int, String?> {
-        val b = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
-        headers.forEach { (k, v) -> b.header(k, v) }
-        val c = if (patience == null) client else client.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
-        c.newCall(b.build()).execute().use { r -> return r.code to r.body.string() }
+        val (b, with) = request(url, headers)
+        val c = if (patience == null) with else with.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
+        c.newCall(b.post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { r -> return r.code to r.body.string() }
     }
 
     internal fun get(url: String, headers: Map<String, String> = emptyMap()): String? {
-        val b = Request.Builder().url(url)
-        headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body.string() else null }
+        val (b, with) = request(url, headers)
+        with.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body.string() else null }
+    }
+
+    /** For DELETE requests, whose answer says nothing of interest. */
+    internal fun delete(url: String, headers: Map<String, String>) {
+        val (b, with) = request(url, headers)
+        with.newCall(b.delete().build()).execute().close()
+    }
+
+    /** With a [Pin.HEADER], what is sent goes encrypted to the one agent that it is for, whatever the [url] says. */
+    private fun request(url: String, headers: Map<String, String>): Pair<Request.Builder, OkHttpClient> {
+        val pin = headers[Pin.HEADER]
+        val b = Request.Builder().url(if (pin == null) url else url.replaceFirst("http://", "https://"))
+        (headers - Pin.HEADER).forEach { (k, v) -> b.header(k, v) }
+        return b to if (pin == null) client else Pin.client(pin, client)
     }
 
     private fun detailsOrWhy(s: Service, base: String): List<Pair<String, String>> = try {
@@ -291,7 +306,7 @@ object StatusChecker {
     private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
         if (key.isEmpty()) { out += "token" to "not set"; return }
         val hosts = Agent.fetch(base, key)?.hosts
-        if (hosts == null) out += STATUS to "wrong token?" else out += Agent.summary(hosts)
+        if (hosts == null) out += STATUS to "doesn't know this phone; pair it again" else out += Agent.summary(hosts)
     }
 
     private fun authHeader(userPass: String): Map<String, String> =

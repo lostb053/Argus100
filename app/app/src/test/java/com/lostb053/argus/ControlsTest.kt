@@ -63,7 +63,7 @@ class ControlsTest {
 
     @Test fun asksNothingWithoutThePairingCode() {
         val k = Keeper(agent.copy(pairing = ""), "http://127.0.0.1:1", "s1")
-        listOf(Controls.ask(k, Deed.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan the code" in it.text) }
+        listOf(Controls.ask(k, Deed.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan a new code" in it.text) }
     }
 
     private companion object {

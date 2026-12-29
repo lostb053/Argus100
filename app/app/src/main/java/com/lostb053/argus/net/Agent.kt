@@ -116,7 +116,11 @@ object Agent {
         return report.copy(hosts = report.hosts.map { it.copy(reliability = routes[it.name].orEmpty()) })
     }
 
-    fun auth(token: String): Map<String, String> = mapOf("Authorization" to "Bearer ${token.trim()}")
+    /** The headers for a request with this [login], which may name the agent's certificate. See [Pin]. */
+    fun auth(login: String): Map<String, String> {
+        val (token, print) = Pin.split(login)
+        return mapOf("Authorization" to "Bearer $token") + if (print == null) emptyMap() else mapOf(Pin.HEADER to print)
+    }
 
     /** Runs [read], or logs why it failed and returns null: no connection, an unreadable answer, or keys that don't open.
      *  Those types share no parent but Exception, so anything else is thrown on. */

@@ -324,6 +324,7 @@ func (a *agent) serve(ctx context.Context) error {
 		remember = func(ctx context.Context) { a.remember(ctx, past, svc) }
 	}
 	srv := &http.Server{
+		ErrorLog:          slog.NewLogLogger(a.log.Handler(), slog.LevelDebug), // such as scanners that hang up
 		Handler:           api.Handler(a.poller, logs, svc, version, time.Now()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second, // with the body, so that a slow one can't hold a connection open

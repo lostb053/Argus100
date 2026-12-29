@@ -59,7 +59,7 @@ class FixesTest {
     @Test fun needsThePairingCode() {
         val agent = sampleConfig().services.last().copy(pairing = "")
         val outcome = Fixes.ask("http://127.0.0.1:1", agent, THEIR_SONARR)
-        assertTrue(outcome.text, !outcome.well && "Scan the code" in outcome.text)
+        assertTrue(outcome.text, !outcome.well && "Scan a new code" in outcome.text)
     }
 
     private fun key(name: String) = "service:$name"

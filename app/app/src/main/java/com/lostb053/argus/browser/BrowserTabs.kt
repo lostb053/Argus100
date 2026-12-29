@@ -10,6 +10,7 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -26,6 +27,7 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import com.lostb053.argus.net.Pin
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -50,6 +52,9 @@ data class SslRequest(val url: String, val error: String, val handler: SslErrorH
 private const val DESKTOP_JS = """(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280');})();"""
 
 object BrowserTabs {
+    /** The fingerprints of the agents that were paired, whose own certificates need no question. */
+    @Volatile var agents: Set<String> = emptySet()
+
     /** Switch a tab between mobile and desktop rendering, then reload it. */
     fun setDesktop(tab: WebTab, on: Boolean) {
         tab.desktop.value = on
@@ -181,6 +186,10 @@ object BrowserTabs {
                 auth.value = AuthRequest(host, handler)
             }
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && error.certificate.x509Certificate?.let { Pin.of(it) in agents } == true) {
+                    handler.proceed() // the page of an agent that this phone was paired with
+                    return
+                }
                 ssl.value = SslRequest(error.url, when (error.primaryError) {
                     SslError.SSL_UNTRUSTED -> "certificate isn't trusted (self-signed?)"
                     SslError.SSL_EXPIRED -> "certificate expired"
