@@ -3,13 +3,16 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/access"
 	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
 )
@@ -20,8 +23,36 @@ func (s staticSource) Snapshots() []collect.Snapshot { return s }
 
 const token = "0123456789abcdef"
 
+// keeper lets in the token from anywhere, as it was up to version 1.6.
+func keeper(t *testing.T, db *data.DB) *access.Keeper {
+	t.Helper()
+	if db == nil {
+		var err error
+		if db, err = data.Open(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+	}
+	k, err := access.Open(db, token, slog.New(slog.DiscardHandler))
+	if err == nil {
+		err = k.SetShared(true)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func opened(t *testing.T, src SnapshotSource, logs Logs, svc Services, version string, started time.Time) http.Handler {
+	t.Helper()
+	if svc.Access == nil {
+		svc.Access = keeper(t, nil)
+	}
+	return Handler(src, logs, svc, version, started)
+}
+
 func TestEndpoints(t *testing.T) {
-	h := Handler(staticSource{{Name: "server", OK: true}}, Logs{}, Services{}, token, "1.2.3", time.Unix(0, 0))
+	h := opened(t, staticSource{{Name: "server", OK: true}}, Logs{}, Services{}, "1.2.3", time.Unix(0, 0))
 	cases := []struct {
 		name, method, path, auth string
 		want                     int
@@ -59,7 +90,7 @@ func TestEndpoints(t *testing.T) {
 }
 
 func TestStatusBody(t *testing.T) {
-	h := Handler(staticSource{{Name: "server", Source: "ssh", OK: true}}, Logs{}, Services{}, token, "1.2.3", time.Unix(0, 0))
+	h := opened(t, staticSource{{Name: "server", Source: "ssh", OK: true}}, Logs{}, Services{}, "1.2.3", time.Unix(0, 0))
 	req := httptest.NewRequest("GET", "/v1/status", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
@@ -107,7 +138,7 @@ func TestRewind(t *testing.T) {
 		req := httptest.NewRequest("GET", "/v1/rewind"+query, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
-		Handler(staticSource{{Name: "server"}}, logs, Services{}, token, "1", time.Unix(0, 0)).ServeHTTP(rec, req)
+		opened(t, staticSource{{Name: "server"}}, logs, Services{}, "1", time.Unix(0, 0)).ServeHTTP(rec, req)
 		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
 			t.Fatalf("%v in %s", err, rec.Body)
 		}
@@ -126,7 +157,7 @@ func TestRewind(t *testing.T) {
 }
 
 func TestPageHeaders(t *testing.T) {
-	h := Handler(staticSource{}, Logs{}, Services{}, token, "1", time.Unix(0, 0))
+	h := opened(t, staticSource{}, Logs{}, Services{}, "1", time.Unix(0, 0))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if ct := rec.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {

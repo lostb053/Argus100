@@ -8,6 +8,7 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/config"
+	"github.com/lostb053/Argus100/agent/internal/pairing"
 )
 
 // Machine is a host of the config, without its secrets.
@@ -38,6 +39,8 @@ type MachineChange struct {
 type State struct {
 	Machines []Machine `json:"machines"`
 	Listen   []string  `json:"listen"`
+	// Networks are the addresses of this computer, and which it listens on.
+	Networks []Network `json:"networks"`
 	// Network is whether other devices can reach the agent.
 	Network bool `json:"network"`
 	// Writable is false when the agent may not change its config, as on Linux.
@@ -47,13 +50,20 @@ type State struct {
 	Autostart *bool  `json:"autostart"` // null where the agent has no say in it
 }
 
+// Network is an address of this computer.
+type Network struct {
+	pairing.Address
+	On bool `json:"on"`
+}
+
 // Setup changes the config. Every change restarts the agent.
 type Setup struct {
-	State        func() (State, error)
-	Put          func(MachineChange) error
-	Delete       func(name string) error
-	Probe        func(ctx context.Context, m MachineChange) (collect.Probe, error)
-	SetNetwork   func(on bool) error
+	State  func() (State, error)
+	Put    func(MachineChange) error
+	Delete func(name string) error
+	Probe  func(ctx context.Context, m MachineChange) (collect.Probe, error)
+	// SetNetwork takes the addresses to listen on, or none for all of them.
+	SetNetwork   func(on bool, addresses []string) error
 	SetAutostart func(on bool) error
 	Restart      func()
 }
@@ -65,11 +75,11 @@ type Setup struct {
 //	PUT    /v1/setup/autostart  start when this user signs in, or not
 //	PUT    /v1/machines/{name}  add or change; DELETE removes
 //	POST   /v1/machines/probe   the host key of an SSH host, and whether the login works
-func (s Setup) register(mux *http.ServeMux, token string) {
+func (s Setup) register(mux *http.ServeMux, g gate) {
 	if s.State == nil {
 		return
 	}
-	local := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, requireToken(token, onlyLocal(h))) }
+	local := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, g.manage(h)) }
 	restart := func(w http.ResponseWriter, err error) {
 		if err != nil {
 			s.fail(w, err)
@@ -87,9 +97,12 @@ func (s Setup) register(mux *http.ServeMux, token string) {
 		writeJSON(w, http.StatusOK, st)
 	})
 	local("PUT /v1/setup/network", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
+		var in struct {
+			On        bool
+			Addresses []string
+		}
 		if readJSON(w, r, &in) {
-			restart(w, s.SetNetwork(in.On))
+			restart(w, s.SetNetwork(in.On, in.Addresses))
 		}
 	})
 	local("PUT /v1/setup/autostart", func(w http.ResponseWriter, r *http.Request) {

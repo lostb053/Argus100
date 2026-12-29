@@ -3,12 +3,10 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/calm"
@@ -96,26 +94,27 @@ type AgentInfo struct {
 // Handler returns the API routes:
 //
 //	GET /v1/ping    no auth, for plain online checks
-//	GET /v1/status  bearer token
+//	GET /v1/status  a login, as a bearer token
 //	GET /v1/reliability  bearer token; 503 when there is no log
 //	GET /v1/history?hours=24  bearer token; CPU and memory over time, likewise
 //	GET /v1/rewind?hours=24  bearer token; how everything was, likewise
 //	GET /           the status page (asks for the token itself)
 //
 // and those of svc; see Services.
-func Handler(src SnapshotSource, logs Logs, svc Services, token, version string, started time.Time) http.Handler {
+func Handler(src SnapshotSource, logs Logs, svc Services, version string, started time.Time) http.Handler {
 	mux := http.NewServeMux()
-	svc.register(mux, token)
-	web.Register(mux)
+	g := gate{svc.Access}
+	svc.register(mux, g)
+	web.Register(mux, svc.Access.Plainly)
 	mux.HandleFunc("GET /v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version})
 	})
-	mux.Handle("GET /v1/status", requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	mux.Handle("GET /v1/status", g.read(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, newStatus(AgentInfo{Version: version, StartedAt: started}, src.Snapshots(), svc))
-	})))
-	mux.Handle("GET /v1/reliability", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.Report(r.Context()) })))
-	mux.Handle("GET /v1/history", requireToken(token, logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.History(r.Context(), period(r)) })))
-	mux.Handle("GET /v1/rewind", requireToken(token, logHandler(logs.Past != nil, func(r *http.Request) (any, error) {
+	}))
+	mux.Handle("GET /v1/reliability", g.read(logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.Report(r.Context()) })))
+	mux.Handle("GET /v1/history", g.read(logHandler(logs.Reliability != nil, func(r *http.Request) (any, error) { return logs.Reliability.History(r.Context(), period(r)) })))
+	mux.Handle("GET /v1/rewind", g.read(logHandler(logs.Past != nil, func(r *http.Request) (any, error) {
 		return logs.rewind(r.Context(), period(r), newStatus(AgentInfo{}, src.Snapshots(), svc).Eyes)
 	})))
 	return mux
@@ -161,8 +160,8 @@ func period(r *http.Request) time.Duration {
 }
 
 // logHandler answers with what read gets from a log, if that is open.
-func logHandler(open bool, read func(*http.Request) (any, error)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func logHandler(open bool, read func(*http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if !open {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the history could not be opened; see the agent's log"})
 			return
@@ -174,20 +173,7 @@ func logHandler(open bool, read func(*http.Request) (any, error)) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, rep)
-	})
-}
-
-func requireToken(token string, next http.Handler) http.Handler {
-	want := []byte(token)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), want) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="argus-agent"`)
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing or wrong token"})
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

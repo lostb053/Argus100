@@ -24,6 +24,7 @@ const (
 // Names of secrets.
 const (
 	SecretPairing    = "pairing"
+	SecretTLSKey     = "tls-key"
 	SecretService    = "service:"      // and the service's ID: its API key
 	SecretMachineKey = "machine-key:"  // and a host's name in the config: its SSH private key
 	SecretHostKey    = "machine-host:" // likewise: its line in known_hosts

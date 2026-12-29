@@ -23,15 +23,15 @@ type DriveReader struct {
 //
 //	GET /v1/drive-reader  whether external drives need it, and whether it is on
 //	PUT /v1/drive-reader  set it up or remove it, after a Windows prompt
-func (d DriveReader) register(mux *http.ServeMux, token string) {
+func (d DriveReader) register(mux *http.ServeMux, g gate) {
 	if d.State == nil {
 		return
 	}
 	var asking sync.Mutex
-	mux.Handle("GET /v1/drive-reader", requireToken(token, onlyLocal(func(w http.ResponseWriter, _ *http.Request) {
+	mux.Handle("GET /v1/drive-reader", g.manage(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, d.State())
-	})))
-	mux.Handle("PUT /v1/drive-reader", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.Handle("PUT /v1/drive-reader", g.here(func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ On bool }
 		if !readJSON(w, r, &in) {
 			return
@@ -47,5 +47,5 @@ func (d DriveReader) register(mux *http.ServeMux, token string) {
 			return
 		}
 		writeJSON(w, http.StatusOK, d.State())
-	})))
+	}))
 }

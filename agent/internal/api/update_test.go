@@ -13,7 +13,7 @@ import (
 
 func TestUpdate(t *testing.T) {
 	restarts, installErr, notesErr := 0, error(nil), error(nil)
-	h := Handler(staticSource{}, Logs{}, Services{Updates: Updates{
+	h := opened(t, staticSource{}, Logs{}, Services{Updates: Updates{
 		Check: func(context.Context) (update.Release, error) {
 			return update.Release{Latest: "2.0.0", Newer: true}, nil
 		},
@@ -22,7 +22,7 @@ func TestUpdate(t *testing.T) {
 		},
 		Install: func(context.Context) (string, error) { return "2.0.0", installErr },
 		Restart: func() { restarts++ },
-	}}, token, "1.0.0", time.Unix(0, 0))
+	}}, "1.0.0", time.Unix(0, 0))
 
 	for _, method := range []string{"GET", "POST"} {
 		if c := call(h, method, "/v1/update", "", other, token).Code; c != http.StatusForbidden {

@@ -290,24 +290,26 @@ func TestSharedKeys(t *testing.T) {
 	must(t, s.PutHost(Host{ID: "pc", Name: "PC", Addresses: []Address{{Address: "127.0.0.1"}}}))
 	must(t, s.PutService(Service{ID: "a", Name: "A", Type: "sonarr", Host: "pc", Port: 1, APIKey: key32}, false))
 	must(t, s.PutService(Service{ID: "b", Name: "B", Type: "radarr", Host: "pc", Port: 2, APIKey: key32, KeepKey: true}, false))
-	if _, err := s.SharedKeys(nil); !errors.Is(err, ErrNotShared) {
+	if _, err := s.SharedKeys(nil, []byte("secret")); !errors.Is(err, ErrNotShared) {
 		t.Fatalf("shared by default: %v", err)
 	}
 	must(t, s.SetSharing(true))
-	k, err := s.SharedKeys(nil)
+	k, err := s.SharedKeys(nil, []byte("secret"))
 	must(t, err)
-	open := func() (string, error) {
-		gcm, err := sealCipher(s.snapshot().Secret, k.Salt, keysInfo)
+	open := func(secret string) (string, error) {
+		gcm, err := sealCipher([]byte(secret), k.Salt, keysInfo)
 		must(t, err)
 		b, err := gcm.Open(nil, k.Nonce, k.Data, []byte(keysInfo))
 		return string(b), err
 	}
-	if got, err := open(); err != nil || got != `{"a":"`+key32+`"}` {
+	if got, err := open("secret"); err != nil || got != `{"a":"`+key32+`"}` {
 		t.Errorf("keys = %s, %v", got, err)
 	}
-	must(t, s.ResetSecret())
-	if _, err := open(); err == nil {
-		t.Error("an old answer opens with the new secret")
+	if _, err := open("another"); err == nil {
+		t.Error("it opens with another secret")
+	}
+	if _, err := s.SharedKeys(nil, nil); !errors.Is(err, ErrNoPhone) {
+		t.Errorf("without a secret: %v", err)
 	}
 }
 

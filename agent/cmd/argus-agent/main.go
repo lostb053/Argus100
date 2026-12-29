@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/access"
 	"github.com/lostb053/Argus100/agent/internal/alert"
 	"github.com/lostb053/Argus100/agent/internal/api"
 	"github.com/lostb053/Argus100/agent/internal/backup"
@@ -309,8 +310,12 @@ func (a *agent) saved(name string) []byte {
 // returns errRestart after an update.
 func (a *agent) serve(ctx context.Context) error {
 	defer a.close()
-	svc := a.openServices()
+	svc, err := a.openServices()
+	if err != nil {
+		return err
+	}
 	defer a.services.Store(nil)
+	defer svc.Access.Flush()
 	var logs api.Logs
 	remember := func(context.Context) {}
 	if a.db != nil {
@@ -319,34 +324,25 @@ func (a *agent) serve(ctx context.Context) error {
 		remember = func(ctx context.Context) { a.remember(ctx, past, svc) }
 	}
 	srv := &http.Server{
-		Handler:           api.Handler(a.poller, logs, svc, a.cfg.Token, version, time.Now()),
+		Handler:           api.Handler(a.poller, logs, svc, version, time.Now()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second, // with the body, so that a slow one can't hold a connection open
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	var listeners []net.Listener
-	for _, addr := range a.cfg.Listen {
-		l, err := net.Listen("tcp", addr)
-		if err != nil {
-			for _, open := range listeners {
-				_ = open.Close()
-			}
-			return fmt.Errorf("listen %s: %w", addr, err)
-		}
-		listeners = append(listeners, l)
-	}
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	errc := make(chan error, len(listeners))
-	for _, l := range listeners {
+	errc := make(chan error, len(a.cfg.Listen))
+	err = a.listen(ctx, func(l net.Listener) {
 		a.log.Info("listening", "addr", l.Addr().String(), "version", version)
 		go func() {
-			if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := srv.Serve(svc.Access.Listener(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- err
 			}
 		}()
+	})
+	if err != nil {
+		return err
 	}
 	pollDone := make(chan struct{})
 	go func() {
@@ -372,7 +368,6 @@ func (a *agent) serve(ctx context.Context) error {
 		wg.Wait()
 	}()
 
-	var err error
 	select {
 	case <-ctx.Done():
 		a.log.Info("shutting down")
@@ -453,7 +448,7 @@ func (a *agent) openReliability() api.ReliabilitySource {
 }
 
 // openServices opens the list of services and starts their checks.
-func (a *agent) openServices() api.Services {
+func (a *agent) openServices() (api.Services, error) {
 	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates(), Setup: a.setup(), News: a.news}
 	for _, h := range a.cfg.Hosts {
 		if h.SSH != nil {
@@ -463,18 +458,22 @@ func (a *agent) openServices() api.Services {
 		}
 	}
 	defer func() { a.services.Store(&svc) }()
+	var err error
+	if svc.Access, err = access.Open(a.db, a.cfg.Token, a.log); err != nil {
+		return svc, fmt.Errorf("who may read the agent: %w", err)
+	}
 	broken := func(what string, err error) {
 		a.log.Error(what, "err", err)
 		svc.Broken = append(svc.Broken, what+": "+err.Error())
 	}
 	if a.db == nil {
 		svc.Broken = append(svc.Broken, fmt.Sprintf("can't open its data, so it doesn't look after services, logins or backups and sends no alerts: %v", a.dbErr))
-		return svc
+		return svc, nil
 	}
 	store, err := services.OpenStore(a.db)
 	if err != nil {
 		broken("can't read its list of services, so it doesn't look after them and sends no alerts", err)
-		return svc
+		return svc, nil
 	}
 	a.loadDocker(store.Docker())
 	svc.Docker = api.Docker{
@@ -501,7 +500,7 @@ func (a *agent) openServices() api.Services {
 	if svc.Alerts, err = alert.New(a.db, cmp.Or(hostname(), "this computer"), a.cfg.Interval, func() alert.Scene { return a.scene(seen) }, a.log); err != nil {
 		broken("sends no alerts", err)
 	}
-	return svc
+	return svc, nil
 }
 
 // scene is what alerts are sent about.

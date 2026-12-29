@@ -103,8 +103,27 @@ Get things going again
 Keys and phones
   keys fetch [-user NAME] [-all]      read API keys from the services
   keys share on|off                   let paired phones read the keys
-  pair [ADDRESS]...                   show the code to scan in Argus
+  pair [ADDRESS]...                   show the code to scan in Argus, good for one phone
+                                      and ten minutes
   docker [HOST on|off]                list a host's containers
+
+Who has access
+  access                              phones, browsers and other agents, when they were
+                                      last here, and from where
+  access rename NAME NEW
+  access remove NAME                  it is out at once
+  access browser                      a code to sign in another browser with, which may
+                                      then change things too
+  access agent NAME                   a token for another agent, or a script, that reads
+                                      this one
+  access old on|off                   whether what was paired up to version 1.6 still
+                                      gets in, with the token they all share
+  access http [ADDRESS|RANGE]...      who may connect without encryption, such as
+                                      192.168.1.20 or 192.168.1.20-29. This decides who
+                                      gets in, but hides nothing from others in the Wi-Fi
+  access http none                    nobody but this computer
+  access certificate [CERT KEY|own]   the files of a certificate of yours for browsers,
+                                      such as from mkcert, or the agent's own again
 
 Look after the agent
   backup FILE.zip                     save everything
@@ -142,7 +161,7 @@ func runCommand(cfgPath string, args []string) error {
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
 		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
 		"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose,
-		"alerts": (*cli).alerts, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss,
+		"alerts": (*cli).alerts, "access": (*cli).access, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)
@@ -644,7 +663,10 @@ func (c *cli) pair(args []string) error {
 			return errors.New("the agent only listens on this computer; add its LAN address to listen in " + c.cfgPath)
 		}
 	}
-	var code struct{ Link string }
+	var code struct {
+		Link  string
+		Until time.Time
+	}
 	if err := c.c.do("POST", "/v1/pairing", map[string]any{"addresses": args}, &code); err != nil {
 		return err
 	}
@@ -652,7 +674,7 @@ func (c *cli) pair(args []string) error {
 	if err != nil {
 		return err
 	}
-	c.say("%s\nIn Argus: Settings, Scan agent code. Anyone who scans this can read the agent.\nIt covers %s.", art, strings.Join(args, ", "))
+	c.say("%s\nIn Argus: Settings, Scan agent code. It lets one phone in, until %s.\nIt covers %s.", art, code.Until.Local().Format("15:04"), strings.Join(args, ", "))
 	return nil
 }
 

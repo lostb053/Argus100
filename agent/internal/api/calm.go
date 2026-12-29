@@ -65,7 +65,11 @@ func (s Services) registerCalm(local func(string, http.HandlerFunc)) {
 			if !readJSON(w, r, &in) {
 				return
 			}
-			switch found, err := s.Roll.Dismiss(in.Key); {
+			found, err := s.Access.Dismiss(in.Key)
+			if !found && err == nil && s.Roll != nil {
+				found, err = s.Roll.Dismiss(in.Key)
+			}
+			switch {
 			case err != nil:
 				fail(w, http.StatusInternalServerError, "that could not be saved; see the agent's log")
 			case !found:

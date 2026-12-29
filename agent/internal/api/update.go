@@ -32,17 +32,17 @@ type Updates struct {
 //	POST /v1/update     install it and restart
 //	GET  /v1/update/daily  whether it looks for one by itself; PUT changes that
 //	GET  /v1/changelog  the notes of the latest releases, asked from GitHub
-func (u Updates) register(mux *http.ServeMux, token string) {
+func (u Updates) register(mux *http.ServeMux, g gate) {
 	if u.Check == nil {
 		return
 	}
 	var installing sync.Mutex
-	mux.Handle("GET /v1/update", requireToken(token, onlyLocal(fromGitHub(u.Check))))
+	mux.Handle("GET /v1/update", g.manage(fromGitHub(u.Check)))
 	if u.Daily != nil {
-		mux.Handle("GET /v1/update/daily", requireToken(token, onlyLocal(func(w http.ResponseWriter, _ *http.Request) {
+		mux.Handle("GET /v1/update/daily", g.manage(func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]bool{"on": u.Daily()})
-		})))
-		mux.Handle("PUT /v1/update/daily", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
+		}))
+		mux.Handle("PUT /v1/update/daily", g.manage(func(w http.ResponseWriter, r *http.Request) {
 			var in struct{ On bool }
 			if !readJSON(w, r, &in) {
 				return
@@ -52,10 +52,10 @@ func (u Updates) register(mux *http.ServeMux, token string) {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]bool{"on": in.On})
-		})))
+		}))
 	}
-	mux.Handle("GET /v1/changelog", requireToken(token, onlyLocal(fromGitHub(u.Changelog))))
-	mux.Handle("POST /v1/update", requireToken(token, onlyLocal(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /v1/changelog", g.manage(fromGitHub(u.Changelog)))
+	mux.Handle("POST /v1/update", g.manage(func(w http.ResponseWriter, r *http.Request) {
 		if !installing.TryLock() {
 			fail(w, http.StatusConflict, "an update is already being installed")
 			return
@@ -74,7 +74,7 @@ func (u Updates) register(mux *http.ServeMux, token string) {
 		slog.Info("updated, restarting", "version", version)
 		writeJSON(w, http.StatusOK, map[string]string{"version": version})
 		u.Restart() // the server finishes this answer before it stops
-	})))
+	}))
 }
 
 // fromGitHub answers with what ask finds out there.

@@ -28,7 +28,11 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		t.Fatal(err)
 	}
 	t.Cleanup(a.close)
-	srv := httptest.NewServer(api.Handler(a.poller, api.Logs{}, a.openServices(), a.cfg.Token, version, time.Now()))
+	svc, err := a.openServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.Handler(a.poller, api.Logs{}, svc, version, time.Now()))
 	t.Cleanup(srv.Close)
 	client := newClient(a.cfg)
 	client.base = srv.URL
@@ -37,7 +41,7 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
 			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "alerts": (*cli).alerts, "checks": (*cli).checks,
-			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss}[args[0]]
+			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose, "access": (*cli).access, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
 	}
@@ -61,6 +65,22 @@ func TestCommands(t *testing.T) {
 		{"", "service explode TV", "!unknown action"},
 		{"", "host remove server", "!still runs on it"},
 		{"", "keys share on", "is on"},
+		{"", "access", "Nobody but this computer"},
+		{"", "access browser", "Code: "},
+		{"", "access agent nas", "."},
+		{"", "access agent nas", "."},
+		{"", "access", "nas (2)"},
+		{"", "access rename nas Backup", "is now Backup"},
+		{"", "access remove backup", "is out"},
+		{"", "access remove backup", "!there is no"},
+		{"", "access old maybe", "!on or off"},
+		{"", "access old on", "gets in"},
+		{"", "access http", "Only this computer"},
+		{"", "access http nas", "!nas"},
+		{"", "access http 192.0.2.1-9 192.0.2.30", "192.0.2.1-9, 192.0.2.30"},
+		{"", "access http none", "Only this computer"},
+		{"", "access certificate", "made itself"},
+		{"", "access certificate a.pem b.pem", "!no certificate"},
 		{"", "pause", "Nothing is paused"},
 		{"", "pause tv 2h", "left alone until"},
 		{"", "pause tv 30h", "!24 hours"},

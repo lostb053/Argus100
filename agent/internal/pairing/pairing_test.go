@@ -9,7 +9,7 @@ import (
 
 func TestLink(t *testing.T) {
 	o := Offer{
-		Name: "My PC", Port: 7780, Token: "a+b/c=&d", Secret: bytes.Repeat([]byte{255}, 32),
+		Name: "My PC", Port: 7780, Code: "a+b/c=&d", Fingerprint: "x_-",
 		Addresses: []Address{{"LAN", "192.168.1.10"}, {"wg 1", "10.0.0.4"}},
 	}
 	u, err := url.Parse(o.Link())
@@ -17,7 +17,7 @@ func TestLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := u.Query()
-	if u.Scheme != "argus-agent" || u.Host != "pair" || q.Get("name") != "My PC" || q.Get("token") != o.Token {
+	if u.Scheme != "argus-agent" || u.Host != "pair" || q.Get("name") != "My PC" || q.Get("code") != o.Code || q.Get("fp") != o.Fingerprint || q.Get("v") != "2" {
 		t.Errorf("link = %s", u)
 	}
 	if a := q["addr"]; len(a) != 2 || a[0] != "192.168.1.10|LAN" || a[1] != "10.0.0.4|wg 1" {

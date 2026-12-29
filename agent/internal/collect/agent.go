@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/pin"
 )
 
 // SourceAgent marks data read from another argus-agent running on the host.
@@ -29,19 +31,29 @@ type Agent struct {
 	latest *Snapshot
 }
 
-// NewAgent returns a collector for the agent at baseURL, e.g. "http://server:7780".
+// NewAgent returns a collector for the agent at baseURL, e.g. "https://server:7780".
+// A token that the agent there made for this one names its certificate too, and
+// is only ever sent encrypted.
 func NewAgent(baseURL, token string) *Agent {
+	token, fingerprint := pin.Split(token)
+	transport := &http.Transport{
+		DialContext:     (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		MaxIdleConns:    1,
+		IdleConnTimeout: 2 * time.Minute,
+	}
+	if fingerprint != "" {
+		transport.TLSClientConfig = pin.To(fingerprint)
+		if rest, ok := strings.CutPrefix(baseURL, "http://"); ok {
+			baseURL = "https://" + rest
+		}
+	}
 	return &Agent{
 		url:   strings.TrimRight(baseURL, "/") + "/v1/status",
 		token: token,
 		client: &http.Client{
 			// Never follow a redirect: it could send the token elsewhere.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			Transport: &http.Transport{
-				DialContext:     (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-				MaxIdleConns:    1,
-				IdleConnTimeout: 2 * time.Minute,
-			},
+			Transport:     transport,
 		},
 	}
 }
@@ -75,6 +87,8 @@ func (a *Agent) Collect(ctx context.Context) (*Snapshot, error) {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
 		return nil, &stageError{stageAuth, errors.New("the agent refused the token")}
+	case http.StatusForbidden:
+		return nil, &stageError{stageAuth, errors.New("the agent there takes this token only over HTTPS; make one there with: argus-agent access agent NAME")}
 	default:
 		return nil, fmt.Errorf("agent: HTTP %d", resp.StatusCode)
 	}

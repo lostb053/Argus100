@@ -13,8 +13,10 @@ import (
 var static embed.FS
 
 // Register adds the page's routes to mux.
-func Register(mux *http.ServeMux) {
-	mux.Handle("GET /{$}", file("static/index.html", "text/html; charset=utf-8"))
+// plainly tells what to do with a visitor whose connection isn't encrypted: see
+// access.Keeper.
+func Register(mux *http.ServeMux, plainly func(http.Handler) http.Handler) {
+	mux.Handle("GET /{$}", plainly(file("static/index.html", "text/html; charset=utf-8")))
 	mux.Handle("GET /style.css", file("static/style.css", "text/css; charset=utf-8"))
 	mux.Handle("GET /app.js", file("static/app.js", "text/javascript; charset=utf-8"))
 	mux.Handle("GET /services.js", file("static/services.js", "text/javascript; charset=utf-8"))

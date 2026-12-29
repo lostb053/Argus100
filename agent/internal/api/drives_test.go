@@ -21,7 +21,7 @@ func TestDriveReader(t *testing.T) {
 			return nil
 		},
 	}
-	h := Handler(staticSource{}, Logs{}, Services{Drives: d}, token, "1", time.Unix(0, 0))
+	h := opened(t, staticSource{}, Logs{}, Services{Drives: d}, "1", time.Unix(0, 0))
 	const path = "/v1/drive-reader"
 	if c := call(h, "PUT", path, `{"on":true}`, other, token).Code; c != http.StatusForbidden || on {
 		t.Errorf("from another machine = %d, on %v", c, on)

@@ -16,6 +16,9 @@ const (
 	logInfo  = "argus-agent log v1"
 )
 
+// ErrNoPhone means that there is no secret to encrypt with.
+var ErrNoPhone = errors.New("only a paired phone can read keys and logs")
+
 // ErrNotShared means key sharing is switched off.
 var ErrNotShared = errors.New("key sharing is off")
 
@@ -32,7 +35,7 @@ type SealedKeys struct {
 
 // SharedKeys returns the shared API keys and the private keys of logins,
 // encrypted for paired apps.
-func (s *Store) SharedKeys(logins []Login) (*SealedKeys, error) {
+func (s *Store) SharedKeys(logins []Login, secret []byte) (*SealedKeys, error) {
 	d := s.snapshot()
 	if !d.ShareKeys {
 		return nil, ErrNotShared
@@ -47,16 +50,19 @@ func (s *Store) SharedKeys(logins []Login) (*SealedKeys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return seal(d.Secret, plain, keysInfo)
+	return seal(secret, plain, keysInfo)
 }
 
 // SealLog encrypts a log for paired apps, the same way as keys but with a key of
 // its own. It may say anything.
-func (s *Store) SealLog(text string) (*SealedKeys, error) {
-	return seal(s.snapshot().Secret, []byte(text), logInfo)
+func SealLog(secret []byte, text string) (*SealedKeys, error) {
+	return seal(secret, []byte(text), logInfo)
 }
 
 func seal(secret, plain []byte, info string) (*SealedKeys, error) {
+	if len(secret) == 0 {
+		return nil, ErrNoPhone
+	}
 	out := &SealedKeys{Version: 1, Salt: make([]byte, 16), Nonce: make([]byte, 12)}
 	_, _ = rand.Read(out.Salt)
 	_, _ = rand.Read(out.Nonce)

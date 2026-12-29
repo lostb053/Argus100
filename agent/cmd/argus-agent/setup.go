@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/lostb053/Argus100/agent/internal/api"
@@ -27,7 +26,7 @@ func (a *agent) setup() api.Setup {
 }
 
 func (a *agent) setupState() (api.State, error) {
-	st := api.State{Listen: a.cfg.Listen, Network: reachable(a.cfg.Listen), Config: a.cfgPath, Data: a.dataDir, Machines: []api.Machine{}}
+	st := api.State{Listen: a.cfg.Listen, Network: reachable(a.cfg.Listen), Networks: a.networks(), Config: a.cfgPath, Data: a.dataDir, Machines: []api.Machine{}}
 	if f, err := os.OpenFile(a.cfgPath, os.O_WRONLY, 0); err == nil {
 		st.Writable = f.Close() == nil
 	}
@@ -58,18 +57,6 @@ func reachable(listen []string) bool {
 		ip := net.ParseIP(host)
 		return err == nil && host != "localhost" && (ip == nil || !ip.IsLoopback())
 	})
-}
-
-func (a *agent) setNetwork(on bool) error {
-	port := strconv.Itoa(config.DefaultPort)
-	if _, p, err := net.SplitHostPort(a.cfg.Listen[0]); err == nil {
-		port = p
-	}
-	host := "127.0.0.1"
-	if on {
-		host = "0.0.0.0"
-	}
-	return a.editConfig(func(raw []byte) ([]byte, error) { return config.SetListen(raw, []string{net.JoinHostPort(host, port)}) })
 }
 
 func (a *agent) setAutostart(on bool) error {
