@@ -87,7 +87,10 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         // Those of the agents, too.
         val paused = AgentServices.merge(cfg, agents.catalogs).config.services.filter { Pauses.covers(store.pauses, it, System.currentTimeMillis()) }.map { it.id }.toSet()
         val services = Rounds.services(store.lastStates(), now, paused + agents.covered, names.keys)
-        val problems = Rounds.problems(store.lastProblems(), agents.said(paused))
+        val before = store.lastProblems()
+        val problems = Rounds.problems(before, agents.said(paused))
+        // What is neither so any more nor over, such as that an agent answers which is down now.
+        (before.keys - problems.open.keys - problems.over.keys).forEach { NotificationManagerCompat.from(applicationContext).cancel(numberOf(it)) }
         store.saveStates(services.states)
         store.saveProblems(problems.open)
 

@@ -46,6 +46,10 @@ class RoundsTest {
         val before = mapOf("b/nas:down" to "nas not reporting", "gone/x" to "x")
         val r = Rounds.problems(before, mapOf("b" to silent.copy(reachable = false)))
         assertEquals(Rounds.Problems(emptyMap(), emptyMap(), mapOf("b/nas:down" to "nas not reporting")), r)
+        // That it answers but can't be read is no longer so, and is said anew if it is once the agent is back.
+        val unread = Rounds.problems(Rounds.problems(before, mapOf("b" to silent)).open, mapOf("b" to silent)).open
+        assertEquals(setOf("b/nas:down", "b/unread"), unread.keys)
+        assertEquals(r, Rounds.problems(unread, mapOf("b" to silent.copy(reachable = false))))
     }
 
     @Test fun eachRecoveryIsSaid() {

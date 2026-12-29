@@ -41,8 +41,9 @@ internal object Rounds {
             val (missed, unread) = "$id/$UNREAD:once" to "$id/$UNREAD"
             val report = said.report
             if (report == null) {
+                // One that is down is said to be that already, and no longer answers.
+                if (!said.reachable) { open += was - missed - unread; return@forEach }
                 open += was
-                if (!said.reachable) return@forEach // that is said already, as a service that is down
                 if (missed !in was && unread !in was) { open[missed] = ""; return@forEach }
                 if (unread !in was) fresh[unread] = "${said.name} answers, but can't be read. Pair this phone with it again if that lasts."
                 open -= missed
