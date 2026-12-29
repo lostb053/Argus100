@@ -115,6 +115,13 @@ object AgentServices {
     fun checkedBy(ids: Set<String>, merged: Merged): Map<String, ServiceStatus> =
         merged.status.filterKeys { it.substringBefore(':') in ids }
 
+    /**
+     * What to show for service [id] when this phone only got [direct] from it: the result of its agent, which may reach
+     * it when the phone can't. Only the agents in [ids] answered this time. What others said before may no longer be so.
+     */
+    fun seenBy(ids: Set<String>, merged: Merged, id: String, direct: ServiceStatus): ServiceStatus =
+        checkedBy(ids, merged)[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
+
     private fun normal(a: Address) = Resolver.stripHost(a.address).lowercase()
 
     /** Whether [now] has an address that [before] didn't have. */

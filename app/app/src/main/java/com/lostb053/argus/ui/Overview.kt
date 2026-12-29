@@ -67,7 +67,7 @@ internal fun headline(eyes: List<Eye>, away: Away? = null): String {
         away == Away.ELSEWHERE -> "Out of sight from here"
         eyes.any { it.note == Eyes.CHECKING } -> "Looking around…"
         bad == 1 -> "1 thing needs your attention"
-        bad > 1 -> if (bad == eyes.count { it.kind == Eye.SERVICE } && eyes.none { it.level == Level.OK }) "Nothing answers" else "$bad things need your attention"
+        bad > 1 -> if (bad == eyes.count { it.kind == Eye.SERVICE } && eyes.none { it.level == Level.OK || it.note == Eyes.STRANGER }) "Nothing answers" else "$bad things need your attention"
         eyes.any { it.level == Level.WARN } -> "Worth a look"
         else -> "All is well"
     }
@@ -115,7 +115,7 @@ internal fun subline(eyes: List<Eye>, away: Away? = null): String = when (away) 
 private fun counted(eyes: List<Eye>): String {
     val (services, others) = eyes.filter { it.level != Level.NONE }.partition { it.kind == Eye.SERVICE }
     val machines = others.filter { it.kind == Eye.MACHINE }
-    val up = services.count { it.level == Level.OK }
+    val up = services.count { it.level == Level.OK || it.level == Level.WARN }
     return listOfNotNull(
         when (machines.size) { 0 -> null; 1 -> "1 machine"; else -> "${machines.size} machines" },
         when {

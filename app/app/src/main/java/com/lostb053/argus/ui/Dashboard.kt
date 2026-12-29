@@ -429,15 +429,16 @@ private fun SshCard(t: SshTarget, reachable: Boolean?, modifier: Modifier, onCli
     }
 }
 
-internal fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.online -> Online; else -> Offline }
+internal fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.stranger -> Tok.Warning; st.online -> Online; else -> Offline }
 
-private fun stateOf(st: ServiceStatus?): String = when { st == null -> "checking"; st.hidden -> "out of sight"; st.online -> "online"; else -> "offline" }
+private fun stateOf(st: ServiceStatus?): String = when { st == null -> "checking"; st.hidden -> "out of sight"; st.stranger -> "not paired"; st.online -> "online"; else -> "offline" }
 
 /** What there is to say about a service: what's wrong, or else its own facts, or else what it is. */
 private fun lineOf(st: ServiceStatus?, type: String): String = when {
     st == null -> Eyes.CHECKING
     st.hidden -> Eyes.HIDDEN
     !st.online -> listOfNotNull(st.error, st.via).joinToString(" · ").ifEmpty { stateOf(st) }
+    st.stranger -> "pair this phone again" // short enough for the card
     st.certificate != null -> "certificate ${st.certificate}"
     st.details.isNotEmpty() -> st.details.filter { it.first != "server" && it.first != "alive" }.take(3)
         .joinToString(" · ") { (k, v) -> if (k == "version") "v" + v.removePrefix("v") else "$k $v" }

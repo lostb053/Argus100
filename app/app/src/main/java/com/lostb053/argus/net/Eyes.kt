@@ -36,7 +36,7 @@ data class Eye(
     val title: String get() = if (host.isEmpty() || host == name) name else "$name on $host"
 
     /** Whether it is in trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is. */
-    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN || level == Level.WARN && (side == 2 || kind == "drive" || checked || note.startsWith("will "))
+    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN || level == Level.WARN && (side == 2 || kind == "drive" || checked || note == Eyes.STRANGER || note.startsWith("will "))
 
     /** Whether it is a [Check]. */
     val checked: Boolean get() = kind == LOGIN || kind == BACKUP
@@ -60,6 +60,9 @@ object Eyes {
     /** Stands for how something is until it has been looked at. */
     const val CHECKING = "checking…"
     const val HIDDEN = "can't be seen from here"
+
+    /** Said of an agent that answers, but no longer lets this phone in. */
+    const val STRANGER = "doesn't know this phone; pair it again"
 
     /** What the agent watches, from the body of GET /v1/status. Empty from an agent too old to say. */
     fun parse(body: String): List<Eye> {
@@ -101,6 +104,7 @@ object Eyes {
             val (level, note) = when {
                 st == null -> Level.UNKNOWN to CHECKING
                 st.hidden -> Level.UNKNOWN to HIDDEN
+                st.stranger -> Level.WARN to STRANGER
                 st.online -> Level.OK to "up" + st.latencyMs?.let { ", $it ms" }.orEmpty()
                 else -> Level.CRIT to "down" + st.error?.let { ": $it" }.orEmpty()
             }

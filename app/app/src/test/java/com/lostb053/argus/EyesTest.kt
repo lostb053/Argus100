@@ -39,6 +39,16 @@ class EyesTest {
         assertEquals(listOf("up", "down: Connect", "can't be seen from here"), eyes.take(3).map { it.note })
     }
 
+    @Test fun saysWhenAnAgentNoLongerKnowsThisPhone() {
+        val cfg = sampleConfig()
+        val status = cfg.services.associate { it.id to ServiceStatus(true) } + ("agent" to ServiceStatus(true, details = listOf("status" to Eyes.STRANGER)))
+        val eyes = Eyes.all(cfg, status, emptyList())
+        assertEquals(listOf(Level.WARN to Eyes.STRANGER), eyes.filter { it.trouble }.map { it.level to it.note })
+        assertEquals("1 thing needs your attention" to "all ${eyes.size} services up", headline(eyes) to subline(eyes))
+        val rest = eyes.map { if (it.trouble) it else it.copy(level = Level.CRIT) }
+        assertEquals("it does answer", "${eyes.size} things need your attention", headline(rest))
+    }
+
     @Test fun startsWithWhatWasWatchedBefore() {
         val cached = Eyes.fromCache(Eyes.toCache(mapOf("a" to Report(emptyList(), Eyes.parse(body))))).getValue("a").eyes
         assertEquals(Eyes.parse(body).map { it.key to it.title }, cached.map { it.key to it.title })

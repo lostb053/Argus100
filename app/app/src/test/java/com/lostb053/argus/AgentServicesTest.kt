@@ -87,6 +87,11 @@ class AgentServicesTest {
         // Radarr has no result yet, so the phone has to check it.
         assertEquals(setOf(AG_SONARR, AG_FILES), AgentServices.checkedBy(setOf(AGENT), m).keys)
         assertTrue(AgentServices.checkedBy(emptySet(), m).isEmpty())
+        // The agent may reach what the phone can't, but only what it says now counts.
+        val silent = ServiceStatus(false, url = NEW_URL, error = "Connect")
+        assertEquals(true to NEW_URL, AgentServices.seenBy(setOf(AGENT), m, AG_SONARR, silent).let { it.online to it.url })
+        assertEquals(silent, AgentServices.seenBy(emptySet(), m, AG_SONARR, silent))
+        assertEquals(silent, AgentServices.seenBy(setOf(AGENT), m, AG_FILES, silent))
         val before = ServiceStatus(true, url = "http://old", details = listOf("version" to "4"))
         val up = AgentServices.withoutAsking(m.status.getValue(AG_SONARR), before, NEW_URL)
         assertEquals(listOf(true, 9L, NEW_URL, before.details), listOf(up.online, up.latencyMs, up.url, up.details))

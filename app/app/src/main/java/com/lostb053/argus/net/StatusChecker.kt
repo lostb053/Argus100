@@ -45,6 +45,9 @@ data class ServiceStatus(
 ) {
     /** Something answered, even if only to say that it is broken. */
     val answered: Boolean get() = online || httpCode != null
+
+    /** It is an agent that is up, but doesn't tell this phone anything. */
+    val stranger: Boolean get() = online && details.any { it.second == Eyes.STRANGER }
 }
 
 object StatusChecker {
@@ -313,7 +316,7 @@ object StatusChecker {
     private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
         if (key.isEmpty()) { out += "token" to "not set"; return }
         val hosts = Agent.fetch(base, key)?.hosts
-        if (hosts == null) out += STATUS to "doesn't know this phone; pair it again" else out += Agent.summary(hosts)
+        if (hosts == null) out += STATUS to Eyes.STRANGER else out += Agent.summary(hosts)
     }
 
     private fun authHeader(userPass: String): Map<String, String> =

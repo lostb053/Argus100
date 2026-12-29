@@ -281,7 +281,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val direct = check(asked, full).toMap()
             val last = _status.value
             // The agent may reach a service that the phone can't.
-            val st = agents + direct.mapValues { (id, s) -> if (s.online) s else seenByAgent(id, s) } +
+            val st = agents + direct.mapValues { (id, s) -> if (s.online) s else AgentServices.seenBy(answered, merged, id, s) } +
                 skipped.associate { it.id to AgentServices.withoutAsking(known.getValue(it.id), last[it.id], urlOf(it, full, ssid)) }
             forgetDeadAddresses(full, st)
             val away = withContext(Dispatchers.IO) { WifiInfo.lookAround(ctx, store, full, st) }
@@ -328,10 +328,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun forgetDeadAddresses(cfg: Config, st: Map<String, ServiceStatus>) {
         cfg.services.groupBy { it.hostId }.forEach { (host, list) -> if (list.none { st[it.id]?.answered == true }) picks.remove(host) }
     }
-
-    /** The agent's result for a service this phone can't reach, or [direct] if the agent can't either. */
-    private fun seenByAgent(id: String, direct: ServiceStatus): ServiceStatus =
-        merged.status[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
 
     /** Adds this round to the phone's own history. What can't be seen from here isn't counted, and neither is everything being down. */
     private suspend fun recordUptime(st: Map<String, ServiceStatus>): Map<String, History.Summary> = withContext(Dispatchers.IO) {
