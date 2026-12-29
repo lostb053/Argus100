@@ -255,7 +255,7 @@ private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, netwo
     }
     item {
         Header("Terminal snippets", "Shown under Snippets in the terminal, to put into the line or to run at once. One command per line.") { ui.editSnippets = true }
-        Row2("${cfg.snippets.size} snippets", cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
+        Row2(many(cfg.snippets.size, "snippet"), cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
     }
 }
 
@@ -560,11 +560,17 @@ private fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) 
     }
 }
 
+/** The [name] somebody typed, or else what tells it apart best, so that nothing is left without one. */
+internal fun named(name: String, instead: String?, kind: String): String = name.trim().ifEmpty { instead?.ifBlank { null } ?: kind }
+
 @Composable
 private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Host) -> Unit) {
     var name by remember { mutableStateOf(h.name) }
     val addrs = remember { h.addresses.toMutableStateList() }
-    EditDialog("Machine", onDismiss, onDelete, onSave = { onSave(h.copy(name = name.trim(), addresses = addrs.filter { it.address.isNotBlank() })) }) {
+    EditDialog("Machine", onDismiss, onDelete, onSave = {
+        val known = addrs.filter { it.address.isNotBlank() }
+        onSave(h.copy(name = named(name, known.firstOrNull()?.address, "Machine"), addresses = known))
+    }) {
         Field("Name", name) { name = it }
         addrs.forEachIndexed { i, a ->
             Card(Modifier.fillMaxWidth()) {
@@ -595,7 +601,7 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
     var key by remember { mutableStateOf(s.apiKey) }
     var anyAnswer by remember { mutableStateOf(s.anyAnswer) }
     EditDialog("Service", onDismiss, onDelete, onSave = {
-        onSave(s.copy(name = name.trim(), type = type, hostId = hostId, scheme = scheme, port = port.toIntOrNull() ?: 80, path = path.trim(), apiKey = key.trim(), anyAnswer = anyAnswer))
+        onSave(s.copy(name = named(name, if (type == ServiceType.GENERIC) null else type.label, "Service"), type = type, hostId = hostId, scheme = scheme, port = port.toIntOrNull() ?: 80, path = path.trim(), apiKey = key.trim(), anyAnswer = anyAnswer))
     }) {
         Field("Name", name) { name = it }
         Picker("Type", ServiceType.entries, type, { it.label }) { type = it }
@@ -628,7 +634,7 @@ private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete
     EditDialog("SSH terminal", onDismiss, onDelete, onSave = {
         // Pointing the terminal at another host or port invalidates the pinned key.
         val moved = hostId != t.hostId || (port.toIntOrNull() ?: 22) != t.port
-        onSave(t.copy(name = name.trim(), hostId = hostId, port = port.toIntOrNull() ?: 22, username = user.trim(),
+        onSave(t.copy(name = named(name, cfg.host(hostId)?.name, "Terminal"), hostId = hostId, port = port.toIntOrNull() ?: 22, username = user.trim(),
             password = if (save) pw else "", savePassword = save, privateKey = key.trim(), hostKey = if (moved) "" else hostKey))
     }) {
         Field("Name", name) { name = it }

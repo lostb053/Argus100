@@ -65,7 +65,7 @@ object KeyFetcher {
             if (key == null) Result(s, null, if (user.isBlank()) "needs a login" else (lastNote.get() ?: "login didn't work"))
             else Result(s, key, "key saved")
         } catch (e: Exception) {
-            Result(s, null, e.message?.take(80) ?: e.javaClass.simpleName)
+            Result(s, null, StatusChecker.words(e) ?: e.message?.take(80) ?: e.javaClass.simpleName)
         }
     }
 

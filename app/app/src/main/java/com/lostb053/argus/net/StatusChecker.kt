@@ -13,6 +13,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
 import java.security.cert.CertificateExpiredException
@@ -98,6 +102,27 @@ object StatusChecker {
         }
     }
 
+    /** Said of a service whose machine is there, but where nothing listens on its port. */
+    internal const val REFUSED = "connection refused"
+
+    /** Why there was no answer, in the words that the agent uses where it can be. */
+    internal fun silence(e: Throwable): String =
+        words(e) ?: if (e is IllegalArgumentException) "its address can't be used" else "the connection broke off"
+
+    /** What went wrong with the connection, or null when [e] is about something else. */
+    internal fun words(e: Throwable): String? {
+        val causes = generateSequence(e) { it.cause }.take(8).toList()
+        return when {
+            causes.any { it is OtherAgentException } -> "this is another agent than the one you paired"
+            causes.any { it is UnknownHostException } -> "its name can't be looked up"
+            causes.any { it is SocketTimeoutException } -> "no answer in time"
+            causes.any { it is SSLException } -> distrust(e)?.let { "its certificate $it" } ?: "no secure connection"
+            causes.any { it is ConnectException && it.message.orEmpty().contains("refused", true) } -> REFUSED
+            causes.any { it is ConnectException || it is NoRouteToHostException } -> "no connection"
+            else -> null
+        }
+    }
+
     fun baseUrl(service: Service, address: String): String {
         val host = Resolver.stripHost(address).let { if (it.contains(":")) "[$it]" else it }
         val path = service.path.trim().trimEnd('/').let { if (it.isNotEmpty() && !it.startsWith("/")) "/$it" else it }
@@ -124,8 +149,7 @@ object StatusChecker {
             if (pin != null) look(Pin.client(pin, client), null)
             else try { look(client, null) } catch (e: SSLException) { look(lax, distrust(e) ?: throw e) }
         } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
-            val other = generateSequence<Throwable>(e) { it.cause }.take(8).any { it is OtherAgentException }
-            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = if (other) "this is another agent than the one you paired" else e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
+            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = silence(e))
         }
     }
 

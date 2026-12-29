@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.Updates
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -60,7 +61,7 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         OutlinedButton(enabled = !busy, modifier = Modifier.padding(top = 8.dp), onClick = {
             busy = true
             scope.launch {
-                try { checkOrInstall() } catch (e: IOException) { note = e.message ?: "GitHub can't be reached" } finally { busy = false }
+                try { checkOrInstall() } catch (e: IOException) { note = StatusChecker.words(e)?.let { "GitHub can't be reached: $it" } ?: e.message ?: "GitHub can't be reached" } finally { busy = false }
             }
         }) { Text(if (found.isEmpty()) "Check for updates" else "Install $found") }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

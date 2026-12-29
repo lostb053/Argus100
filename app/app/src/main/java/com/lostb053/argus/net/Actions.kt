@@ -60,7 +60,7 @@ object Actions {
         try {
             action.run(base, key.trim())
         } catch (e: Exception) { // No connection, or an answer that isn't what it should be: both are shown. skipcq: KT-W1009
-            "Failed: ${e.message ?: e.javaClass.simpleName}"
+            "Failed: ${StatusChecker.words(e) ?: e.message ?: e.javaClass.simpleName}"
         }
     }
 

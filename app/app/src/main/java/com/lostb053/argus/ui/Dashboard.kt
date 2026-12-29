@@ -292,7 +292,8 @@ private fun BarBadges(cfg: Config, status: Map<String, ServiceStatus>, away: Awa
 
 @Composable
 private fun OnlineBadge(cfg: Config, status: Map<String, ServiceStatus>, away: Away?) {
-    val total = cfg.services.size
+    val hidden = cfg.services.count { status[it.id]?.hidden == true }
+    val total = cfg.services.size - hidden
     val up = cfg.services.count { status[it.id]?.online == true }
     when {
         status.isEmpty() -> Badge("Checking…", color = Tok.InkSubtle)
@@ -300,6 +301,8 @@ private fun OnlineBadge(cfg: Config, status: Map<String, ServiceStatus>, away: A
         away == Away.NOT_ALLOWED -> Badge("Not allowed", color = Tok.InkSubtle)
         away == Away.VPN_OFF -> Badge("VPN off", color = Tok.InkSubtle)
         away == Away.ELSEWHERE -> Badge("Out of sight", color = Tok.InkSubtle)
+        up == total && cfg.services.any { status[it.id]?.stranger == true } -> Badge("Not paired", color = Tok.Warning)
+        up == total && hidden > 0 -> Badge("$up online · $hidden out of sight", color = Tok.InkSubtle)
         up == total -> Badge("All $total online", color = Online)
         else -> Badge("${total - up} down · $up/$total", color = Offline)
     }
@@ -344,8 +347,9 @@ private fun LazyGridScope.serviceSections(cfg: Config, status: Map<String, Servi
     cfg.hosts.forEach { h ->
         val list = groups[h.id] ?: return@forEach
         val up = list.count { status[it.id]?.online == true }
-        val seen = list.any { status[it.id]?.hidden == false }
-        wide("h-" + h.id) { title(h.name, if (seen) "$up/${list.size}" else null, h.orderKey) }
+        val seen = list.count { status[it.id]?.hidden != true }
+        val any = list.any { status[it.id]?.hidden == false }
+        wide("h-" + h.id) { title(h.name, if (any) "$up/$seen" else null, h.orderKey) }
         if (h.orderKey !in cfg.folded) items(list, key = { it.orderKey }) { card(it) }
     }
     val orphans = cfg.services.filter { cfg.host(it.hostId) == null }

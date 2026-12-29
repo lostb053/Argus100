@@ -36,6 +36,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.lostb053.argus.net.Markdown
 import com.lostb053.argus.net.Notes
+import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.Updates
 import java.io.IOException
 import java.time.Instant
@@ -54,7 +55,7 @@ internal fun ChangelogSheet(installed: String, onDismiss: () -> Unit) {
             releases = Updates.changelog()
             note = if (releases.isEmpty()) "There is no release yet" else ""
         } catch (e: IOException) {
-            note = e.message ?: "GitHub can't be reached"
+            note = StatusChecker.words(e)?.let { "GitHub can't be reached: $it" } ?: e.message ?: "GitHub can't be reached"
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Tok.Surface1) { ChangelogList(releases, installed, note) }

@@ -280,8 +280,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (skipped, asked) = full.services.filter { it.id !in agents }.partition { it.id in known }
             val direct = check(asked, full).toMap()
             val last = _status.value
+            val mute = agents.filterValues { it.online }.keys - answered
             // The agent may reach a service that the phone can't.
-            val st = agents + direct.mapValues { (id, s) -> if (s.online) s else AgentServices.seenBy(answered, merged, id, s) } +
+            val st = agents + direct.mapValues { (id, s) -> AgentServices.seenBy(answered, merged, id, s, mute) } +
                 skipped.associate { it.id to AgentServices.withoutAsking(known.getValue(it.id), last[it.id], urlOf(it, full, ssid)) }
             forgetDeadAddresses(full, st)
             val away = withContext(Dispatchers.IO) { WifiInfo.lookAround(ctx, store, full, st) }
@@ -411,8 +412,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 st?.online != true -> PairResult("Saved, but ${code.name} doesn't answer right now. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall.")
                 catalog == null -> PairResult("Connected to ${code.name}. It has no service list.")
                 else -> PairResult(
-                    "Connected to ${code.name}: ${catalog.services.size} services, ${catalog.terminals.size} terminals" +
-                        (if (catalog.keysShared) ", ${catalog.apiKeyCount} API keys." else ". Key sharing is off in the agent."),
+                    "Connected to ${code.name}: ${many(catalog.services.size, "service")}, ${many(catalog.terminals.size, "terminal")}" +
+                        (if (catalog.keysShared) ", ${many(catalog.apiKeyCount, "API key")}." else ". Key sharing is off in the agent."),
                     AgentServices.replaceable(_config.value, catalog),
                 )
             })

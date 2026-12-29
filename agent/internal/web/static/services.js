@@ -1,7 +1,7 @@
 "use strict";
 
 // The Services and Settings sections. Uses the helpers of app.js.
-/* global $, el, token, showView, levelClass */
+/* global $, el, token, showView, levelClass, count */
 
 let catalog = { hosts: [], services: [], keysShared: false, canManage: false };
 let types = [];
@@ -567,7 +567,7 @@ function importDialog() {
       let backup;
       try { backup = JSON.parse(await file.files[0].text()); } catch { throw new Error("That is not an Argus backup"); }
       const n = await api("POST", "/v1/services/import", { backup, password: pass.value });
-      openDialog({ title: "Imported", content: el("p", {}, `${n.services} services on ${n.hosts} machines.`) });
+      openDialog({ title: "Imported", content: el("p", {}, `${count(n.services, "service")} on ${count(n.hosts, "machine")}.`) });
       return false;
     },
   });

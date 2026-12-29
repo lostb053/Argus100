@@ -25,6 +25,13 @@ class TermInputView(context: Context) : View(context) {
         imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
 
+    /** Nothing is left to type into once the terminal is out of sight. */
+    override fun onDetachedFromWindow() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(windowToken, 0)
+        super.onDetachedFromWindow()
+    }
+
     override fun onCheckIsTextEditor() = true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {

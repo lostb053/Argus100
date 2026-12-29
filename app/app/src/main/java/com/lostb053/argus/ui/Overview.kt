@@ -57,6 +57,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Such as "1 service" or "3 services". */
+internal fun many(n: Int, what: String): String = if (n == 1) "1 $what" else "$n ${what}s"
+
 /** How everything is, in one line. */
 internal fun headline(eyes: List<Eye>, away: Away? = null): String {
     val bad = eyes.count { it.trouble }
@@ -113,17 +116,19 @@ internal fun subline(eyes: List<Eye>, away: Away? = null): String = when (away) 
 
 /** What there is, such as "2 machines · 16 of 17 services up". */
 private fun counted(eyes: List<Eye>): String {
-    val (services, others) = eyes.filter { it.level != Level.NONE }.partition { it.kind == Eye.SERVICE }
+    val (all, others) = eyes.filter { it.level != Level.NONE }.partition { it.kind == Eye.SERVICE }
+    val (hidden, services) = all.partition { it.note == Eyes.HIDDEN }
     val machines = others.filter { it.kind == Eye.MACHINE }
     val up = services.count { it.level == Level.OK || it.level == Level.WARN }
     return listOfNotNull(
-        when (machines.size) { 0 -> null; 1 -> "1 machine"; else -> "${machines.size} machines" },
+        if (machines.isEmpty()) null else many(machines.size, "machine"),
         when {
             services.isEmpty() -> null
-            services.any { it.note == Eyes.CHECKING } -> if (services.size == 1) "1 service" else "${services.size} services"
+            services.any { it.note == Eyes.CHECKING } -> many(services.size, "service")
             up == services.size -> if (up == 1) "1 service up" else "all $up services up"
             else -> "$up of ${services.size} services up"
         },
+        if (hidden.isEmpty()) null else "${hidden.size} out of sight",
     ).joinToString(" · ")
 }
 
@@ -257,6 +262,16 @@ private fun Words(first: String, second: String, color: Color, modifier: Modifie
 /** The worst of them, or how the rest is. */
 internal fun worst(eyes: List<Eye>): Level = eyes.map { it.level }.filter { it.bad }.maxOrNull() ?: if (eyes.any { it.level == Level.OK }) Level.OK else Level.UNKNOWN
 
+/** How many there are, such as "3 machines, disks". A single one goes by what it is itself. */
+internal fun tally(eyes: List<Eye>, name: String): String = "${eyes.size} " + when (eyes.singleOrNull()?.kind) {
+    null -> name
+    Eye.SERVICE -> "service"
+    Eye.LOGIN, Eye.BACKUP -> "check"
+    Eye.MACHINE -> "machine"
+    "container", "unit" -> "container"
+    else -> "disk"
+}
+
 /** How many of each kind there are, in the order their feathers lie, and whether they are fine. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -269,7 +284,7 @@ private fun Legend(eyes: List<Eye>) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(colorOf(worst(those)), CircleShape))
                 Spacer(Modifier.width(5.dp))
-                Text("${those.count { it.level != Level.NONE }} $name", style = MaterialTheme.typography.labelSmall, color = Tok.InkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tally(those.filter { it.level != Level.NONE }, name), style = MaterialTheme.typography.labelSmall, color = Tok.InkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

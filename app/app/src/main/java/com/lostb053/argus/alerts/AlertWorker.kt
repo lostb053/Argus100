@@ -93,6 +93,8 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
 
         val online = "${now.count { it.value }} of ${now.size} services online"
         if (services.down.size > 1 && now.values.none { it }) {
+            // That one of them came back before is no longer so.
+            services.down.forEach { NotificationManagerCompat.from(applicationContext).cancel(numberOf(it)) }
             say(applicationContext, EVERYTHING, "Nothing answers", "All of them went silent at once: ${services.down.mapNotNull { names[it] }.joinToString()}")
         } else {
             services.down.forEach { id -> say(applicationContext, id, "${names[id]} is down", online, agents.fixes["${Eye.SERVICE}:$id"]) }

@@ -11,6 +11,7 @@ import com.lostb053.argus.net.Login
 import com.lostb053.argus.net.PairingCode
 import com.lostb053.argus.net.Pin
 import com.lostb053.argus.net.ServiceStatus
+import com.lostb053.argus.net.StatusChecker
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -88,10 +89,15 @@ class AgentServicesTest {
         assertEquals(setOf(AG_SONARR, AG_FILES), AgentServices.checkedBy(setOf(AGENT), m).keys)
         assertTrue(AgentServices.checkedBy(emptySet(), m).isEmpty())
         // The agent may reach what the phone can't, but only what it says now counts.
-        val silent = ServiceStatus(false, url = NEW_URL, error = "Connect")
+        val silent = ServiceStatus(false, url = NEW_URL, error = "no answer in time")
         assertEquals(true to NEW_URL, AgentServices.seenBy(setOf(AGENT), m, AG_SONARR, silent).let { it.online to it.url })
         assertEquals(silent, AgentServices.seenBy(emptySet(), m, AG_SONARR, silent))
         assertEquals(silent, AgentServices.seenBy(setOf(AGENT), m, AG_FILES, silent))
+        // An agent that is up but says nothing leaves it open, unless the machine itself refuses or something answers.
+        fun mute(id: String, s: ServiceStatus) = AgentServices.seenBy(emptySet(), m, id, s, setOf(AGENT))
+        assertEquals(silent.copy(hidden = true, error = null), mute(AG_SONARR, silent))
+        listOf(silent.copy(error = StatusChecker.REFUSED), silent.copy(httpCode = 502, error = "error 502"), ServiceStatus(true)).forEach { assertEquals(it, mute(AG_SONARR, it)) }
+        assertEquals("the phone's own", silent, mute("s1", silent))
         val before = ServiceStatus(true, url = "http://old", details = listOf("version" to "4"))
         val up = AgentServices.withoutAsking(m.status.getValue(AG_SONARR), before, NEW_URL)
         assertEquals(listOf(true, 9L, NEW_URL, before.details), listOf(up.online, up.latencyMs, up.url, up.details))

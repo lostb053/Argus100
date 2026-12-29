@@ -4,6 +4,7 @@ import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
+import com.lostb053.argus.net.StatusChecker
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSession
@@ -171,7 +172,7 @@ class SshSession(
         return try {
             addKey(s, key.line(name)) ?: tryPhoneKey(key).also { if (it == null) { _way.value = Way.PHONE; onPhoneKey(true) } }
         } catch (e: Exception) { // jsch can throw more than its own. skipcq: KT-W1009
-            e.message ?: e.javaClass.simpleName
+            why(e)
         }
     }
 
@@ -191,7 +192,7 @@ class SshSession(
     }
 
     private fun failed(e: Exception) {
-        _error.value = e.message ?: e.javaClass.simpleName
+        _error.value = why(e)
         local("\r\n\u001b[31mConnection failed: ${_error.value}\u001b[0m\r\n")
         _state.value = State.FAILED
     }
@@ -268,7 +269,7 @@ class SshSession(
     private suspend fun pump() {
         for (bytes in outgoing) {
             try { out?.write(bytes); out?.flush() } catch (e: Exception) { // skipcq: KT-W1009 (jsch can throw non-IO exceptions; one escaping here would crash the app)
-                _error.value = e.message ?: e.javaClass.simpleName
+                _error.value = why(e)
                 try { channel?.disconnect() } catch (_: Exception) {}
                 try { session?.disconnect() } catch (_: Exception) {}
                 return
@@ -307,6 +308,10 @@ private const val TYPE_AT = 4
 private const val METHODS = "PreferredAuthentications"
 private const val STRICT = "StrictHostKeyChecking"
 private const val CONNECT_MILLIS = 15_000
+
+/** What went wrong, in words. jsch only says "timeout: socket is not established" when nobody answers. */
+private fun why(e: Exception): String =
+    StatusChecker.words(e) ?: if (e.message.orEmpty().startsWith("timeout: ")) "no answer in time" else e.message ?: e.javaClass.simpleName
 
 /** The server didn't accept any login. */
 private fun refused(e: Exception): Boolean = e is JSchException && e.message.orEmpty().let { it.startsWith("Auth ") || it.startsWith("USERAUTH") }

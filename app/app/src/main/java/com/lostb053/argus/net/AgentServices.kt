@@ -118,9 +118,14 @@ object AgentServices {
     /**
      * What to show for service [id] when this phone only got [direct] from it: the result of its agent, which may reach
      * it when the phone can't. Only the agents in [ids] answered this time. What others said before may no longer be so.
+     * Those in [mute] are up, but tell this phone nothing: unless something here says otherwise, it isn't known how
+     * their services are.
      */
-    fun seenBy(ids: Set<String>, merged: Merged, id: String, direct: ServiceStatus): ServiceStatus =
-        checkedBy(ids, merged)[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
+    fun seenBy(ids: Set<String>, merged: Merged, id: String, direct: ServiceStatus, mute: Set<String> = emptySet()): ServiceStatus = when {
+        direct.online -> direct
+        id.contains(':') && id.substringBefore(':') in mute && !direct.answered && direct.error != StatusChecker.REFUSED -> direct.copy(hidden = true, error = null)
+        else -> checkedBy(ids, merged)[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
+    }
 
     private fun normal(a: Address) = Resolver.stripHost(a.address).lowercase()
 

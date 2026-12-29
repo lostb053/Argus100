@@ -7,7 +7,9 @@ import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.ServiceStatus
 import com.lostb053.argus.ui.headline
+import com.lostb053.argus.ui.named
 import com.lostb053.argus.ui.subline
+import com.lostb053.argus.ui.tally
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +59,9 @@ class EyesTest {
         assertTrue(Eyes.fromCache(null).isEmpty())
     }
 
+    @Test fun leavesNothingWithoutAName() =
+        assertEquals(listOf("NAS", "10.0.0.2", "Machine"), listOf(named(" NAS ", "10.0.0.2", "Machine"), named(" ", "10.0.0.2", "Machine"), named("", "", "Machine")))
+
     @Test fun saysItInWords() {
         fun service(l: Level, note: String = "") = Eye("service:$l$note", Eye.SERVICE, "s", "", l, note)
         val machine = Eye("pc:machine", Eye.MACHINE, "pc", "pc", Level.OK, "")
@@ -68,6 +73,9 @@ class EyesTest {
         assertEquals("1 thing needs your attention", headline(fine + machine.copy(key = "b", kind = Eye.BACKUP, level = Level.WARN)))
         assertEquals("Looking around…", headline(bad + service(Level.UNKNOWN, Eyes.CHECKING)))
         assertEquals("Nothing answers", headline(listOf(service(Level.CRIT), service(Level.CRIT, "2"), machine.copy(level = Level.UNKNOWN))))
+        assertEquals("1 machine · all 2 services up · 1 out of sight", subline(fine + service(Level.UNKNOWN, Eyes.HIDDEN)))
+        assertEquals("1 machine · 1 out of sight", subline(listOf(machine, service(Level.UNKNOWN, Eyes.HIDDEN))))
+        assertEquals(listOf("1 machine", "1 disk", "2 machines, disks"), listOf(listOf(machine), listOf(machine.copy(kind = "disk")), listOf(machine, machine)).map { tally(it, "machines, disks") })
         assertEquals("Your VPN is off", headline(fine, Away.VPN_OFF))
     }
 }
