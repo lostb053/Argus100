@@ -18,10 +18,12 @@ gh attestation verify argus-agent-linux-amd64 --repo lostb053/Argus100
 It is made once. In Git Bash, which has `openssl`, with the [GitHub CLI](https://cli.github.com) signed in:
 
 ```sh
-openssl genpkey -algorithm ed25519 -out argus-release.pem
+openssl genpkey -algorithm ed25519 | tr -d '\r' > argus-release.pem
 gh secret set RELEASE_SIGNING_KEY --repo lostb053/Argus100 < argus-release.pem
-openssl pkey -in argus-release.pem -pubout
+openssl pkey -in argus-release.pem -pubout | tr -d '\r'
 ```
+
+`tr` takes out the Windows line endings that Git Bash's `openssl` writes.
 
 The last line prints the public half, which belongs into `agent/internal/update/release.pub`. Keep `argus-release.pem` in a password manager and delete the file. Never commit it.
 

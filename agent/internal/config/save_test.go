@@ -15,7 +15,16 @@ func TestSaveReplacesInOneStep(t *testing.T) {
 	if err := os.Chmod(path, 0o640); err != nil { //nolint:gosec // what is tested
 		t.Fatal(err)
 	}
-	before, _ := os.Stat(path)
+	// From an open file: on Windows, os.Stat only looks up which file it is when comparing.
+	f, err := os.Open(path) //nolint:gosec // in the test's folder
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.Stat()
+	_ = f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := Save(path, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
