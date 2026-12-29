@@ -100,7 +100,8 @@ function hostCard(h) {
       routeBadges(h),
       el("span", { class: "spacer" }),
       info.uptimeSec ? el("span", { class: "uptime" }, `up ${uptime(info.uptimeSec)}`) : null,
-      pauseButton(`machine:${h.name}`, h.name)),
+      pauseButton(`machine:${h.name}`, h.name),
+      catalog.canManage && setup ? button("Edit", "ghost small", () => machineDialog(h.name), `Edit ${h.name}`) : null),
     sub ? el("p", { class: "sub" }, sub) : null,
     meters.length ? el("div", { class: "meters" }, meters) : null,
     driveList(h),
@@ -272,14 +273,35 @@ let paused = [];
 function renderProblems(problems) {
   const list = $("#problems");
   // The buttons stay as they are unless something changed, to keep the focus.
-  const now = JSON.stringify([problems, paused, catalog.canManage]);
+  const now = JSON.stringify([problems, paused, catalog.canManage, [...restarts]]);
   if (list.dataset.shown === now) return;
   list.dataset.shown = now;
   list.replaceChildren(
     ...problems.map((p) => el("li", { class: p.level }, el("span", {}, p.text),
+      restartButton(p),
       p.dismiss && catalog.canManage ? button("Dismiss", "ghost small", () => change("/v1/dismiss", { key: p.key }), `Dismiss: ${p.text}`) : null)),
     ...paused.map((p) => el("li", { class: "muted" }, el("span", {}, `${p.name} is paused until ${clock(p.until)}`),
       catalog.canManage ? button("Resume", "ghost small", () => change("/v1/pauses", { key: p.key, minutes: 0 }), `Resume ${p.name}`) : null)));
+}
+
+// What the agent was asked to restart, and how that went.
+const restarts = new Map();
+
+function restartButton(p) {
+  const said = restarts.get(p.key);
+  if (p.fix === "busy" || said === "") return el("span", { class: "muted" }, "Restarting…");
+  return [said ? el("span", { class: "muted" }, said) : null,
+    p.fix && catalog.canManage ? button(said ? "Try again" : "Restart", "ghost small", () => void restart(p), `Restart: ${p.text}`) : null];
+}
+
+async function restart(p) {
+  restarts.set(p.key, "");
+  void load();
+  try {
+    await api("POST", "/v1/fix", { key: p.key });
+    restarts.delete(p.key);
+  } catch (e) { restarts.set(p.key, e.message); }
+  await load();
 }
 
 function clock(time) {
@@ -407,7 +429,7 @@ function stop() {
 function start() {
   stop();
   // load() reports its own errors, so its promise is deliberately not awaited.
-  const refresh = () => { void load(); void loadServices(); };
+  const refresh = () => { void load(); void loadServices(); void loadPast(); };
   refresh();
   timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
   void loadReliability();

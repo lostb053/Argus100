@@ -73,6 +73,7 @@ func TestEndpoints(t *testing.T) {
 		{"page script", "GET", "/app.js", "", http.StatusOK},
 		{"page style", "GET", "/style.css", "", http.StatusOK},
 		{"services script", "GET", "/services.js", "", http.StatusOK},
+		{"past script", "GET", "/past.js", "", http.StatusOK},
 		{"no directory listing", "GET", "/static/", "", http.StatusNotFound},
 	}
 	for _, tc := range cases {

@@ -118,7 +118,9 @@ async function loadAccess() {
   if (!catalog.canManage) return;
   try {
     renderAccess(await api("GET", "/v1/access"));
-    renderNetworks(await api("GET", "/v1/setup"));
+    const now = await api("GET", "/v1/setup");
+    renderNetworks(now);
+    renderMachineSetup(now);
   } catch (e) {
     $("#logins").replaceChildren(el("p", { class: "muted" }, `Not available: ${e.message}`));
     delete $("#logins").dataset.shown;

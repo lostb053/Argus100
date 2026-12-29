@@ -32,6 +32,8 @@ async function loadServices() {
     renderServices();
     renderSettings();
     void loadAccess();
+    void loadChecks();
+    void loadFixes();
   } catch (e) {
     $("#services").replaceChildren(el("p", { class: "muted" }, `Not available: ${e.message}`));
   }
@@ -73,12 +75,14 @@ function serviceCard(s) {
       el("span", { class: "host-name" }, s.name),
       s.hasKey ? el("span", { class: "badge" }, s.keepKey ? "key, not shared" : "key") : null,
       el("span", { class: "spacer" }),
-      catalog.canManage ? moveButtons("services", catalog.services.filter((x) => x.host === s.host), s) : null,
-      pauseButton(`service:${s.id}`, s.name),
-      catalog.canManage ? button("Edit", "ghost small", () => serviceDialog(s), `Edit ${s.name}`) : null),
+      openLink(s),
+      catalog.canManage ? button("Details", "ghost small", () => void servicePanel(s), `Details of ${s.name}`) : null),
     el("p", { class: "sub mono" }, serviceFacts(s)),
     u ? uptimeBar(u) : null,
-    u ? el("dl", { class: "uptimes" }, [["24h", u.day], ["7d", u.week], ["30d", u.month]].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, percent(v))))) : null);
+    el("div", { class: "card-foot" }, u ? el("dl", { class: "uptimes" }, [["24h", u.day], ["7d", u.week], ["30d", u.month]].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, percent(v))))) : null,
+      el("span", { class: "spacer" }),
+      el("div", { class: "row" }, catalog.canManage ? moveButtons("services", catalog.services.filter((x) => x.host === s.host), s) : null,
+        pauseButton(`service:${s.id}`, s.name))));
 }
 
 function renderServices() {
@@ -96,6 +100,7 @@ function renderServices() {
         : "Add them on the agent's own computer."))]));
   $("#fetch-keys").hidden = !list.some((s) => typeOf(s.type).fetch);
   $("#discover").hidden = !catalog.hosts.length;
+  $("#compose").hidden = !list.length;
 }
 
 function renderSettings() {
@@ -291,7 +296,7 @@ function button(text, cls, onClick, label) {
 
 // openDialog shows a form. onSave may return false to keep it open, or throw
 // to show an error. Without onSave there is only a Close button.
-function openDialog({ title, content, save, onSave, onDelete, onClose }) {
+function openDialog({ title, content, save, onSave, onDelete, onClose, extra, wide }) {
   const dlg = $("#dialog");
   const error = el("p", { class: "error", role: "alert" });
   const submit = onSave ? el("button", { type: "submit", class: "primary" }, save || "Save") : null;
@@ -313,6 +318,7 @@ function openDialog({ title, content, save, onSave, onDelete, onClose }) {
     error,
     el("div", { class: "actions" },
       onDelete ? button("Delete", "ghost danger", () => { if (confirm(`Delete ${onDelete.name}?`)) void run(onDelete.action); }) : null,
+      extra,
       el("span", { class: "spacer" }),
       button(onSave ? "Cancel" : "Close", "ghost", () => dlg.close()),
       submit));
@@ -320,9 +326,13 @@ function openDialog({ title, content, save, onSave, onDelete, onClose }) {
     ev.preventDefault();
     if (onSave) void run(onSave);
   });
+  // One dialog after another uses the same window: what the first one kept up ends.
+  if (dlg.open && dlg.ended) dlg.ended();
+  dlg.ended = onClose;
+  dlg.className = wide ? (wide === true ? "wide" : wide) : "";
   dlg.replaceChildren(form);
   // Whatever it showed, such as a pairing code, must not linger in the page.
-  dlg.onclose = () => { dlg.replaceChildren(); if (onClose) onClose(); };
+  dlg.onclose = () => { dlg.replaceChildren(); dlg.ended = null; if (onClose) onClose(); };
   if (!dlg.open) dlg.showModal();
 }
 

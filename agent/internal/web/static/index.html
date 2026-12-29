@@ -10,6 +10,9 @@
 <script src="/app.js" defer></script>
 <script src="/services.js" defer></script>
 <script src="/access.js" defer></script>
+<script src="/watch.js" defer></script>
+<script src="/machines.js" defer></script>
+<script src="/past.js" defer></script>
 </head>
 <body>
 <header class="top">
@@ -22,6 +25,7 @@
   <nav id="tabs" class="tabs" aria-label="Sections" hidden>
     <a href="#overview">Overview</a>
     <a href="#services">Services</a>
+    <a href="#checks" class="manage">Checks</a>
     <a href="#reliability">Reliability</a>
     <a href="#access" class="manage">Access</a>
     <a href="#settings">Settings</a>
@@ -40,8 +44,31 @@
     <p id="login-error" class="error" role="alert"></p>
   </section>
 
+  <section id="past-section" data-view="overview" hidden>
+    <div class="section-title"><span class="marker"></span><h2>Looking back</h2><span id="past-at" class="count" aria-live="polite"></span></div>
+    <div class="panel past">
+      <div class="past-row">
+        <button id="past-play" class="ghost" type="button">Play</button>
+        <button id="past-now" class="ghost" type="button" hidden>Back to now</button>
+        <span class="spacer"></span>
+        <label for="past-range" class="sr-only">How far back</label>
+        <select id="past-range"><option value="24">Day</option><option value="168">Week</option><option value="720">Month</option></select>
+      </div>
+      <div id="wave" class="wave" aria-hidden="true"></div>
+      <div id="marks" class="marks" aria-hidden="true"></div>
+      <input id="knob" type="range" min="0" max="1" value="1" aria-label="Look back">
+      <div class="past-row muted small"><span id="past-from"></span><span class="spacer"></span><span>Now</span></div>
+    </div>
+    <article id="was" class="panel" hidden></article>
+    <details class="panel happenings"><summary>What happened <span id="happening-count" class="count"></span></summary>
+      <div id="happenings"></div>
+      <button id="happenings-more" class="ghost" type="button" hidden></button>
+    </details>
+  </section>
+
   <section id="hosts-section" data-view="overview" hidden>
     <div class="section-title"><span class="marker"></span><h2>Machines</h2><span id="host-count" class="count"></span></div>
+    <div class="toolbar manage"><button id="add-machine" class="ghost" type="button" hidden>Add a machine</button></div>
     <div id="hosts" class="grid"></div>
   </section>
 
@@ -57,8 +84,18 @@
       <button id="add-service" class="primary" type="button">Add service</button>
       <button id="discover" class="ghost" type="button">Find services</button>
       <button id="fetch-keys" class="ghost" type="button">Fetch API keys</button>
+      <button id="compose" class="ghost" type="button">Fill in from a Compose file</button>
     </div>
     <div id="services"></div>
+  </section>
+
+  <section id="checks-section" data-view="checks" hidden>
+    <div class="manage">
+      <div class="section-title"><span class="marker"></span><h2>Checks</h2><span id="check-count" class="count"></span></div>
+      <p class="muted">For what goes wrong without a sound.</p>
+      <div class="toolbar"><button id="add-check" class="primary" type="button">Add a check</button></div>
+      <div id="checks" class="grid"></div>
+    </div>
   </section>
 
   <section id="access-section" data-view="access" hidden>
@@ -113,6 +150,12 @@
           <h3>Docker containers</h3>
           <p>List a machine's containers here and in Argus, with their state, ports, CPU and memory. Off until you ask for it.</p>
           <div id="docker-hosts"></div>
+        </article>
+        <article id="fixes-card" class="panel setting" hidden>
+          <h3 id="fixes-title">Restart what stopped</h3>
+          <p>Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service. <span id="fixes-text"></span></p>
+          <label class="switch"><input id="fixes-on" type="checkbox" role="switch" aria-labelledby="fixes-title"><span id="fixes-state">Off</span></label>
+          <div class="row below"><button id="fixes-can" class="ghost" type="button">What it can start</button><button id="fixes-custom" class="ghost" type="button">Custom fixes</button></div>
         </article>
         <article class="panel setting">
           <h3>Alerts</h3>
