@@ -6,3 +6,4 @@ reliability.db*
 uptime.db*
 services.json
 *.log
+/log
