@@ -11,7 +11,7 @@ import java.io.IOException
  * leaves out the Authorization header only. As a network interceptor this sees every single request on the way.
  */
 internal object KeyGuard : Interceptor {
-    private val secrets = listOf("X-Api-Key", "Authorization")
+    val secrets = listOf("X-Api-Key", "Authorization")
 
     override fun intercept(chain: Interceptor.Chain): Response {
         if (leaks(chain.call().request().url, chain.request())) {

@@ -117,6 +117,12 @@ object AgentServices {
 
     private fun normal(a: Address) = Resolver.stripHost(a.address).lowercase()
 
+    /** Whether [now] has an address that [before] didn't have. */
+    fun newAddress(before: Host, now: Host): Boolean {
+        val known = before.addresses.map(::normal).filter { it.isNotBlank() }.toSet()
+        return known.isNotEmpty() && now.addresses.map(::normal).any { it.isNotBlank() && it !in known }
+    }
+
     fun shareAddress(a: List<Address>, b: List<Address>): Boolean {
         val known = a.map(::normal).filter { it.isNotBlank() }.toSet()
         return b.any { normal(it) in known }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -55,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,9 +73,16 @@ import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.newId
 import com.lostb053.argus.data.orderKey
 import com.lostb053.argus.data.orderNeighbour
+import com.lostb053.argus.net.AgentServices
+import com.lostb053.argus.net.KeyFetcher
+import com.lostb053.argus.net.KeyRoad
+import com.lostb053.argus.net.Pin
 import java.io.IOException
 
 private const val CANCEL = "Cancel"
+
+/** A change after which the saved keys of these [services] would go to another address. Both ways save it, one without them. */
+internal class NewHome(val services: List<Service>, val with: () -> Unit, val without: () -> Unit)
 
 /** What the settings screen has open. The dashboard uses its edit windows too. */
 internal class SettingsUi {
@@ -86,6 +96,8 @@ internal class SettingsUi {
     var fetchKeys by mutableStateOf(false)
     var editSnippets by mutableStateOf(false)
     var editTunnel by mutableStateOf(false)
+    var forgetNetworks by mutableStateOf(false)
+    var moving by mutableStateOf<NewHome?>(null)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,6 +106,7 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
     val cfg by vm.config.collectAsState()
     val view by vm.view.collectAsState()
     val alerts by vm.alerts.collectAsState()
+    val networks by vm.networks.collectAsState()
     val ctx = LocalContext.current
     val ui = remember { SettingsUi() }
     val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -116,10 +129,11 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
         LazyColumn(Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp)) {
             hostAndServiceRows(vm, view, ui)
             sshRows(vm, view, ui)
-            alertAndSnippetRows(cfg, ui, alerts) { on ->
+            alertAndSnippetRows(cfg, ui, networks, alerts) { on ->
                 if (on) onNeedNotifications()
                 vm.setAlerts(on)
             }
+            item { LockPanel(vm) }
             backupRow(ui, onRestore = { restoreLauncher.launch(arrayOf("*/*")) }, onNeedWifiName)
             item {
                 Header("About", "Updates come from Argus's page on GitHub. Nothing is looked up unless you ask for it.", null)
@@ -130,11 +144,20 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
 
     EditDialogs(vm, cfg, ui, onNeedWifiName)
     BackupDialogs(vm, ui)
+    if (ui.forgetNetworks) AlertDialog(
+        onDismissRequest = { ui.forgetNetworks = false },
+        title = { Text("Ask again about every network?") },
+        text = { Text("Argus forgets which networks are yours, and asks the next time a key would be sent without HTTPS.") },
+        confirmButton = { TextButton(onClick = { vm.forgetKeyNetworks(); ui.forgetNetworks = false }) { Text("Forget them") } },
+        dismissButton = { TextButton(onClick = { ui.forgetNetworks = false }) { Text(CANCEL) } },
+    )
     if (ui.fetchKeys) FetchKeysDialog(vm) { ui.fetchKeys = false }
     if (ui.editSnippets) SnippetsDialog(vm, cfg) { ui.editSnippets = false }
     if (ui.editTunnel) TunnelDialog(cfg.vpnTunnel, "Save", onDismiss = { ui.editTunnel = false }) { vm.update(cfg.copy(vpnTunnel = it)); ui.editTunnel = false }
     if (ui.confirmReset) ResetDialog(vm) { ui.confirmReset = false }
 }
+
+private fun hostAddresses(h: Host): String = h.addresses.filter { it.address.isNotBlank() }.sortedBy { it.priority }.joinToString(" or ") { it.address }
 
 private fun hostLine(h: Host): String = h.addresses.sortedBy { it.priority }.joinToString("  ›  ") {
     "${it.label.ifBlank { "#${it.priority}" }}: ${it.address}" + if (it.ssid.isNotBlank()) " (${it.ssid})" else ""
@@ -183,7 +206,7 @@ private fun LazyListScope.sshRows(vm: MainViewModel, cfg: Config, ui: SettingsUi
     }
 }
 
-private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, alerts: Boolean, onAlerts: (Boolean) -> Unit) {
+private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, networks: Pair<Set<String>, Set<String>>, alerts: Boolean, onAlerts: (Boolean) -> Unit) {
     item {
         Header("Alerts", "Checks every 15 minutes and notifies you when something goes down or comes back. Skipped when nothing at all is reachable (e.g. VPN off). An Argus Agent is only asked what it found. While this is off, nothing runs in the background unless you added services to this phone yourself; those are checked for their uptime history.", null)
         Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
@@ -198,8 +221,28 @@ private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, alert
         Row2("WireGuard tunnel", cfg.vpnTunnel.ifBlank { "Not set" }) { ui.editTunnel = true }
     }
     item {
+        val (mine, others) = networks
+        Header("Networks for keys", "Keys of services without HTTPS are only sent in networks that you called yours, and through a VPN.", null)
+        Row2(mine.joinToString { KeyRoad.nameOf(it) }.ifEmpty { "None yet" }, if (others.isEmpty()) "Argus asks when a key would be sent over a new one" else "Not yours: " + others.joinToString { KeyRoad.nameOf(it) }) { ui.forgetNetworks = true }
+    }
+    item {
         Header("Terminal snippets", "Shown under Snippets in the terminal. One command per line.") { ui.editSnippets = true }
         Row2("${cfg.snippets.size} snippets", cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
+    }
+}
+
+@Composable
+private fun LockPanel(vm: MainViewModel) {
+    val lock = LocalLock.current
+    Header("Lock", "Terminals, scripts and Stop always ask for your fingerprint or PIN, unless you gave it a moment ago.", null)
+    Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Ask when Argus opens", style = MaterialTheme.typography.labelLarge)
+                Text(if (lock.canAsk()) "Also after a minute in another app. Alerts still come." else "Set up a screen lock in Android first.", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+            }
+            Switch(vm.guard.wanted, { on -> lock.ask(if (on) "To lock Argus" else "To take the lock off") { vm.setLock(on) } }, enabled = lock.canAsk() || vm.guard.wanted)
+        }
     }
 }
 
@@ -227,7 +270,7 @@ internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedW
         HostDialog(h, onDismiss = { ui.editHost = null },
             onDelete = { vm.update(cfg.copy(hosts = cfg.hosts.filter { it.id != h.id })); ui.editHost = null },
             onSave = { nh ->
-                vm.update(cfg.copy(hosts = cfg.hosts.upsert(nh) { it.id }))
+                ui.save(vm, cfg.copy(hosts = cfg.hosts.upsert(nh) { it.id }), if (AgentServices.newAddress(h, nh)) cfg.services.filter { it.hostId == h.id } else emptyList())
                 ui.editHost = null
                 if (nh.addresses.any { it.ssid.isNotBlank() }) onNeedWifiName()
             })
@@ -235,13 +278,35 @@ internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedW
     ui.editService?.let { s ->
         ServiceDialog(s, cfg, onDismiss = { ui.editService = null },
             onDelete = { vm.update(cfg.copy(services = cfg.services.filter { it.id != s.id })); ui.editService = null },
-            onSave = { vm.update(cfg.copy(services = cfg.services.upsert(it) { x -> x.id })); ui.editService = null })
+            onSave = {
+                val moved = it.apiKey == s.apiKey && (it.hostId != s.hostId || it.port != s.port || it.scheme != s.scheme)
+                ui.save(vm, cfg.copy(services = cfg.services.upsert(it) { x -> x.id }), if (moved) listOf(it) else emptyList())
+                ui.editService = null
+            })
+    }
+    ui.moving?.let { m ->
+        val keys = if (m.services.size == 1) "key" else "keys"
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Send the saved $keys there?") },
+            text = { Text("The address has changed. From the next look on, the $keys of ${m.services.joinToString { it.name }} would go to the new one. Is it still the same server?") },
+            confirmButton = { TextButton(onClick = { ui.moving = null; m.with() }) { Text("Yes, send") } },
+            dismissButton = { TextButton(onClick = { ui.moving = null; m.without() }) { Text("No, remove the $keys") } },
+        )
     }
     ui.editSsh?.let { t ->
         SshDialog(t, cfg, onDismiss = { ui.editSsh = null },
             onDelete = { vm.update(cfg.copy(ssh = cfg.ssh.filter { it.id != t.id })); ui.editSsh = null },
             onSave = { vm.update(cfg.copy(ssh = cfg.ssh.upsert(it) { x -> x.id })); ui.editSsh = null })
     }
+}
+
+/** Saves [next], once it is clear whether the keys of the services that [moved] may go with them. An agent proves itself, so its login may. */
+private fun SettingsUi.save(vm: MainViewModel, next: Config, moved: List<Service>) {
+    val keyed = moved.filter { KeyFetcher.usable(it.apiKey) && Pin.split(it.apiKey).second == null }
+    if (keyed.isEmpty()) { vm.update(next); return }
+    val ids = keyed.map { it.id }.toSet()
+    moving = NewHome(keyed, with = { vm.update(next) }, without = { vm.update(next.copy(services = next.services.map { if (it.id in ids) it.copy(apiKey = "") else it })) })
 }
 
 private fun Context.readText(uri: Uri): String =
@@ -308,7 +373,7 @@ private fun ResetDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Erase everything?") },
-        text = { Text("Hosts, services, keys and saved passwords will be removed from this phone. Export a backup first if you may want them back.") },
+        text = { Text("Hosts, services, keys and saved passwords are removed from this phone, with its SSH key, its uptime history, and the tabs and logins of its browser. Agents that can be reached forget this phone. Export a backup first if you may want your setup back.") },
         confirmButton = { TextButton(onClick = { vm.eraseSetup(); onDismiss() }) { Text("Erase") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
     )
@@ -452,8 +517,11 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
         Picker("Scheme", listOf("http", "https"), scheme, { it }) { scheme = it }
         Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
         Field("Base path (optional, e.g. /sonarr)", path) { path = it }
-        if (type == ServiceType.AGENT) Field("Token (from the agent's config)", key, secret = true) { key = it }
+        if (type == ServiceType.AGENT) Field("Its login (scan the pairing code to get one)", key, secret = true) { key = it }
         else if (type.keyHint.isNotEmpty()) Field(type.keyHint + " (optional, for extra info)", key, secret = true) { key = it }
+        if (scheme == "http" && key.isNotBlank() && Pin.split(key).second == null) {
+            Text("Without HTTPS this travels unencrypted. Argus sends it only in your own network or through a VPN.", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Count server errors, such as 502, as up", Modifier.weight(1f))
             Switch(anyAnswer, { anyAnswer = it })
@@ -531,7 +599,8 @@ private fun PasswordPrompt(title: String, hint: String, confirm: Boolean, onDism
 private fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
-    var onlyMissing by remember { mutableStateOf(true) }
+    val known = vm.config.collectAsState().value.let { c -> c.services.filter { it.type in KeyFetcher.supported }.map { it to c.host(it.hostId) } }
+    val picked = remember { known.filter { (s, _) -> !KeyFetcher.usable(s.apiKey) }.map { it.first.id }.toMutableStateList() }
     var running by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<com.lostb053.argus.net.KeyFetcher.Result>?>(null) }
     AlertDialog(
@@ -541,17 +610,22 @@ private fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val r = results
                 if (r == null) {
-                    Text("Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key. It is tried on every service listed here that has a key to read, so check first that their addresses are yours.",
+                    Text("Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key. It is sent to the services you tick, so check that their addresses are yours.",
                         style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
                     Field("Username", user) { user = it }
                     Field("Password", pass, secret = true) { pass = it }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Only services without a key", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Switch(onlyMissing, { onlyMissing = it })
+                    if (known.isEmpty()) Text("None of the services on this phone has a key to read.")
+                    known.forEach { (s, h) ->
+                        val on = s.id in picked
+                        Row(Modifier.fillMaxWidth().toggleable(on, enabled = !running, role = Role.Checkbox) { if (it) picked += s.id else picked -= s.id }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(on, null, Modifier.padding(8.dp))
+                            Column {
+                                Text(s.name, style = MaterialTheme.typography.bodyMedium)
+                                Text("${s.scheme}://${h?.let(::hostAddresses) ?: "?"}:${s.port}" + if (KeyFetcher.usable(s.apiKey)) ", has a key" else "", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+                            }
+                        }
                     }
                     if (running) Text("Working…", color = Tok.Sky)
-                } else if (r.isEmpty()) {
-                    Text("Every supported service already has a key.")
                 } else {
                     r.forEach { res ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -564,9 +638,9 @@ private fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (results == null) TextButton(enabled = !running, onClick = {
+            if (results == null) TextButton(enabled = !running && picked.isNotEmpty(), onClick = {
                 running = true
-                vm.fetchKeys(user, pass, onlyMissing) { results = it; running = false }
+                vm.fetchKeys(user, pass, picked.toSet()) { results = it; running = false }
             }) { Text("Fetch") }
             else TextButton(onClick = onDismiss) { Text("Done") }
         },

@@ -21,8 +21,10 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import android.widget.Toast
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -222,6 +224,17 @@ object BrowserTabs {
         tab.webView = wv
         if (tab.url.value.isNotBlank()) wv.loadUrl(tab.url.value)
         return wv
+    }
+
+    /** Closes all tabs and forgets every login, cookie and page. */
+    fun erase(ctx: Context) {
+        tabs.toList().forEach { close(ctx, it.id) }
+        prefs(ctx).edit(commit = true) { clear() }
+        CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+        WebStorage.getInstance().deleteAllData()
+        @Suppress("DEPRECATION") // passwords for pages that the browser itself asks for
+        WebViewDatabase.getInstance(ctx).clearHttpAuthUsernamePassword()
+        WebView(ctx).apply { clearCache(true); destroy() }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("browser", Context.MODE_PRIVATE)

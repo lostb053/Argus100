@@ -24,6 +24,9 @@
         <package android:name="com.wireguard.android" />
     </queries>
 
+    <!-- To ask whether it is you who opens the app, a terminal or runs a script. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- To install a new version of Argus from its own settings. Android asks first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

@@ -11,12 +11,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.lostb053.argus.ui.DashboardScreen
+import com.lostb053.argus.ui.LocalLock
+import com.lostb053.argus.ui.Lock
+import com.lostb053.argus.ui.Locked
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.ArgusTheme
 import com.lostb053.argus.ui.SettingsScreen
@@ -38,6 +42,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -49,6 +54,8 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+
+    private val lock = Lock(this) { vm.guard }
 
     private val networkPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.refresh() }
@@ -69,56 +76,65 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) showStorageProblem()
         setContent {
             ArgusTheme {
-                val drawer = rememberDrawerState(DrawerValue.Closed)
-                val scope = rememberCoroutineScope()
-                var screen by rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: "dashboard") }
-                val requested by requestedScreen
-                LaunchedEffect(requested) { requested?.let { screen = it; requestedScreen.value = null } }
-                val termTabs by Sessions.tabs.collectAsState()
-                val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
-                fun go(s: String) { screen = s; scope.launch { drawer.close() } }
-                AskOnceNeeded()
-                BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
-                ModalNavigationDrawer(
-                    drawerState = drawer,
-                    gesturesEnabled = drawer.isOpen || screen == "dashboard" || screen == "settings",
-                    drawerContent = {
-                        ModalDrawerSheet {
-                            Text("Argus", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
-                            listOf(
-                                Triple("dashboard", "Dashboard", Icons.Filled.Home),
-                                Triple("browse", "Browse", Icons.Filled.Search),
-                                Triple("terminals", "Terminals", Icons.Filled.PlayArrow),
-                                Triple("settings", "Settings", Icons.Filled.Settings),
-                            ).forEach { (id, label, icon) ->
-                                NavigationDrawerItem(
-                                    label = { Text(label) },
-                                    icon = { Icon(icon, null) },
-                                    badge = {
-                                        val n = when (id) { "browse" -> BrowserTabs.tabs.count { !it.isEmpty }; "terminals" -> termTabs.size; else -> 0 }
-                                        if (n > 0) Text("$n")
-                                    },
-                                    selected = screen == id,
-                                    onClick = { go(id) },
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                )
-                            }
-                        }
-                    },
-                ) {
-                    when (screen) {
-                        "settings" -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
-                        "terminals" -> TerminalsScreen(vm, openDrawer = openDrawer)
-                        "browse" -> BrowseScreen(vm, openDrawer = openDrawer)
-                        else -> DashboardScreen(
-                            vm,
-                            openDrawer = openDrawer,
-                            onOpenInTab = { url -> BrowserTabs.restore(this@MainActivity); BrowserTabs.openUrl(this@MainActivity, url); screen = "browse" },
-                            onTerminals = { screen = "terminals" },
-                            onSettings = { screen = "settings" },
+                CompositionLocalProvider(LocalLock provides lock) {
+                    val screen = rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: "dashboard") } // kept while it is locked
+                    if (vm.guard.open) Screens(screen) else Locked("Show that this is your phone") { }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Screens(shown: MutableState<String>) {
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        var screen by shown
+        val requested by requestedScreen
+        LaunchedEffect(requested) { requested?.let { screen = it; requestedScreen.value = null } }
+        val termTabs by Sessions.tabs.collectAsState()
+        val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
+        fun go(s: String) { screen = s; scope.launch { drawer.close() } }
+        AskOnceNeeded()
+        BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = drawer.isOpen || screen == "dashboard" || screen == "settings",
+            drawerContent = {
+                ModalDrawerSheet {
+                    Text("Argus", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
+                    listOf(
+                        Triple("dashboard", "Dashboard", Icons.Filled.Home),
+                        Triple("browse", "Browse", Icons.Filled.Search),
+                        Triple("terminals", "Terminals", Icons.Filled.PlayArrow),
+                        Triple("settings", "Settings", Icons.Filled.Settings),
+                    ).forEach { (id, label, icon) ->
+                        NavigationDrawerItem(
+                            label = { Text(label) },
+                            icon = { Icon(icon, null) },
+                            badge = {
+                                val n = when (id) { "browse" -> BrowserTabs.tabs.count { !it.isEmpty }; "terminals" -> termTabs.size; else -> 0 }
+                                if (n > 0) Text("$n")
+                            },
+                            selected = screen == id,
+                            onClick = { go(id) },
+                            modifier = Modifier.padding(horizontal = 12.dp),
                         )
                     }
                 }
+            },
+        ) {
+            when (screen) {
+                "settings" -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
+                "terminals" -> if (vm.guard.shell) TerminalsScreen(vm, openDrawer = openDrawer)
+                    else Locked("To use the terminals") { vm.guard.enterShell() }
+                "browse" -> BrowseScreen(vm, openDrawer = openDrawer)
+                else -> DashboardScreen(
+                    vm,
+                    openDrawer = openDrawer,
+                    onOpenInTab = { url -> BrowserTabs.restore(this@MainActivity); BrowserTabs.openUrl(this@MainActivity, url); screen = "browse" },
+                    onTerminals = { screen = "terminals" },
+                    onSettings = { screen = "settings" },
+                )
             }
         }
     }
@@ -132,12 +148,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        vm.guard.back()
+        // Without this the list of recent apps shows what the lock hides.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!vm.guard.wanted)
         askNetwork()
         vm.startAutoRefresh()
     }
 
     override fun onStop() {
         super.onStop()
+        vm.guard.left()
         vm.stopAutoRefresh()
     }
 

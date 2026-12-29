@@ -63,6 +63,7 @@ object StatusChecker {
         .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .addNetworkInterceptor(KeyGuard)
+        .addNetworkInterceptor(KeyRoad)
         .build()
 
     /**

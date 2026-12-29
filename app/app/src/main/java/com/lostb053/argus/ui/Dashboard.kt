@@ -73,9 +73,11 @@ import com.lostb053.argus.data.History
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.Away
 import com.lostb053.argus.net.Check
+import com.lostb053.argus.net.Deed
 import com.lostb053.argus.net.Eye
 import com.lostb053.argus.net.Eyes
 import com.lostb053.argus.net.HostHealth
+import com.lostb053.argus.net.KeyRoad
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.NowItem
 import com.lostb053.argus.data.SshTarget
@@ -117,6 +119,8 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val uptime by vm.uptime.collectAsState()
     val reports by vm.reports.collectAsState()
     val away by vm.away.collectAsState()
+    val lock = LocalLock.current
+    val asked by vm.asksNetwork.collectAsState()
     val mending = rememberMending(vm)
     val rewind by vm.rewind.collectAsState()
     val scope = rememberCoroutineScope()
@@ -153,6 +157,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 state = arrange.grid,
                 modifier = with(arrange) { Modifier.fillMaxSize().watchFinger() },
             ) {
+                asked?.let { id -> wide("network") { WhoseNetwork(id) { mine -> vm.answerNetwork(id, mine) } } }
                 if (eyes.isNotEmpty()) {
                     wide("overview") {
                         Overview(eyes, away, mending, vm, look) { e -> sheetFor = serviceOf(e, cfg); eyeFor = e.takeIf { it.kind != Eye.SERVICE } }
@@ -162,11 +167,11 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                 healthSection(hosts) { title, count -> SectionTitle(title, count) }
                 checkSection(checks, { title, count -> SectionTitle(title, count) }) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
-                customSection(custom, { title, count -> SectionTitle(title, count) }) { r -> vm.run(r.agent, r.fix) { well -> view.feel(well) } }
+                customSection(custom, { title, count -> SectionTitle(title, count) }) { r -> lock.ask("To run ${r.fix.name}") { vm.run(r.agent, r.fix) { well -> view.feel(well) } } }
                 terminalSection(cfg.ssh) { t ->
                     Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
                         SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
-                            vm.openTerminal(t); onTerminals()
+                            lock.ask("To open ${t.name}") { vm.guard.enterShell(); vm.openTerminal(t); onTerminals() }
                         }
                     }
                 }
@@ -219,13 +224,17 @@ private fun MendService(s: Service, eyes: List<Eye>, mending: Mending) {
 @Composable
 private fun HowItRuns(vm: MainViewModel, s: Service, mending: Mending) {
     val now by vm.handling.now.collectAsState()
+    val lock = LocalLock.current
     val view = LocalView.current
     DisposableEffect(s.id) {
         vm.handling.open(s.id)
         onDispose { vm.handling.close() }
     }
     val h = now?.takeIf { it.id == s.id } ?: return
-    ControlPart(s.name, h, mending.beat(Eyes.keyOf(s)) != null, onDeed = { d -> vm.handling.act(d) { well -> view.feel(well) } }, onRun = { f -> vm.handling.run(f) { well -> view.feel(well) } }, onAuto = vm.handling::auto,
+    ControlPart(s.name, h, mending.beat(Eyes.keyOf(s)) != null, onDeed = { d ->
+        val act = { vm.handling.act(d) { well -> view.feel(well) } }
+        if (d == Deed.STOP) lock.ask("To stop ${s.name}", act) else act()
+    }, onRun = { f -> lock.ask("To run ${f.name}") { vm.handling.run(f) { well -> view.feel(well) } } }, onAuto = vm.handling::auto,
         onLogs = { h.control?.logs?.firstOrNull()?.let { vm.handling.read(it.id) } })
     h.log?.let { LogSheet(s.name, h.control?.logs.orEmpty(), it, vm.handling::read, vm.handling::closeLog) }
 }
@@ -338,6 +347,23 @@ private fun LazyGridScope.hints(cfg: Config, now: NowData, onSettings: () -> Uni
         Tip("add API keys for ${now.needsKey.joinToString()} in Settings to see downloads, streams and upcoming releases here. If they come from an Argus Agent, switch on Share keys on its page.", onSettings)
     }
     if (cfg.ssh.isEmpty()) wide { Tip("add SSH terminals in Settings.", onSettings) }
+}
+
+/** Asks once about every network whether keys may travel over it without HTTPS. */
+@Composable
+private fun WhoseNetwork(id: String, onAnswer: (Boolean) -> Unit) {
+    val named = id.startsWith(KeyRoad.WIFI)
+    Panel(Modifier.fillMaxWidth(), padding = 14.dp) {
+        Text(if (named) "Is the Wi-Fi ${KeyRoad.nameOf(id)} yours?" else "Is this Wi-Fi yours?", style = MaterialTheme.typography.titleSmall)
+        Text("Some of your services have no HTTPS, so others in the same network could read their keys. Argus sends those keys only in your own network or through a VPN.",
+            style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(top = 4.dp))
+        if (!named) Text("Argus only knows it by its router, $id, which others may have too. Allow reading the Wi-Fi name in Settings to tell them apart.",
+            style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.padding(top = 4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { onAnswer(true) }) { Text("Yes, send keys here") }
+            TextButton(onClick = { onAnswer(false) }) { Text("No") }
+        }
+    }
 }
 
 @Composable

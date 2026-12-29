@@ -49,6 +49,11 @@ class Store(private val context: Context) {
         get() = vault["alerts"].toBoolean()
         set(v) { vault["alerts"] = v.toString() }
 
+    /** Whether the app asks for a fingerprint or the PIN when it opens. */
+    var locked: Boolean
+        get() = vault["locked"].toBoolean()
+        set(v) { vault["locked"] = v.toString() }
+
     /** Whether to look for a new version once a day. */
     var updateCheck: Boolean
         get() = vault["update_check"].toBoolean()
@@ -144,7 +149,24 @@ class Store(private val context: Context) {
         get() = vault[KEY_VPN_WORKED].toBoolean()
         set(v) { vault[KEY_VPN_WORKED] = v.toString() }
 
-    fun forgetNetworks() = vault.remove(KEY_HOMES, KEY_VPN_WORKED)
+    /** Removes everything, also what earlier versions left. */
+    fun erase() {
+        vault.clear()
+        plain.edit(commit = true) { clear() }
+        if (hasOldStore()) context.deleteSharedPreferences(OLD_STORE)
+    }
+
+    /** Networks that keys may travel over without HTTPS, because somebody has said that they are theirs. */
+    var keyHomes: Set<String>
+        get() = vault.getSet(KEY_KEY_HOMES)
+        set(v) = vault.setSet(KEY_KEY_HOMES, v)
+
+    /** Networks of which somebody has said that they are not. */
+    var keyStrangers: Set<String>
+        get() = vault.getSet(KEY_KEY_STRANGERS)
+        set(v) = vault.setSet(KEY_KEY_STRANGERS, v)
+
+    fun forgetNetworks() = vault.remove(KEY_HOMES, KEY_VPN_WORKED, KEY_KEY_HOMES, KEY_KEY_STRANGERS)
 
     fun save(config: Config) {
         vault[KEY_CONFIG] = config.toJson(includeSecrets = isEncrypted).toString()
@@ -160,6 +182,8 @@ class Store(private val context: Context) {
         const val KEY_HEALTH = "last_health"
         const val KEY_PROBLEMS = "last_problems"
         const val KEY_PAUSES = "pauses"
+        const val KEY_KEY_HOMES = "key_homes"
+        const val KEY_KEY_STRANGERS = "key_strangers"
         const val KEY_PHONE = "phone_key"
         const val KEY_KEYED = "keyed"
         const val KEY_UNKEYED = "unkeyed"

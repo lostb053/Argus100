@@ -34,6 +34,12 @@ object History {
         return m
     }
 
+    @Synchronized
+    fun erase(ctx: Context) {
+        cache = null
+        file(ctx).delete()
+    }
+
     /** Record one round of checks. Samples closer than 5 minutes to the previous one are skipped. */
     @Synchronized
     fun record(ctx: Context, states: Map<String, Boolean>) {

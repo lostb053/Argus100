@@ -26,6 +26,7 @@ import com.lostb053.argus.net.PairingCode
 import com.lostb053.argus.net.Pin
 import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.KeyFetcher
+import com.lostb053.argus.net.KeyRoad
 import com.lostb053.argus.net.LoadHistory
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.Outcome
@@ -47,6 +48,7 @@ import com.lostb053.argus.ssh.SshSession
 import com.lostb053.argus.ssh.Sessions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -65,6 +67,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _config = MutableStateFlow(store.load())
     val config: StateFlow<Config> = _config
+
+    /** Who holds the phone, as far as that was asked. */
+    val guard = Guard(store.locked, android.os.SystemClock::elapsedRealtime)
+
+    fun setLock(on: Boolean) { store.locked = on; guard.want(on) }
 
     /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. Mostly there is none. */
     val storageProblem = store.problem
@@ -140,6 +147,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var stopWatching: (() -> Unit)? = null
 
     init {
+        KeyRoad.start(app, store)
         BrowserTabs.agents = agentPins(_config.value)
         scheduleBackground()
     }
@@ -475,6 +483,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scheduleBackground()
     }
 
+    /** The network that keys weren't sent over, because nobody has said yet whose it is. */
+    val asksNetwork: StateFlow<String?> = KeyRoad.asks
+
+    fun answerNetwork(id: String, mine: Boolean) {
+        if (mine) store.keyHomes += id else store.keyStrangers += id
+        _networks.value = store.keyHomes to store.keyStrangers
+        KeyRoad.answered()
+        if (mine) refresh()
+    }
+
+    /** The networks that somebody has called their own, and those that somebody hasn't. */
+    private val _networks = MutableStateFlow(store.keyHomes to store.keyStrangers)
+    val networks: StateFlow<Pair<Set<String>, Set<String>>> = _networks
+
+    /** The next time it is asked for them again. */
+    fun forgetKeyNetworks() {
+        store.keyHomes = emptySet()
+        store.keyStrangers = emptySet()
+        _networks.value = emptySet<String>() to emptySet()
+    }
+
     /** Puts [key] where [target] is on the dashboard, if the two belong together. */
     fun move(key: String, target: String) {
         merged.config.orderAfterMove(key, target)?.let { update(_config.value.copy(order = it)) }
@@ -525,12 +554,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Pull API keys from every supported service that's online. [onlyMissing] skips services that already have one. */
-    fun fetchKeys(user: String, pass: String, onlyMissing: Boolean, onDone: (List<KeyFetcher.Result>) -> Unit) {
+    /** Reads the API keys of the [picked] services that are online, by their IDs. No other gets to see the login. */
+    fun fetchKeys(user: String, pass: String, picked: Set<String>, onDone: (List<KeyFetcher.Result>) -> Unit) {
         viewModelScope.launch {
             val cfg = _config.value
             val st = _status.value
-            val targets = cfg.services.filter { it.type in KeyFetcher.supported && (!onlyMissing || !KeyFetcher.usable(it.apiKey)) }
+            val targets = cfg.services.filter { it.type in KeyFetcher.supported && it.id in picked }
             val read = targets.map { s ->
                 async {
                     val base = st[s.id]?.takeIf { it.online }?.url
@@ -571,7 +600,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         e.message ?: "Couldn't read the backup"
     }
 
-    fun eraseSetup() { store.forgetNetworks(); update(Config.empty()); refresh() }
+    /** Removes all that Argus keeps on this phone, and has the agents that can be reached forget the phone. */
+    fun eraseSetup() {
+        val app = getApplication<Application>()
+        val logins = _config.value.services.filter { Pin.split(it.apiKey).second != null }.mapNotNull { a -> _status.value[a.id]?.url?.let { it to a.apiKey } }
+        viewModelScope.launch(Dispatchers.IO) {
+            logins.forEach { (base, login) -> Agent.attempt("signing out") { StatusChecker.delete("$base/v1/me", Agent.auth(login)) } }
+        }
+        viewModelScope.launch {
+            // What is on its way would bring some of it back.
+            refreshJob?.cancelAndJoin()
+            _refreshing.value = false
+            Sessions.closeAll(app)
+            BrowserTabs.erase(app)
+            withContext(Dispatchers.IO) { History.erase(app); store.erase() }
+            catalogs = emptyMap()
+            told.clear()
+            pasts.clear(); loads.clear()
+            _status.value = emptyMap()
+            _sshReachable.value = emptyMap()
+            _now.value = NowData()
+            _uptime.value = emptyMap()
+            _reports.value = emptyMap()
+            _fixes.value = emptyMap()
+            _efforts.value = emptyMap()
+            _runs.value = emptyMap()
+            _rewind.value = null
+            _away.value = null
+            _alerts.value = store.alertsEnabled
+            _updateCheck.value = store.updateCheck
+            _pauses.value = store.pauses
+            _networks.value = store.keyHomes to store.keyStrangers
+            KeyRoad.answered()
+            guard.want(false)
+            update(Config.empty())
+        }
+    }
 
     /** Opens an SSH shell with this phone's own key or the login that is saved. Without either the terminal asks. */
     fun openTerminal(target: SshTarget) {
