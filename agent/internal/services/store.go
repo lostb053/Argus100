@@ -21,7 +21,7 @@ const secretBytes = 32
 type list struct {
 	Hosts    []Host
 	Services []Service
-	// ShareKeys lets paired Argus apps read the API keys.
+	// ShareKeys lets paired Argus apps read the API keys, and log in over SSH.
 	ShareKeys bool
 	// Docker names the hosts whose containers are listed.
 	Docker []string
@@ -320,6 +320,9 @@ func (s *Store) Import(hosts []Host, services []Service) error {
 		return nil
 	})
 }
+
+// Sharing is whether phones get the API keys and may log in over SSH.
+func (s *Store) Sharing() bool { return s.snapshot().ShareKeys }
 
 // SetSharing switches the sharing of API keys on or off.
 func (s *Store) SetSharing(on bool) error {

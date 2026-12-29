@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/access"
+	"github.com/lostb053/Argus100/agent/internal/doors"
 	"github.com/lostb053/Argus100/agent/internal/pairing"
 	"github.com/lostb053/Argus100/agent/internal/pin"
 )
@@ -99,6 +100,8 @@ type Access struct {
 	Plain       []string                `json:"plain"`
 	Fingerprint string                  `json:"fingerprint"`
 	Certificate access.CertificateState `json:"certificate"`
+	// Doors are machines that don't let a phone in with its SSH key, and why.
+	Doors []doors.Trouble `json:"doors"`
 	// Me is the login that asked.
 	Me string `json:"me,omitempty"`
 }
@@ -106,6 +109,7 @@ type Access struct {
 // registerAccess adds, for everyone:
 //
 //	POST   /v1/enter    a login for whoever has a code, or the token for a browser
+//	PUT    /v1/me/key   the public SSH key of a phone, which the machines will let in
 //	GET    /v1/me       which login this is; DELETE takes it away
 //
 // and to manage:
@@ -127,19 +131,25 @@ func (s Services) registerAccess(mux *http.ServeMux, g gate) {
 		if !readJSON(w, r, &in) {
 			return
 		}
+		if in.Key = strings.TrimSpace(in.Key); in.Key != "" {
+			key, err := doors.Clean(in.Key)
+			if err != nil {
+				fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			in.Key = key
+		}
 		visit := k.Visit(r)
 		if in.Kind == access.Browser && !visit.Safe {
 			refuse(w, access.ErrPlain)
 			return
 		}
-		e, login, err := k.Enter(visit, in.Kind, in.Name, strings.TrimSpace(in.Code), strings.TrimSpace(in.Key))
+		e, _, err := k.Enter(visit, in.Kind, in.Name, strings.TrimSpace(in.Code), in.Key)
 		if err != nil {
 			refuse(w, err)
 			return
 		}
-		if s.Entered != nil {
-			s.Entered(login)
-		}
+		s.Doors.Changed()
 		name, _ := os.Hostname()
 		writeJSON(w, http.StatusOK, struct {
 			access.Entry
@@ -160,8 +170,29 @@ func (s Services) registerAccess(mux *http.ServeMux, g gate) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
+	mux.Handle("PUT /v1/me/key", g.read(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Key string }
+		if !readJSON(w, r, &in) {
+			return
+		}
+		key, err := doors.Clean(in.Key)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if v := who(r); v.Kind != access.Phone {
+			fail(w, http.StatusForbidden, "only a paired phone has a key of its own")
+			return
+		} else if err := k.SetKey(v.ID, key); err != nil {
+			refuse(w, err)
+			return
+		}
+		s.Doors.Changed()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
 	list := func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, Access{Logins: k.List(), Shared: k.Shared(), Plain: k.Plain(), Fingerprint: k.Fingerprint(), Certificate: k.Certificate(), Me: who(r).ID})
+		writeJSON(w, http.StatusOK, Access{Logins: k.List(), Shared: k.Shared(), Plain: k.Plain(), Fingerprint: k.Fingerprint(), Certificate: k.Certificate(), Doors: s.Doors.Trouble(), Me: who(r).ID})
 	}
 	done := func(w http.ResponseWriter, r *http.Request, err error) {
 		switch {

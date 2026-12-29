@@ -420,11 +420,21 @@ func (k *Keeper) Rename(id, name string) error {
 	})
 }
 
-// SetKey notes the SSH key of a phone and the machines that take it.
-func (k *Keeper) SetKey(id, key string, machines []string) error {
+// SetKey notes the public SSH key of a phone, once it was looked at.
+func (k *Keeper) SetKey(id, key string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.change(id, func(l *Login) { l.Key, l.Keyed = key, machines })
+	return k.change(id, func(l *Login) { l.Key = key })
+}
+
+// SetKeyed notes the machines that let a phone in with it.
+func (k *Keeper) SetKeyed(id string, machines []string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if i := slices.IndexFunc(k.s.Logins, func(l Login) bool { return l.ID == id }); i >= 0 && slices.Equal(k.s.Logins[i].Keyed, machines) {
+		return nil
+	}
+	return k.change(id, func(l *Login) { l.Keyed = machines })
 }
 
 // Remove takes a login away. It stops working at once.

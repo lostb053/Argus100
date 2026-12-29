@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lostb053/Argus100/agent/internal/access"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -35,8 +34,7 @@ func TestAccess(t *testing.T) {
 	if err := st.SetSharing(true); err != nil {
 		t.Fatal(err)
 	}
-	told := []string{}
-	h := opened(t, staticSource{}, Logs{}, Services{Store: st, Monitor: services.NewMonitor(st, db, slog.New(slog.DiscardHandler)), Access: k, Listen: []string{"192.0.2.7:7780"}, Entered: func(l access.Login) { told = append(told, l.Name) }}, "1", time.Unix(0, 0))
+	h := opened(t, staticSource{}, Logs{}, Services{Store: st, Monitor: services.NewMonitor(st, db, slog.New(slog.DiscardHandler)), Access: k, Listen: []string{"192.0.2.7:7780"}}, "1", time.Unix(0, 0))
 	var got struct {
 		Link, Token, ID, Code string
 		Secret                []byte
@@ -59,12 +57,17 @@ func TestAccess(t *testing.T) {
 	step(call(h, "POST", "/v1/enter", in, other, ""), 403)
 	step(secure(h, "POST", "/v1/enter", in, other, ""), 200)
 	phone := got.Token
-	if len(got.Secret) == 0 || got.Manage || len(told) != 1 {
-		t.Errorf("got %+v, told %v", got, told)
+	if len(got.Secret) == 0 || got.Manage {
+		t.Errorf("got %+v", got)
 	}
 	step(secure(h, "POST", "/v1/enter", in, other, ""), 403)
 	step(secure(h, "GET", "/v1/keys", "", other, phone), 200)
 	step(call(h, "GET", "/v1/keys", "", other, phone), 403)
+	step(secure(h, "PUT", "/v1/me/key", `{"key":"command=\"x\" ssh-ed25519 AAAA"}`, other, phone), 400)
+	step(secure(h, "PUT", "/v1/me/key", `{"key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwBm7nXiPuqaVOY7ew3JM9DFJJ+pO9iDi2ohFtiXpEs me@phone"}`, other, phone), 200)
+	if l := k.List(); len(l) != 1 || !strings.HasSuffix(l[0].Key, "XpEs") {
+		t.Errorf("got %+v", l)
+	}
 	step(secure(h, "GET", "/v1/access", "", other, phone), 403)
 	step(secure(h, "GET", "/v1/status", "", other, token), 401)
 

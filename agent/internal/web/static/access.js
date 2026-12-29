@@ -52,7 +52,12 @@ function seenText(l) {
   return `${l.now ? "Connected now" : `Last here ${when(l.seen)}`}, from ${l.from}`;
 }
 
-function loginCard(l, mine) {
+function doorNote(d) {
+  return el("details", { class: "sub" }, el("summary", {}, `${d.machine} doesn't let it in over SSH yet`),
+    el("p", {}, `${d.error}. The agent keeps trying. To do it by hand, add this line to ~/.ssh/authorized_keys there:`), el("p", { class: "mono" }, d.line));
+}
+
+function loginCard(l, mine, doors) {
   return el("article", { class: `panel ${l.twice ? "warn" : l.now ? "ok" : ""}`, "aria-label": l.name },
     el("div", { class: "host-head" },
       el("span", { class: "dot" }), el("span", { class: "host-name" }, l.name),
@@ -63,7 +68,8 @@ function loginCard(l, mine) {
     el("p", { class: "sub" }, seenText(l)),
     l.twice ? el("p", { class: "sub" }, `Also used from ${l.twice} at the same time. If that isn't you, remove it and pair again.`) : null,
     el("p", { class: "sub" }, `Since ${new Date(l.paired).toLocaleDateString()}`,
-      l.keyed?.length ? `, with its own SSH key on ${l.keyed.join(", ")}` : ""));
+      l.keyed?.length ? `, with its own SSH key on ${l.keyed.join(", ")}` : ""),
+    ...doors.map(doorNote));
 }
 
 function sharedCard(s) {
@@ -91,7 +97,7 @@ function renderAccess(a) {
   const all = a.logins.length + (a.shared.on ? 1 : 0);
   const on = a.logins.filter((l) => l.now).length + (a.shared.on && a.shared.now ? 1 : 0);
   $("#login-count").textContent = all ? `${on} of ${all} connected` : "";
-  box.replaceChildren(...a.logins.map((l) => loginCard(l, l.id === a.me)), ...(a.shared.on ? [sharedCard(a.shared)] : []),
+  box.replaceChildren(...a.logins.map((l) => loginCard(l, l.id === a.me, a.doors.filter((d) => d.phone === l.id))), ...(a.shared.on ? [sharedCard(a.shared)] : []),
     ...(all ? [] : [el("p", { class: "muted" }, "Nobody but this computer.")]));
   $("#plain").replaceChildren(...(a.plain.length ? a.plain.map((p) => el("p", { class: "mono" }, p)) : [el("p", {}, "None.")]));
   $("#plain-edit").onclick = () => plainDialog(a.plain);

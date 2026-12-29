@@ -35,6 +35,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/config"
 	"github.com/lostb053/Argus100/agent/internal/data"
+	"github.com/lostb053/Argus100/agent/internal/doors"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
@@ -358,6 +359,9 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Fixes != nil {
 			wg.Go(func() { svc.Fixes.Run(ctx) })
 		}
+		if svc.Doors != nil {
+			wg.Go(func() { svc.Doors.Run(ctx) })
+		}
 		if svc.Alerts != nil {
 			wg.Go(func() { svc.Alerts.Run(ctx) })
 		}
@@ -453,9 +457,7 @@ func (a *agent) openServices() (api.Services, error) {
 	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates(), Setup: a.setup(), News: a.news}
 	for _, h := range a.cfg.Hosts {
 		if h.SSH != nil {
-			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User, Key: func() ([]byte, error) {
-				return collect.ReadSSHKey(h.SSH.Key, a.saved(data.SecretMachineKey+h.Name))
-			}})
+			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User})
 		}
 	}
 	defer func() { a.services.Store(&svc) }()
@@ -496,6 +498,15 @@ func (a *agent) openServices() (api.Services, error) {
 		if a.roll != nil {
 			svc.Fixes.Stopped = a.roll.Stopped
 		}
+	}
+	if svc.Doors, err = doors.Open(a.db, a.doors(), phones(store, svc.Access), func(id string, machines []string) {
+		if err := svc.Access.SetKeyed(id, machines); err != nil && !errors.Is(err, access.ErrUnknown) {
+			a.log.Error("noting which machines let a phone in", "err", err)
+		}
+	}, a.log); err != nil {
+		broken("can't let phones in on machines over SSH", err)
+	} else {
+		svc.Access.Removed = func(access.Login) { svc.Doors.Changed() }
 	}
 	seen := svc // what is looked at, which doesn't include the alerts themselves
 	if svc.Alerts, err = alert.New(a.db, cmp.Or(hostname(), "this computer"), a.cfg.Interval, func() alert.Scene { return a.scene(seen) }, a.log); err != nil {
@@ -542,6 +553,33 @@ func (a *agent) folders() []guard.Machine {
 	for _, t := range a.targets {
 		if f := t.Folders(); f != nil {
 			out = append(out, guard.Machine{Name: t.Name, Local: t.Local(), Folders: f})
+		}
+	}
+	return out
+}
+
+// phones returns those that may log in over SSH, each with its own key.
+func phones(store *services.Store, who *access.Keeper) func() []doors.Phone {
+	return func() []doors.Phone {
+		var out []doors.Phone
+		if !store.Sharing() {
+			return nil
+		}
+		for _, l := range who.List() {
+			if l.Kind == access.Phone && l.Key != "" {
+				out = append(out, doors.Phone{ID: l.ID, Name: l.Name, Key: l.Key})
+			}
+		}
+		return out
+	}
+}
+
+// doors returns the machines that the agent logs in to over SSH.
+func (a *agent) doors() []doors.Machine {
+	var out []doors.Machine
+	for _, t := range a.targets {
+		if k := t.Keys(); k != nil {
+			out = append(out, doors.Machine{Name: t.Name, Keys: k})
 		}
 	}
 	return out

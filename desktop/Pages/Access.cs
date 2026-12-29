@@ -66,6 +66,11 @@ public sealed class Access : Page
             var facts = Ui.Column(2, Ui.Row(8, Ui.Dot(l.Twice is { Length: > 0 } ? Palette.Amber : l.Now ? Palette.Green : Palette.InkSubtle), Ui.Label(l.Name, "", Palette.Ink), Ui.Badge(Kind(l.Kind)), l.Manage ? Ui.Badge("may change things") : null),
                 Ui.Label(about, "muted small", wrap: true),
                 l.Twice is { Length: > 0 } other ? Ui.Label($"Also used from {other} at the same time. If that isn't you, remove it and pair again.", "small", Palette.Amber, wrap: true) : null);
+            foreach (var d in (a.Doors ?? []).Where(d => d.Phone == l.Id))
+            {
+                facts.Children.Add(Ui.Label($"{d.Machine} doesn't let it in over SSH yet: {d.Error}. The agent keeps trying. To do it by hand, add this line to ~/.ssh/authorized_keys there:", "small", Palette.Amber, wrap: true));
+                facts.Children.Add(new SelectableTextBlock { Text = d.Line, FontFamily = Palette.Mono, FontSize = 12, Foreground = Palette.InkMuted, TextWrapping = TextWrapping.Wrap });
+            }
             logins.Children.Add(Ui.Spread(facts, Named("Rename", l.Name, () => Rename(l)), Named("Remove", l.Name, () => Remove(l))));
         }
         if (a.Shared.On)
@@ -85,7 +90,8 @@ public sealed class Access : Page
     }
 
     static bool Same(AccessList a, AccessList b) =>
-        a.Shared == b.Shared && a.Certificate == b.Certificate && a.Plain.SequenceEqual(b.Plain) && a.Logins.Count == b.Logins.Count
+        a.Shared == b.Shared && a.Certificate == b.Certificate && a.Plain.SequenceEqual(b.Plain) && a.Logins.Count == b.Logins.Count && (a.Doors ?? []).SequenceEqual(b.Doors ?? [])
+        && a.Logins.Zip(b.Logins).All(p => (p.First.Keyed ?? []).SequenceEqual(p.Second.Keyed ?? []))
         && a.Logins.Zip(b.Logins).All(p => p.First with { Keyed = null, Seen = Minute(p.First.Seen) } == p.Second with { Keyed = null, Seen = Minute(p.Second.Seen) });
 
     static DateTimeOffset? Minute(DateTimeOffset? t) => t is { } at ? at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMinute)) : null;

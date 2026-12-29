@@ -52,6 +52,16 @@ func (t Target) Starter() collect.Starter {
 	return nil
 }
 
+// Keys returns a way to change which SSH keys the machine lets in, or nil.
+func (t Target) Keys() collect.KeyWriter {
+	for _, c := range t.collectors() {
+		if w, ok := c.(collect.KeyWriter); ok {
+			return w
+		}
+	}
+	return nil
+}
+
 // Close closes every route.
 func (t Target) Close() {
 	for _, c := range t.collectors() {

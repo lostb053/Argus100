@@ -100,8 +100,8 @@
       <div class="section-title"><span class="marker"></span><h2>Argus app</h2></div>
       <div class="grid wide">
         <article class="panel setting">
-          <h3 id="share-title">Share keys</h3>
-          <p>Paired phones can read the API keys stored here, and the SSH keys this agent logs in with. They travel encrypted with a secret that only that phone has.</p>
+          <h3 id="share-title">Share keys and SSH logins</h3>
+          <p>Paired phones can read the API keys stored here, encrypted for each phone. They can also log in over SSH to the machines this agent logs in to, each with a key of its own that is taken off again when you remove the phone.</p>
           <label class="switch"><input id="share" type="checkbox" role="switch" aria-labelledby="share-title"><span id="share-state">Off</span></label>
         </article>
         <article id="drive-reader-card" class="panel setting" hidden>

@@ -290,11 +290,11 @@ func TestSharedKeys(t *testing.T) {
 	must(t, s.PutHost(Host{ID: "pc", Name: "PC", Addresses: []Address{{Address: "127.0.0.1"}}}))
 	must(t, s.PutService(Service{ID: "a", Name: "A", Type: "sonarr", Host: "pc", Port: 1, APIKey: key32}, false))
 	must(t, s.PutService(Service{ID: "b", Name: "B", Type: "radarr", Host: "pc", Port: 2, APIKey: key32, KeepKey: true}, false))
-	if _, err := s.SharedKeys(nil, []byte("secret")); !errors.Is(err, ErrNotShared) {
+	if _, err := s.SharedKeys([]byte("secret")); !errors.Is(err, ErrNotShared) {
 		t.Fatalf("shared by default: %v", err)
 	}
 	must(t, s.SetSharing(true))
-	k, err := s.SharedKeys(nil, []byte("secret"))
+	k, err := s.SharedKeys([]byte("secret"))
 	must(t, err)
 	open := func(secret string) (string, error) {
 		gcm, err := sealCipher([]byte(secret), k.Salt, keysInfo)
@@ -308,7 +308,7 @@ func TestSharedKeys(t *testing.T) {
 	if _, err := open("another"); err == nil {
 		t.Error("it opens with another secret")
 	}
-	if _, err := s.SharedKeys(nil, nil); !errors.Is(err, ErrNoPhone) {
+	if _, err := s.SharedKeys(nil); !errors.Is(err, ErrNoPhone) {
 		t.Errorf("without a secret: %v", err)
 	}
 }

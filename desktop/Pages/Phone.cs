@@ -30,7 +30,7 @@ public sealed class Phone : Page
         paper = new Border { Width = 332, Height = 332, CornerRadius = new CornerRadius(16), Background = Palette.Surface2, Child = new Panel { Children = { show, code } } };
 
         keys = new ToggleSwitch { OnContent = null, OffContent = null };
-        AutomationProperties.SetName(keys, "Share API and SSH keys");
+        AutomationProperties.SetName(keys, "Share API keys and SSH logins");
         keys.IsCheckedChanged += (_, _) => { if (!settingKeys) Try(() => Session.Client.Do(HttpMethod.Put, "/v1/keys/sharing", new Switch(keys.IsChecked == true), Json.Default.Switch)); };
 
         var steps = Ui.Column(14,
@@ -38,7 +38,7 @@ public sealed class Phone : Page
             Ui.Label("The code lets one phone in, once, within ten minutes. That phone can read the agent, and start things again where you allow that. Access lists every phone, and removes one.", "muted small", wrap: true));
         var side = Ui.Column(20, steps,
             Ui.Column(8, Ui.Label("Addresses your phone will try", "section"), addresses),
-            Ui.Setting("Share API and SSH keys", "Encrypted, and only to phones you paired.", keys),
+            Ui.Setting("Share API keys and SSH logins", "Only with phones you paired. Keys are sent encrypted, and each phone logs in to your machines with a key of its own.", keys),
             Ui.Row(8, Ui.Button("Copy as text", () => Try(Copy)), copied, until));
         var both = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 32 };
         both.Children.Add(paper);

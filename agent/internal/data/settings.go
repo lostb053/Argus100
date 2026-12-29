@@ -20,6 +20,7 @@ const (
 	SettingNews        = "look-for-updates" // bool: look for a new version once a day
 	SettingAccess      = "access"           // who may read the agent; see package access
 	SettingCertificate = "certificate"      // []byte: the one that the agent made itself
+	SettingDoors       = "doors"            // which phones each machine lets in, with which SSH key
 	SettingListen      = "listen"           // []string: where the agent listened before that was switched off
 	SettingAnyAnswer   = "any-answer"       // []string: services for which an error of the server counts as up
 )

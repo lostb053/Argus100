@@ -94,7 +94,20 @@ func (c *cli) whoHasAccess() error {
 		c.say("Nobody but this computer.")
 		return nil
 	}
-	return c.table(rows)
+	if err := c.table(rows); err != nil {
+		return err
+	}
+	for _, l := range a.Logins {
+		if len(l.Keyed) > 0 {
+			c.say("%s may log in over SSH to: %s", l.Name, strings.Join(l.Keyed, ", "))
+		}
+		for _, d := range a.Doors {
+			if d.Phone == l.ID {
+				c.say("%s doesn't let %s in over SSH yet (%s). To do it by hand, add this line to ~/.ssh/authorized_keys there:\n  %s", d.Machine, l.Name, d.Error, d.Line)
+			}
+		}
+	}
+	return nil
 }
 
 func (c *cli) changeLogin(what string, args []string) error {

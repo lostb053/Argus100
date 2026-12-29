@@ -13,6 +13,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/access"
 	"github.com/lostb053/Argus100/agent/internal/alert"
 	"github.com/lostb053/Argus100/agent/internal/calm"
+	"github.com/lostb053/Argus100/agent/internal/doors"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
 	"github.com/lostb053/Argus100/agent/internal/guard"
@@ -42,8 +43,8 @@ type Services struct {
 	News func() string
 	// Access knows who may read and change all this. It is never nil.
 	Access *access.Keeper
-	// Entered is told about every new login. It may be nil.
-	Entered func(access.Login)
+	// Doors has machines let phones in over SSH. It may be nil.
+	Doors *doors.Keeper
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -113,7 +114,7 @@ const (
 //
 //	GET    /v1/services           the list with state and uptime, without API keys,
 //	                              and the SSH logins without their keys
-//	GET    /v1/keys               shared API and SSH keys, encrypted; 403 when sharing is off
+//	GET    /v1/keys               shared API keys, encrypted; 403 when sharing is off
 //
 // and to manage:
 //
@@ -124,7 +125,7 @@ const (
 //	POST   /v1/services/discover  look for services at their usual ports
 //	POST   /v1/services/import    read an Argus app backup
 //	POST   /v1/keys/fetch         read API keys from the services
-//	PUT    /v1/keys/sharing       switch sharing on or off
+//	PUT    /v1/keys/sharing       switch it on or off that phones get the keys and may log in over SSH
 func (s Services) register(mux *http.ServeMux, g gate) {
 	add := func(wrap func(http.HandlerFunc) http.Handler, pattern string, h http.HandlerFunc) {
 		if s.Store == nil {
@@ -178,7 +179,9 @@ func (s Services) register(mux *http.ServeMux, g gate) {
 	local("PUT /v1/keys/sharing", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ On bool }
 		if readJSON(w, r, &in) {
-			s.done(w, s.Store.SetSharing(in.On))
+			err := s.Store.SetSharing(in.On)
+			s.Doors.Changed()
+			s.done(w, err)
 		}
 	})
 }
@@ -242,7 +245,7 @@ func (s Services) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s Services) keys(w http.ResponseWriter, r *http.Request) {
-	k, err := s.Store.SharedKeys(s.Logins, s.Access.Secret(who(r).Login))
+	k, err := s.Store.SharedKeys(s.Access.Secret(who(r).Login))
 	switch {
 	case errors.Is(err, services.ErrNotShared):
 		fail(w, http.StatusForbidden, "key sharing is off in the agent")

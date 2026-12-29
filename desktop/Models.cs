@@ -167,7 +167,9 @@ public sealed record Installed(string Version);
 public sealed record Pairing(List<Address> Addresses);
 public sealed record PairingCode(string Image, string Link, DateTimeOffset Until);
 /// <summary>Everyone with a login, and how they may connect.</summary>
-public sealed record AccessList(List<Login> Logins, SharedLogin Shared, List<string> Plain, string Fingerprint, OwnCertificate Certificate);
+public sealed record AccessList(List<Login> Logins, SharedLogin Shared, List<string> Plain, string Fingerprint, OwnCertificate Certificate, List<Door>? Doors = null);
+/// <summary>A machine that doesn't let a phone in over SSH, and the line for authorized_keys there.</summary>
+public sealed record Door(string Machine, string Phone, string Error, string Line);
 /// <summary>Twice is another address that uses it at the same time. Keyed are the machines that have its SSH key.</summary>
 public sealed record Login(string Id, string Name, string Kind, DateTimeOffset Paired, bool Manage, DateTimeOffset? Seen, string? From, bool Now, string? Twice, List<string>? Keyed);
 /// <summary>The token that everything paired up to version 1.6 shares.</summary>
