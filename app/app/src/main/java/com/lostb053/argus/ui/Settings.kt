@@ -1,7 +1,9 @@
 package com.lostb053.argus.ui
 
 import androidx.compose.material.icons.filled.Menu
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +75,7 @@ import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.newId
 import com.lostb053.argus.data.orderKey
+import com.lostb053.argus.data.parts
 import com.lostb053.argus.data.orderNeighbour
 import com.lostb053.argus.net.AgentServices
 import com.lostb053.argus.net.KeyFetcher
@@ -83,6 +87,9 @@ private const val CANCEL = "Cancel"
 
 /** A change after which the saved keys of these [services] would go to another address. Both ways save it, one without them. */
 internal class NewHome(val services: List<Service>, val with: () -> Unit, val without: () -> Unit)
+
+/** Something about to be deleted. Without a machine its services and terminals can't be found, so they can go [withIt]. */
+internal class Removal(val name: String, val text: String, val alone: () -> Unit, val withIt: (() -> Unit)? = null)
 
 /** What the settings screen has open. The dashboard uses its edit windows too. */
 internal class SettingsUi {
@@ -97,6 +104,8 @@ internal class SettingsUi {
     var editSnippets by mutableStateOf(false)
     var editTunnel by mutableStateOf(false)
     var forgetNetworks by mutableStateOf(false)
+    var arrangeParts by mutableStateOf(false)
+    var removing by mutableStateOf<Removal?>(null)
     var moving by mutableStateOf<NewHome?>(null)
 }
 
@@ -127,14 +136,14 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp)) {
-            hostAndServiceRows(vm, view, ui)
+            hostAndServiceRows(vm, view, ui, onNeedWifiName)
             sshRows(vm, view, ui)
             alertAndSnippetRows(cfg, ui, networks, alerts) { on ->
                 if (on) onNeedNotifications()
                 vm.setAlerts(on)
             }
             item { LockPanel(vm) }
-            backupRow(ui, onRestore = { restoreLauncher.launch(arrayOf("*/*")) }, onNeedWifiName)
+            backupRow(ui, onRestore = { restoreLauncher.launch(arrayOf("*/*")) })
             item {
                 Header("About", "Updates come from Argus's page on GitHub. Nothing is looked up unless you ask for it.", null)
                 AboutPanel(vm, onNeedNotifications)
@@ -154,6 +163,7 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
     if (ui.fetchKeys) FetchKeysDialog(vm) { ui.fetchKeys = false }
     if (ui.editSnippets) SnippetsDialog(vm, cfg) { ui.editSnippets = false }
     if (ui.editTunnel) TunnelDialog(cfg.vpnTunnel, "Save", onDismiss = { ui.editTunnel = false }) { vm.update(cfg.copy(vpnTunnel = it)); ui.editTunnel = false }
+    if (ui.arrangeParts) ArrangeDialog(vm) { ui.arrangeParts = false }
     if (ui.confirmReset) ResetDialog(vm) { ui.confirmReset = false }
 }
 
@@ -177,12 +187,13 @@ private fun sshLine(cfg: Config, t: SshTarget): String =
     "${t.username}@${cfg.host(t.hostId)?.name ?: "?"}:${t.port}" + if (t.savePassword && t.password.isNotEmpty()) " · password saved" else ""
 
 /** Also lists what the agents bring, so it can be arranged, but that is changed on the agent. */
-private fun LazyListScope.hostAndServiceRows(vm: MainViewModel, cfg: Config, ui: SettingsUi) {
-    item { Header("Hosts", "Each host has addresses tried in priority order. Tie an address to your home Wi-Fi name to prefer it there.") { ui.editHost = Host(newId(), "", listOf(Address("Home Wi-Fi", "", 1), Address("VPN", "", 2))) } }
+private fun LazyListScope.hostAndServiceRows(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedWifiName: () -> Unit) {
+    item { Header("Machines", "Each machine has addresses tried in priority order. Tie an address to your home Wi-Fi name to prefer it there.") { ui.editHost = Host(newId(), "", listOf(Address("Home Wi-Fi", "", 1), Address("VPN", "", 2))) } }
     items(cfg.hosts, key = { "h" + it.id }) { h ->
         val agent = vm.agentOf(h.id)
         Row2(h.name, hostLine(h) + fromAgent(agent), mover(vm, cfg, h.orderKey), agent) { ui.editHost = h }
     }
+    item { WifiNameRow(vm, onNeedWifiName) }
     item { PairAgentPanel(vm) }
     item { Header("Services", "Port, path and optional API key per service. The arrows, or dragging a card on the dashboard, change the order.") { ui.editService = Service(newId(), "", ServiceType.GENERIC, cfg.hosts.firstOrNull()?.id.orEmpty(), "http", 80) } }
     val byHost = cfg.services.sortedBy { s -> cfg.hosts.indexOfFirst { it.id == s.hostId } }
@@ -196,6 +207,19 @@ private fun LazyListScope.hostAndServiceRows(vm: MainViewModel, cfg: Config, ui:
             Text("Log in once and Argus reads the keys from Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin, and checks your AdGuard and Navidrome logins.",
                 style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
         }
+    }
+}
+
+/** Asks for the permission to read the name of the Wi-Fi, as long as it is missing. */
+@Composable
+private fun WifiNameRow(vm: MainViewModel, onAsk: () -> Unit) {
+    val ctx = LocalContext.current
+    val network by vm.network.collectAsState() // it is looked at again once the question was answered
+    val may = remember(network) { ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED }
+    if (may) return
+    Column {
+        Text("To tell your Wi-Fi from others by its name, Android asks for the location permission. Argus doesn't use your location.", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+        OutlinedButton(onClick = onAsk) { Text("Allow reading Wi-Fi name") }
     }
 }
 
@@ -226,7 +250,11 @@ private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, netwo
         Row2(mine.joinToString { KeyRoad.nameOf(it) }.ifEmpty { "None yet" }, if (others.isEmpty()) "Argus asks when a key would be sent over a new one" else "Not yours: " + others.joinToString { KeyRoad.nameOf(it) }) { ui.forgetNetworks = true }
     }
     item {
-        Header("Terminal snippets", "Shown under Snippets in the terminal. One command per line.") { ui.editSnippets = true }
+        Header("Dashboard", "Tap a title there to fold its section. Hold it, or tap here, to change the order.", null)
+        Row2("Order of the sections", cfg.parts().joinToString("  ·  ") { it.title }) { ui.arrangeParts = true }
+    }
+    item {
+        Header("Terminal snippets", "Shown under Snippets in the terminal, to put into the line or to run at once. One command per line.") { ui.editSnippets = true }
         Row2("${cfg.snippets.size} snippets", cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
     }
 }
@@ -246,19 +274,18 @@ private fun LockPanel(vm: MainViewModel) {
     }
 }
 
-private fun LazyListScope.backupRow(ui: SettingsUi, onRestore: () -> Unit, onNeedWifiName: () -> Unit) {
+private fun LazyListScope.backupRow(ui: SettingsUi, onRestore: () -> Unit) {
     item {
         Spacer(Modifier.width(1.dp).padding(8.dp))
         HorizontalDivider()
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("BACKUP", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
-            Text("Password-encrypted file with everything: hosts, services, API keys, SSH logins and snippets.",
+            Text("Password-encrypted file with everything: machines, services, API keys, SSH logins and snippets.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ui.exportAsk = true }) { Text("Export backup") }
                 OutlinedButton(onClick = onRestore) { Text("Restore backup") }
             }
-            OutlinedButton(onClick = onNeedWifiName) { Text("Allow reading Wi-Fi name") }
             TextButton(onClick = { ui.confirmReset = true }) { Text("Erase everything") }
         }
     }
@@ -268,7 +295,7 @@ private fun LazyListScope.backupRow(ui: SettingsUi, onRestore: () -> Unit, onNee
 internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedWifiName: () -> Unit) {
     ui.editHost?.let { h ->
         HostDialog(h, onDismiss = { ui.editHost = null },
-            onDelete = { vm.update(cfg.copy(hosts = cfg.hosts.filter { it.id != h.id })); ui.editHost = null },
+            onDelete = { ui.editHost = null; if (cfg.host(h.id) != null) ui.removing = removalOf(h, vm) },
             onSave = { nh ->
                 ui.save(vm, cfg.copy(hosts = cfg.hosts.upsert(nh) { it.id }), if (AgentServices.newAddress(h, nh)) cfg.services.filter { it.hostId == h.id } else emptyList())
                 ui.editHost = null
@@ -277,13 +304,19 @@ internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedW
     }
     ui.editService?.let { s ->
         ServiceDialog(s, cfg, onDismiss = { ui.editService = null },
-            onDelete = { vm.update(cfg.copy(services = cfg.services.filter { it.id != s.id })); ui.editService = null },
+            onDelete = {
+                ui.editService = null
+                val brings = vm.servicesFrom(s.id)
+                if (cfg.services.any { it.id == s.id }) ui.removing = Removal(s.name, "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
+                    alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } })
+            },
             onSave = {
                 val moved = it.apiKey == s.apiKey && (it.hostId != s.hostId || it.port != s.port || it.scheme != s.scheme)
                 ui.save(vm, cfg.copy(services = cfg.services.upsert(it) { x -> x.id }), if (moved) listOf(it) else emptyList())
                 ui.editService = null
             })
     }
+    ui.removing?.let { RemovalDialog(it) { ui.removing = null } }
     ui.moving?.let { m ->
         val keys = if (m.services.size == 1) "key" else "keys"
         AlertDialog(
@@ -296,9 +329,62 @@ internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedW
     }
     ui.editSsh?.let { t ->
         SshDialog(t, cfg, onDismiss = { ui.editSsh = null },
-            onDelete = { vm.update(cfg.copy(ssh = cfg.ssh.filter { it.id != t.id })); ui.editSsh = null },
+            onDelete = {
+                ui.editSsh = null
+                if (cfg.ssh.any { it.id == t.id }) ui.removing = Removal(t.name, "Its login is removed from this phone. The server itself stays as it is, and so do keys that it knows.",
+                    alone = { vm.config.value.let { c -> vm.update(c.copy(ssh = c.ssh.filter { it.id != t.id })) } })
+            },
             onSave = { vm.update(cfg.copy(ssh = cfg.ssh.upsert(it) { x -> x.id })); ui.editSsh = null })
     }
+}
+
+private fun removalOf(h: Host, vm: MainViewModel): Removal {
+    val (services, terminals) = vm.config.value.let { c -> c.services.filter { it.hostId == h.id } to c.ssh.filter { it.hostId == h.id } }
+    fun remove(all: Boolean) = vm.config.value.let { c ->
+        vm.update(c.copy(hosts = c.hosts.filter { it.id != h.id },
+            services = if (all) c.services.filter { it.hostId != h.id } else c.services, ssh = if (all) c.ssh.filter { it.hostId != h.id } else c.ssh))
+    }
+    val names = (services.map { it.name } + terminals.map { "the terminal ${it.name}" }).joinToString()
+    if (names.isEmpty()) return Removal(h.name, "Nothing here belongs to it.", { remove(false) })
+    return Removal(h.name, "These belong to it: $names. Without it they can't be reached until you pick another machine for them.", { remove(false) }, { remove(true) })
+}
+
+@Composable
+private fun RemovalDialog(r: Removal, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Delete ${r.name.ifBlank { "this" }}?") },
+    text = { Text(r.text) },
+    confirmButton = { TextButton(onClick = { onDismiss(); (r.withIt ?: r.alone)() }) { Text(if (r.withIt == null) "Delete" else "Delete all of it") } },
+    dismissButton = {
+        Row {
+            TextButton(onClick = onDismiss) { Text(CANCEL) }
+            if (r.withIt != null) TextButton(onClick = { onDismiss(); r.alone() }) { Text("Only the machine") }
+        }
+    },
+)
+
+/** Moves the sections of the dashboard up and down. */
+@Composable
+internal fun ArrangeDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    val cfg by vm.view.collectAsState()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Order of the sections") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                cfg.parts().forEach { p ->
+                    val mover = mover(vm, cfg, p.orderKey)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        MoveButton(Icons.Filled.KeyboardArrowUp, "Move ${p.title} up", mover.up)
+                        MoveButton(Icons.Filled.KeyboardArrowDown, "Move ${p.title} down", mover.down)
+                    }
+                }
+                Text("A section only shows once there is something in it.", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 /** Saves [next], once it is clear whether the keys of the services that [moved] may go with them. An agent proves itself, so its login may. */
@@ -373,7 +459,7 @@ private fun ResetDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Erase everything?") },
-        text = { Text("Hosts, services, keys and saved passwords are removed from this phone, with its SSH key, its uptime history, and the tabs and logins of its browser. Agents that can be reached forget this phone. Export a backup first if you may want your setup back.") },
+        text = { Text("Machines, services, keys and saved passwords are removed from this phone, with its SSH key, its uptime history, and the tabs and logins of its browser. Agents that can be reached forget this phone. Export a backup first if you may want your setup back.") },
         confirmButton = { TextButton(onClick = { vm.eraseSetup(); onDismiss() }) { Text("Erase") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
     )
@@ -430,7 +516,7 @@ private fun MoveButton(icon: ImageVector, label: String, onClick: (() -> Unit)?)
 }
 
 internal fun agentToast(ctx: Context, name: String, agent: String) {
-    Toast.makeText(ctx, "$name comes from $agent. Change it on the agent's page.", Toast.LENGTH_SHORT).show()
+    Toast.makeText(ctx, "$name comes from $agent. Change it there, in the agent's window or on its page.", Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -478,7 +564,7 @@ private fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) 
 private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Host) -> Unit) {
     var name by remember { mutableStateOf(h.name) }
     val addrs = remember { h.addresses.toMutableStateList() }
-    EditDialog("Host", onDismiss, onDelete, onSave = { onSave(h.copy(name = name.trim(), addresses = addrs.filter { it.address.isNotBlank() })) }) {
+    EditDialog("Machine", onDismiss, onDelete, onSave = { onSave(h.copy(name = name.trim(), addresses = addrs.filter { it.address.isNotBlank() })) }) {
         Field("Name", name) { name = it }
         addrs.forEachIndexed { i, a ->
             Card(Modifier.fillMaxWidth()) {
@@ -513,7 +599,7 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
     }) {
         Field("Name", name) { name = it }
         Picker("Type", ServiceType.entries, type, { it.label }) { type = it }
-        Picker("Host", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
+        Picker("Machine", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
         Picker("Scheme", listOf("http", "https"), scheme, { it }) { scheme = it }
         Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
         Field("Base path (optional, e.g. /sonarr)", path) { path = it }
@@ -546,7 +632,7 @@ private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete
             password = if (save) pw else "", savePassword = save, privateKey = key.trim(), hostKey = if (moved) "" else hostKey))
     }) {
         Field("Name", name) { name = it }
-        Picker("Host", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
+        Picker("Machine", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
         Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
         Field("Username", user) { user = it }
         Row(verticalAlignment = Alignment.CenterVertically) {

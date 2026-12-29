@@ -33,13 +33,14 @@ public sealed class Meter : Control
 /// <summary>The last 24 hours of a service, one piece per hour.</summary>
 public sealed class UptimeBar : Control
 {
-    IReadOnlyList<double?> hours = [];
+    IReadOnlyList<string> hours = [];
 
     public UptimeBar() => Height = 18;
 
-    public void Show(IReadOnlyList<double?> buckets)
+    /// <param name="levels">How good each hour was, as the agent judges it.</param>
+    public void Show(IReadOnlyList<string> levels)
     {
-        hours = buckets;
+        hours = levels;
         InvalidateVisual();
     }
 
@@ -51,7 +52,7 @@ public sealed class UptimeBar : Control
         if (w <= 0) return;
         for (var i = 0; i < hours.Count; i++)
         {
-            var brush = hours[i] switch { null => Palette.Surface3, >= 0.995 => Palette.Green, >= 0.9 => Palette.Amber, _ => Palette.Red };
+            var brush = hours[i] == "unknown" ? Palette.Surface3 : Palette.ForLevel(hours[i]);
             c.DrawRectangle(brush, null, new Rect(i * (w + gap), 0, w, Bounds.Height), 2, 2);
         }
     }

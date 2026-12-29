@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Xunit;
 
@@ -26,8 +27,11 @@ public sealed class AppTests
     // Where to save pictures of the pages, for the docs. Not set in normal runs.
     static readonly string? Pictures = Environment.GetEnvironmentVariable("ARGUS_PICTURES");
 
+    static bool Light { get; } = Environment.GetEnvironmentVariable("ARGUS_LIGHT") == "1";
+
     static async Task<MainWindow> Open(FakeAgent agent)
     {
+        Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Light : ThemeVariant.Dark;
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
         await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.3.0"));
@@ -68,6 +72,7 @@ public sealed class AppTests
         using var agent = new FakeAgent { Filling = filling };
         var w = await Open(agent);
         await Until(() => Says(w, headline));
+        Assert.Equal(filling, Says(w, "server disk /media: 83% full"));
         await Picture(w, filling ? "filling" : "fine");
     }
 
@@ -94,6 +99,20 @@ public sealed class AppTests
     }
 
     [AvaloniaFact]
+    public async Task The_window_takes_the_colours_of_Windows()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Services");
+        var card = Palette.Surface1;
+        Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Dark : ThemeVariant.Light;
+        Assert.NotEqual(card, Palette.Surface1);
+        await Until(() => Says(w, "Jellyfin"));
+        Assert.All(w.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card") && !b.Classes.Contains("click")), b => Assert.Equal(Palette.Surface1, b.Background));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Problems_come_first()
     {
         using var agent = new FakeAgent { Trouble = true };
@@ -112,11 +131,11 @@ public sealed class AppTests
         var w = await Open(agent);
         await Until(() => Says(w, "2 things need your attention"));
         await Picture(w, "fix");
-        Click(w, "Start again");
+        Click(w, "Restart");
         await Until(() => Says(w, "Starting…"));
         await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fix"));
         Assert.Equal("service:s5", Body(agent, "POST /v1/fix").GetProperty("key").GetString());
-        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
         await Picture(w, "fix-going");
         going.SetResult();
         await Until(() => Says(w, "Navidrome answers again after 12 seconds"));
@@ -135,7 +154,7 @@ public sealed class AppTests
         var w = await Open(agent);
         await Until(() => Says(w, "Navidrome is down"));
         agent.Refuse = "Navidrome was started, but isn't well after a minute. Its own log may say why";
-        Click(w, "Start again");
+        Click(w, "Restart");
         await Until(() => Says(w, "Its own log may say why."));
         Assert.True(Says(w, "Navidrome is down"));
         await Picture(w, "fix-failed");
@@ -149,11 +168,11 @@ public sealed class AppTests
     {
         using var agent = new FakeAgent { Trouble = true };
         var w = await Open(agent);
-        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
         w.Open("Settings");
-        await Until(() => Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Restart what stopped"));
         Assert.False(Says(w, "What it can start"));
-        Named<ToggleSwitch>(w, "Start again what stopped").IsChecked = true;
+        Named<ToggleSwitch>(w, "Restart what stopped").IsChecked = true;
         await Until(() => Says(w, "5 of 7 things, and 1 more once you allow it"));
         await Picture(w, "fixes");
         Click(w, "Show");
@@ -165,7 +184,7 @@ public sealed class AppTests
         Click(w, "Look again");
         await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fixes/find"));
         w.Open("Overview");
-        await Until(() => Named<Button>(w, "Start again") is not null);
+        await Until(() => Named<Button>(w, "Restart") is not null);
         w.Close();
     }
 
@@ -194,7 +213,7 @@ public sealed class AppTests
         using var agent = new FakeAgent { Mends = true };
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Your own fixes"));
+        await Until(() => Says(w, "Custom fixes"));
         Click(w, "Add a fix");
         await Until(() => Says(w, "What it runs"));
         Named<TextBox>(w, "Name").Text = "Clear the cache";
@@ -203,7 +222,7 @@ public sealed class AppTests
         await Picture(w, "fix-new");
         Click(w, "Save");
         await Until(() => Says(w, "Clear the cache"));
-        Click(w, "Your fixes");
+        Click(w, "Custom fixes");
         await Until(() => Says(w, "has not been run yet"));
         var (request, body) = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal));
         Assert.Equal("Clear the cache", body.GetProperty("name").GetString());
@@ -432,7 +451,7 @@ public sealed class AppTests
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Sonarr");
-        await Until(() => Says(w, "Its own fixes"));
+        await Until(() => Says(w, "Custom fixes"));
         Assert.Equal(2, Named<ComboBox>(w, "When it goes down").ItemCount);
         Click(w, "Add a fix");
         await Until(() => Says(w, "What it runs"));
@@ -861,7 +880,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
         Click(w, "Changelog");
         await Until(() => Says(w, "Logs you can read"));
         Assert.True(Says(w, "1.3.6") && Says(w, "New") && Says(w, "Installed") && Says(w, "22 December 2026"));
@@ -876,7 +895,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
         Click(w, "Privacy policy");
         await Until(() => Says(w, "What is sent, and where"));
         await Picture(w, "privacy");
@@ -889,7 +908,7 @@ public sealed class AppTests
         using var agent = new FakeAgent { NoGitHub = true };
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
         Click(w, "Changelog");
         await Until(() => Says(w, "The agent answered 404"));
         w.Close();

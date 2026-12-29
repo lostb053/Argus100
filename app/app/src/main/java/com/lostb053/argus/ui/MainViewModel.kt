@@ -2,6 +2,7 @@ package com.lostb053.argus.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.lifecycle.viewModelScope
 import com.lostb053.argus.alerts.AlertWorker
 import com.lostb053.argus.alerts.Pauses
@@ -91,6 +92,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val sshReachable: StateFlow<Map<String, Boolean>> = _sshReachable
 
     private val _refreshing = MutableStateFlow(false)
+
+    /** Whether somebody asked for a look and is waiting for it. */
     val refreshing: StateFlow<Boolean> = _refreshing
 
     private val _network = MutableStateFlow("")
@@ -235,11 +238,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Checks everything because somebody asked for it, and shows that it does. */
+    fun refreshNow() {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        viewModelScope.launch {
+            refreshJob?.join() // it may leave some to the agents
+            refresh()
+            refreshJob?.join()
+            _refreshing.value = false
+        }
+    }
+
     /** Checks the services. Unless [everything] is asked for, those an agent has just checked are taken from it. */
     fun refresh(everything: Boolean = true) {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
-            _refreshing.value = true
             val ctx = getApplication<Application>()
             val ssid = WifiInfo.currentSsid(ctx)
             val vpn = WifiInfo.onVpn(ctx)
@@ -276,7 +290,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (away == null && _vpnStep.value == VpnStep.FAILED) _vpnStep.value = VpnStep.IDLE
             _status.value = seen
             _sshReachable.value = ssh.awaitAll().toMap()
-            _refreshing.value = false
             _uptime.value = recordUptime(seen)
             _reports.value = fetchReports(full, seen, everything)
             _now.value = Activity.fetch(full, seen)
@@ -509,12 +522,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         merged.config.orderAfterMove(key, target)?.let { update(_config.value.copy(order = it)) }
     }
 
+    /** Shows only the title of a part of the dashboard, or all of it again. */
+    fun fold(key: String) = _config.value.let { c -> update(c.copy(folded = if (key in c.folded) c.folded - key else c.folded + key)) }
+
     /** The name of the agent that brings the service or host [id], or null when it is set up on this phone. */
     fun agentOf(id: String): String? =
         _config.value.services.firstOrNull { it.type == ServiceType.AGENT && id.startsWith("${it.id}:") }?.name
 
     private val _alerts = MutableStateFlow(store.alertsEnabled)
     val alerts: StateFlow<Boolean> = _alerts
+
+    /** The size of the text in the terminal. */
+    val termSize = mutableFloatStateOf(store.termSize)
+
+    fun resizeTerm(by: Int) {
+        termSize.floatValue = (termSize.floatValue + by).coerceIn(7f, 24f)
+        store.termSize = termSize.floatValue
+    }
 
     private val _pauses = MutableStateFlow(store.pauses)
     val pauses: StateFlow<Map<String, Long>> = _pauses
@@ -528,6 +552,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _updateCheck = MutableStateFlow(store.updateCheck)
     val updateCheck: StateFlow<Boolean> = _updateCheck
+
+    /** Where every service answers. */
+    fun addresses(): List<String> = _status.value.values.mapNotNull { it.url }
 
     fun setUpdateCheck(on: Boolean) { store.updateCheck = on; _updateCheck.value = on; scheduleBackground() }
 

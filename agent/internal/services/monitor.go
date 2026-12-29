@@ -56,6 +56,8 @@ type Uptime struct {
 	Month *float64 `json:"month"`
 	// Buckets covers the last 24 hours, oldest first.
 	Buckets []*float64 `json:"buckets"`
+	// Levels say how good each of them is, so that everything shows the same colour.
+	Levels []health.Level `json:"levels"`
 }
 
 // Monitor checks every service once a minute and keeps the history.
@@ -175,7 +177,7 @@ func (s *Service) judge(st Status) Status {
 // check asks for the service's front page. Any HTTP answer at all counts as
 // online here; see judge. It also returns the base URL that answered.
 func (m *Monitor) check(ctx context.Context, s Service, h *Host) (Status, string) {
-	st := Status{CheckedAt: m.now(), Error: "no host set"}
+	st := Status{CheckedAt: m.now(), Error: "no machine set"}
 	if h == nil {
 		return st, ""
 	}
@@ -334,6 +336,10 @@ func (m *Monitor) uptimes(ctx context.Context) (map[string]Uptime, error) {
 	for id, t := range totals {
 		u := out[id]
 		u.Day, u.Week, u.Month = ratio(t.day), ratio(t.week), ratio(t.month)
+		u.Levels = make([]health.Level, len(u.Buckets))
+		for i, b := range u.Buckets {
+			u.Levels[i] = health.ShareLevel(b)
+		}
 		out[id] = u
 	}
 	return out, rows.Err()

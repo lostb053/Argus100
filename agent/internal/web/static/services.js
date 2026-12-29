@@ -1,7 +1,7 @@
 "use strict";
 
 // The Services and Settings sections. Uses the helpers of app.js.
-/* global $, el, token, showView */
+/* global $, el, token, showView, levelClass */
 
 let catalog = { hosts: [], services: [], keysShared: false, canManage: false };
 let types = [];
@@ -46,11 +46,6 @@ function percent(v) {
   return v === 1 ? "100%" : `${(Math.floor(v * 1000) / 10).toFixed(1)}%`;
 }
 
-function bucketClass(v) {
-  if (v === null) return "";
-  return v >= 0.995 ? "ok" : v >= 0.9 ? "warn" : "down";
-}
-
 function serviceState(s) {
   if (!s.status) return "";
   return s.status.online ? "ok" : s.status.down ? "down" : "warn";
@@ -66,7 +61,7 @@ function serviceFacts(s) {
 function uptimeBar(u) {
   const label = `Uptime over the last 24 hours: ${percent(u.day)}`;
   return el("div", { class: "bar", role: "img", "aria-label": label, title: label },
-    u.buckets.map((v) => el("span", { class: bucketClass(v) })));
+    (u.levels || []).map((l) => el("span", { class: levelClass(l) })));
 }
 
 function serviceCard(s) {
@@ -97,7 +92,7 @@ function renderServices() {
     [el("div", { class: "panel empty" },
       el("h3", {}, "No services yet"),
       el("p", { class: "muted" }, catalog.canManage
-        ? "Import the ones you already have in Argus under Settings, or add a host there and let the agent find them."
+        ? "Import the ones you already have in Argus under Settings, or add a machine there and let the agent find them."
         : "Add them on the agent's own computer."))]));
   $("#fetch-keys").hidden = !list.some((s) => typeOf(s.type).fetch);
   $("#discover").hidden = !catalog.hosts.length;
@@ -390,7 +385,7 @@ function serviceDialog(s) {
   update(false);
   openDialog({
     title: isNew ? "Add service" : s.name,
-    content: [field("Type", type), field("Name", name), field("Host", host),
+    content: [field("Type", type), field("Name", name), field("Machine", host),
       el("div", { class: "row" }, field("Scheme", scheme), field("Port", port)),
       field("Path (optional)", path), anyAnswer.node, keyBox],
     onSave: async () => {
@@ -431,7 +426,7 @@ function hostDialog(h) {
   };
   h.addresses.forEach(addRow);
   openDialog({
-    title: isNew ? "Add host" : h.name,
+    title: isNew ? "Add machine" : h.name,
     content: [field("Name", name),
       el("div", { class: "field" }, el("span", { class: "label" }, "Addresses by priority"), rows,
         el("p", { class: "hint" }, "The agent and Argus try them in this order and use the first that answers.")),
@@ -500,7 +495,7 @@ async function waitForRestart(before) {
 }
 
 async function discoverDialog() {
-  openDialog({ title: "Find services", content: el("p", { class: "muted" }, "Looking at the usual ports of every host…") });
+  openDialog({ title: "Find services", content: el("p", { class: "muted" }, "Looking at the usual ports of every machine…") });
   let found;
   try {
     found = (await api("POST", "/v1/services/discover")).services;
@@ -562,7 +557,7 @@ function importDialog() {
       let backup;
       try { backup = JSON.parse(await file.files[0].text()); } catch { throw new Error("That is not an Argus backup"); }
       const n = await api("POST", "/v1/services/import", { backup, password: pass.value });
-      openDialog({ title: "Imported", content: el("p", {}, `${n.services} services on ${n.hosts} hosts.`) });
+      openDialog({ title: "Imported", content: el("p", {}, `${n.services} services on ${n.hosts} machines.`) });
       return false;
     },
   });

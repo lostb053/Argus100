@@ -26,7 +26,7 @@ enum class Deed(val label: String) {
 data class ByItself(val word: String, val label: String) {
     companion object {
         val NOTHING = ByItself("auto-off", "Nothing")
-        val RESTART = ByItself("auto-on", "Start it again")
+        val RESTART = ByItself("auto-on", "Restart it")
         fun run(fix: OwnFix) = ByItself("auto-fix:${fix.id}", fix.name)
     }
 }

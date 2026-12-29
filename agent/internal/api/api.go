@@ -47,6 +47,8 @@ type Status struct {
 	Hosts []Host    `json:"hosts"`
 	// Problems is everything worth attention, so clients need no rules of their own.
 	Problems []health.Problem `json:"problems"`
+	// Worth names what is getting full but is no problem yet.
+	Worth []string `json:"worth"`
 	// Eyes is everything that is watched, for a picture of all of it at once.
 	Eyes []eyes.Eye `json:"eyes"`
 	// Checks are the logins and backups among them, with what was found.
@@ -64,10 +66,27 @@ type Status struct {
 type Host struct {
 	collect.Snapshot
 	Level health.Level `json:"level"`
+	// Drives are those of the snapshot, each with its verdict.
+	Drives []Drive `json:"drives,omitempty"`
+}
+
+// Drive is a drive with its verdict.
+type Drive struct {
+	collect.Drive
+	Level health.Level `json:"level"`
+}
+
+func newHost(s collect.Snapshot) Host {
+	h := Host{Snapshot: s, Level: health.HostLevel(s)}
+	for _, d := range s.Drives {
+		l, _ := health.DriveLevel(d)
+		h.Drives = append(h.Drives, Drive{d, l})
+	}
+	return h
 }
 
 func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
-	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: svc.AllProblems(snaps), Paused: svc.Calm.Pauses(), Checks: []guard.Public{}, Custom: []fix.Offer{}}
+	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: svc.AllProblems(snaps), Worth: svc.WorthALook(snaps), Paused: svc.Calm.Pauses(), Checks: []guard.Public{}, Custom: []fix.Offer{}}
 	st.Eyes = eyes.Look(snaps, svc.now(), svc.checks())
 	if svc.News != nil {
 		st.Update = svc.News()
@@ -80,7 +99,7 @@ func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
 		st.Custom = svc.Fixes.Offers()
 	}
 	for i, s := range snaps {
-		st.Hosts[i] = Host{Snapshot: s, Level: health.HostLevel(s)}
+		st.Hosts[i] = newHost(s)
 	}
 	return st
 }

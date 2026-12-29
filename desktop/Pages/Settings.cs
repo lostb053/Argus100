@@ -105,8 +105,8 @@ public sealed class Settings : Page
     void Take(FixList list)
     {
         fixes.Children.Clear();
-        fixes.Children.Add(Ui.Setting("Start again what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
-            Ui.Toggle("Start again what stopped", list.On, async on =>
+        fixes.Children.Add(Ui.Setting("Restart what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
+            Ui.Toggle("Restart what stopped", list.On, async on =>
             {
                 looking.IsVisible = on; // at every machine, which takes a while
                 try { Take(await Session.Client.Do(HttpMethod.Put, "/v1/fixes", new Switch(on), Json.Default.Switch, Json.Default.FixList)); }
@@ -118,8 +118,8 @@ public sealed class Settings : Page
         fixes.Children.Add(Ui.Setting("What it can start", $"{ready} of {Text.Count(list.Fixes.Count, "thing")}" + (denied > 0 && list.Allow.Count > 0 ? $", and {denied} more once you allow it" : ""),
             Ui.Button("Show", () => FixesDialog.Open(this, Session, list, Take))));
         if (list.Machines.Count == 0 && list.Custom.Count == 0) return;
-        fixes.Children.Add(Ui.Setting("Your own fixes", list.Custom.Count == 0 ? "A name, and the script that is run for it. Phones that were paired with the code can run it, too." : string.Join(", ", list.Custom.Select(c => c.Name)),
-            list.Custom.Count == 0 ? Ui.Button("Add a fix", () => CustomFixDialog.Edit(this, Session, list, null, Take)) : Ui.Button("Your fixes", () => CustomFixDialog.Open(this, Session, list, Take))));
+        fixes.Children.Add(Ui.Setting("Custom fixes", list.Custom.Count == 0 ? "A name, and the script that is run for it. Phones that were paired with the code can run it, too." : string.Join(", ", list.Custom.Select(c => c.Name)),
+            list.Custom.Count == 0 ? Ui.Button("Add a fix", () => CustomFixDialog.Edit(this, Session, list, null, Take)) : Ui.Button("Custom fixes", () => CustomFixDialog.Open(this, Session, list, Take))));
     }
 
     async Task Launch(string? path)

@@ -44,11 +44,12 @@ import com.lostb053.argus.net.StatusChecker.humanBytes
 internal fun agentHosts(cfg: Config, reports: Map<String, Report>): List<Pair<String, HostHealth>> =
     cfg.services.filter { it.type == ServiceType.AGENT }.flatMap { s -> reports[s.id]?.hosts.orEmpty().map { s.id to it } }
 
-/** The dashboard's "Host health" section: a title with the healthy count, then one full-width card per host. */
-internal fun LazyGridScope.healthSection(hosts: List<Pair<String, HostHealth>>, title: @Composable (String, String) -> Unit) {
+/** The dashboard's "Machines": a title with the healthy count, then one full-width card for each. */
+internal fun LazyGridScope.healthSection(hosts: List<Pair<String, HostHealth>>, folded: Boolean, title: @Composable (String) -> Unit) {
     if (hosts.isEmpty()) return
     val healthy = hosts.count { (_, h) -> h.ok && h.issues.isEmpty() }
-    item(span = { GridItemSpan(maxLineSpan) }, key = "health") { title("Host health", "$healthy/${hosts.size}") }
+    item(span = { GridItemSpan(maxLineSpan) }, key = "health") { title("$healthy/${hosts.size}") }
+    if (folded) return
     items(hosts, key = { (sid, h) -> "hh-$sid-${h.name}" }, span = { GridItemSpan(maxLineSpan) }) { (_, h) -> HostHealthCard(h) }
 }
 
@@ -80,7 +81,7 @@ internal fun HostHealthCard(h: HostHealth) {
 private fun HealthExtras(h: HostHealth) {
     h.drives.forEach { d ->
         Row(Modifier.padding(start = 15.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(5.dp).background(when (d.ok) { true -> Online; false -> Offline; null -> Tok.InkTertiary }, CircleShape))
+            Box(Modifier.size(5.dp).background(when (d.ok) { true -> if (d.worn) Tok.Warning else Online; false -> Offline; null -> Tok.InkTertiary }, CircleShape))
             Spacer(Modifier.width(6.dp))
             Text(d.name, style = MaterialTheme.typography.labelSmall, color = Tok.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))

@@ -1,11 +1,13 @@
 package com.lostb053.argus
 
 import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.Part
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.data.arranged
 import com.lostb053.argus.data.orderAfterMove
 import com.lostb053.argus.data.orderNeighbour
+import com.lostb053.argus.data.parts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +37,14 @@ class OrderTest {
         val moved = cfg.move("h:desktop", "h:server")
         assertEquals(listOf(DESKTOP, SERVER), moved.hosts.map { it.id })
         assertEquals(cfg.services, moved.services)
+    }
+
+    @Test fun movesPartsOfTheDashboard() {
+        assertEquals(Part.entries.toList(), cfg.parts())
+        val moved = cfg.move("p:machines", "p:now")
+        assertEquals(listOf(Part.MACHINES, Part.NOW, Part.SERVICES), moved.parts().take(3))
+        assertEquals(cfg.services, moved.services)
+        assertNull(cfg.orderAfterMove("p:now", "h:server"))
     }
 
     @Test fun differentKindsAndHostsDoNotMix() {

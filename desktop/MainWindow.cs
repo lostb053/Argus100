@@ -19,12 +19,13 @@ public sealed class MainWindow : Avalonia.Controls.Window
     const double TitleBar = 36;
     static readonly string StateFile = System.IO.Path.Combine(AppContext.BaseDirectory, "..", "window.json");
 
-    readonly ContentControl content = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-    readonly Eye eye = new() { Width = 30, Height = 30 };
-    readonly TextBlock version = Ui.Label("", "muted small");
-    readonly Border lost;
-    readonly TextBlock lostText = Ui.Label("", "small", Palette.Amber, wrap: true);
-    readonly ListBox rail;
+    // Made again when the colours change.
+    ContentControl content = null!;
+    Eye eye = null!;
+    TextBlock version = null!, lostText = null!;
+    Border lost = null!;
+    ListBox rail = null!;
+    int colours;
     readonly (string Name, string Icon, Func<Page> Make)[] places;
     readonly Dictionary<int, Page> made = [];
 
@@ -61,6 +62,27 @@ public sealed class MainWindow : Avalonia.Controls.Window
             ("Services", Icons.Services, () => new Services(session)), ("Checks", Icons.Checks, () => new Checks(session)),
             ("Reliability", Icons.Reliability, () => new Pages.Reliability(session)), ("Phone", Icons.Phone, () => new Phone(session)), ("Access", Icons.Key, () => new Access(session)), ("Settings", Icons.Settings, () => new Pages.Settings(session)),
         ];
+        Build();
+        session.Changed += Refresh;
+        Resized += (_, e) => { if (e.Reason == WindowResizeReason.User) fits = false; };
+        KeyDown += (_, e) =>
+        {
+            var n = e.Key - Key.D1;
+            if (e.KeyModifiers != KeyModifiers.Control || n < 0 || n >= places.Length || Sheets.IsVisible) return;
+            rail.SelectedIndex = n;
+            e.Handled = true;
+        };
+        if (Application.Current is App app) app.Recoloured += Refresh;
+    }
+
+    void Build(int page = 0)
+    {
+        colours = Palette.Version;
+        made.Clear();
+        content = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        eye = new() { Width = 30, Height = 30 };
+        version = Ui.Label("", "muted small");
+        lostText = Ui.Label("", "small", Palette.Amber, wrap: true);
         rail = new ListBox { ItemsSource = places.Select(p => new ListBoxItem { Content = Ui.Row(12, Ui.Icon(p.Icon, 18), new TextBlock { Text = p.Name }) }).ToList(), Margin = new Thickness(10, 14) };
         rail.Classes.Add("rail");
         for (var i = 0; i < places.Length; i++) Avalonia.Automation.AutomationProperties.SetName((Control)rail.Items[i]!, places[i].Name);
@@ -81,19 +103,11 @@ public sealed class MainWindow : Avalonia.Controls.Window
         var strip = new Border { Height = TitleBar, Background = Brushes.Transparent };
         WindowDecorationProperties.SetElementRole(strip, WindowDecorationsElementRole.TitleBar);
         var main = new DockPanel { Children = { Docked(strip, Dock.Top), Docked(lost, Dock.Top), content } };
+        (Sheets.Parent as Panel)?.Children.Remove(Sheets);
         Content = new Panel { Children = { new DockPanel { Children = { Docked(side, Dock.Left), main } }, Sheets } };
 
-        session.Changed += Refresh;
-        Resized += (_, e) => { if (e.Reason == WindowResizeReason.User) fits = false; };
         content.LayoutUpdated += (_, _) => Fit();
-        rail.SelectedIndex = 0;
-        KeyDown += (_, e) =>
-        {
-            var n = e.Key - Key.D1;
-            if (e.KeyModifiers != KeyModifiers.Control || n < 0 || n >= places.Length || Sheets.IsVisible) return;
-            rail.SelectedIndex = n;
-            e.Handled = true;
-        };
+        rail.SelectedIndex = page;
     }
 
     static Control Docked(Control c, Dock where)
@@ -136,6 +150,8 @@ public sealed class MainWindow : Avalonia.Controls.Window
 
     void Refresh()
     {
+        // What somebody is writing in a sheet is not lost to a new colour: that waits.
+        if (colours != Palette.Version && !Sheets.IsVisible) Build(rail.SelectedIndex);
         eye.Level = Session.Level;
         version.Text = Session.Status is { } s ? "Version " + s.Agent.Version : "";
         (lost.IsVisible, lostText.Text) = (Session.Lost is not null, Session.Lost);
@@ -152,6 +168,7 @@ public sealed class MainWindow : Avalonia.Controls.Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         Remember();
+        if (Application.Current is App app) app.Recoloured -= Refresh;
         Session.Dispose();
         base.OnClosing(e);
     }

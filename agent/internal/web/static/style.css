@@ -1,5 +1,6 @@
 /* The same colours and sizes as the app (Theme.kt): deep blue-slate surfaces,
-   sea green (online, primary) and sky blue (markers, secondary). */
+   sea green (online, primary) and sky blue (markers, secondary). On a light
+   system the surfaces are light and the colours are darker. */
 :root {
   --canvas: #0a0f14;
   --surface-1: #111920;
@@ -9,15 +10,37 @@
   --hairline-strong: #2c3d4a;
   --ink: #f2f6f8;
   --ink-muted: #c9d5dd;
-  --ink-subtle: #8798a5;
-  --ink-tertiary: #5c6d79;
+  --ink-subtle: #93a3af;
+  --ink-tertiary: #7d8e9b;
   --primary: #2ec4a0;
   --primary-hover: #5fddbe;
+  --on-primary: #00201a;
   --sky: #4fc3f7;
   --danger: #f2545b;
   --warning: #f5b841;
   --sans: Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --canvas: #f3f6f8;
+    --surface-1: #ffffff;
+    --surface-2: #edf2f5;
+    --surface-3: #dfe7ec;
+    --hairline: #dce4ea;
+    --hairline-strong: #c2ced7;
+    --ink: #101a21;
+    --ink-muted: #33444f;
+    --ink-subtle: #4d5e6a;
+    --ink-tertiary: #596a76;
+    --primary: #0a7560;
+    --primary-hover: #075a4a;
+    --on-primary: #ffffff;
+    --sky: #0a6a9c;
+    --danger: #c22b38;
+    --warning: #8a5600;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -139,7 +162,7 @@ code { font-family: var(--mono); font-size: 12px; color: var(--ink-muted); }
 .rel td { white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--ink-muted); }
 .rel td.big { font-size: 13px; font-weight: 500; color: var(--primary); }
 .rel td.warn { color: var(--warning); }
-.rel td.crit { color: var(--danger); }
+.rel td.down { color: var(--danger); }
 .rel-note { margin: 8px 0 0; font-size: 12px; color: var(--ink-subtle); }
 .rel-note summary { cursor: pointer; }
 .rel-note ul { margin: 6px 0 0; padding-left: 18px; }
@@ -162,7 +185,7 @@ input {
 textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: 400 14px var(--mono); }
 textarea:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 button { cursor: pointer; border-radius: 8px; font: 500 14px var(--sans); }
-button.primary { padding: 8px 14px; border: 0; background: var(--primary); color: #00201a; }
+button.primary { padding: 8px 14px; border: 0; background: var(--primary); color: var(--on-primary); }
 button.primary:hover { background: var(--primary-hover); }
 button.ghost { padding: 4px 10px; border: 1px solid var(--hairline); background: transparent; color: var(--ink-subtle); font-size: 12px; }
 button.ghost:hover { color: var(--ink); border-color: var(--hairline-strong); }

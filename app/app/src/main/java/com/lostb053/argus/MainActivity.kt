@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 else -> DashboardScreen(
                     vm,
                     openDrawer = openDrawer,
-                    onOpenInTab = { url -> BrowserTabs.restore(this@MainActivity); BrowserTabs.openUrl(this@MainActivity, url); screen = "browse" },
+                    onOpenInTab = { url -> BrowserTabs.restore(this@MainActivity); BrowserTabs.openUrl(this@MainActivity, url, vm.addresses()); screen = "browse" },
                     onTerminals = { screen = "terminals" },
                     onSettings = { screen = "settings" },
                 )

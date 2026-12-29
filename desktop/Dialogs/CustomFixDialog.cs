@@ -17,7 +17,7 @@ static class CustomFixDialog
         Sheet? sheet = null;
         var said = Ui.Label("", "small", Palette.Red, wrap: true);
         said.IsVisible = false;
-        sheet = Sheet.Open(from, "Your own fixes", Body(), extra: Ui.Button("Add a fix", () => Edit(from, session, list, null, Take), icon: Icons.Add), width: 600);
+        sheet = Sheet.Open(from, "Custom fixes", Body(), extra: Ui.Button("Add a fix", () => Edit(from, session, list, null, Take), icon: Icons.Add), width: 600);
 
         void Take(FixList now)
         {

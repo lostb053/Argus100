@@ -131,7 +131,7 @@ private fun aboutByItself(c: Control): String = when (c.byItself) {
 private fun FixesPart(c: Control, idle: Boolean, onRun: (OwnFix) -> Unit) {
     var asked by remember { mutableStateOf<OwnFix?>(null) }
     Column(Modifier.padding(top = 10.dp)) {
-        Text("Its own fixes", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
+        Text("Custom fixes", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
         c.fixes.forEach { f ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted)

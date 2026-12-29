@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/lostb053/Argus100/agent/internal/health"
 )
 
 // maxOutages is how many recent outages a report lists.
@@ -44,6 +46,8 @@ type Window struct {
 	Failures int    `json:"failures"`
 	// SuccessPercent is rounded down, so 100 means not one poll failed.
 	SuccessPercent float64 `json:"successPercent"`
+	// Level says how good that is.
+	Level health.Level `json:"level"`
 	// FailuresByKind counts failures by cause; see collect.FailureKind.
 	FailuresByKind map[string]int `json:"failuresByKind"`
 	// OnlyThisRoute counts failures during which another route to the same host
@@ -162,6 +166,8 @@ func (t *tally) report() HostReport {
 		w := &t.windows[i]
 		if w.Polls > 0 {
 			w.SuccessPercent = math.Floor(float64(w.Polls-w.Failures)*10000/float64(w.Polls)) / 100
+			share := w.SuccessPercent / 100
+			w.Level = health.ShareLevel(&share)
 		}
 		slices.Sort(t.took[i])
 		w.MedianMs, w.P95Ms = quantile(t.took[i], 0.5), quantile(t.took[i], 0.95)

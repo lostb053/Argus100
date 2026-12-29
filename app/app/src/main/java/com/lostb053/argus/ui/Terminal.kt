@@ -56,6 +56,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -98,7 +111,8 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
     val ctx = LocalContext.current
     val tab = tabs.firstOrNull { it.id == activeId } ?: tabs.firstOrNull()
     val session = tab?.session
-    var fontSize by remember { mutableFloatStateOf(12f) }
+    val fontSize by vm.termSize
+    var picking by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var snippetsOpen by remember { mutableStateOf(false) }
     var stripOpen by remember { mutableStateOf(true) }
@@ -123,9 +137,12 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                         TextButton(onClick = { snippetsOpen = true }) { Text("Snippets") }
                         DropdownMenu(expanded = snippetsOpen, onDismissRequest = { snippetsOpen = false }) {
                             cfg.snippets.forEach { cmd ->
-                                DropdownMenuItem(text = { Text(cmd, fontFamily = TermFont) }, onClick = {
-                                    snippetsOpen = false; session.send(cmd + "\r")
-                                })
+                                DropdownMenuItem(
+                                    text = { Text(cmd, fontFamily = TermFont) }, onClick = { snippetsOpen = false; session.send(cmd) },
+                                    trailingIcon = {
+                                        TextButton(onClick = { snippetsOpen = false; session.send(cmd + "\r") }, modifier = Modifier.semantics { contentDescription = "Run $cmd" }) { Text("Run") }
+                                    },
+                                )
                             }
                             if (cfg.snippets.isEmpty()) DropdownMenuItem(text = { Text("Add snippets in Settings") }, onClick = { snippetsOpen = false })
                         }
@@ -139,6 +156,7 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.let { session.paste(it) }
                             })
+                            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; picking = true })
                             DropdownMenuItem(text = { Text("Copy all output") }, onClick = {
                                 menu = false
                                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(secretClip("terminal", session.transcript()))
@@ -152,8 +170,8 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                                 tab.let { tb -> cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t -> Sessions.close(ctx, tb.id); open(t) } }
                             })
                         }
-                        DropdownMenuItem(text = { Text("Larger text") }, onClick = { fontSize = (fontSize + 1).coerceAtMost(24f) })
-                        DropdownMenuItem(text = { Text("Smaller text") }, onClick = { fontSize = (fontSize - 1).coerceAtLeast(7f) })
+                        DropdownMenuItem(text = { Text("Larger text") }, onClick = { vm.resizeTerm(1) })
+                        DropdownMenuItem(text = { Text("Smaller text") }, onClick = { vm.resizeTerm(-1) })
                     }
                 },
             )
@@ -191,12 +209,13 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                         },
                         modifier = Modifier.size(1.dp),
                     )
-                    key(tab.id) { TerminalCanvas(session, fontSize, onTap = { inputView?.showKeyboard() }) }
+                    key(tab.id) { TerminalCanvas(session, fontSize, onTap = { inputView?.showKeyboard() }, onHold = { picking = true }) }
                 }
                 ExtraKeys(session)
             }
         }
     }
+    if (picking && session != null) PickText(session, fontSize) { picking = false }
     if (picker) {
         AlertDialog(
             onDismissRequest = { picker = false },
@@ -292,10 +311,36 @@ private fun NewKeyDialog(session: SshSession?, name: String) {
     )
 }
 
-/** Text that may hold secrets: Android 13 and later doesn't show it when it is copied. */
-private fun secretClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
+/** The output as text that parts can be selected of, starting at its end. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickText(session: SshSession, fontSize: Float, onDismiss: () -> Unit) {
+    val lines = remember(session) { session.transcript().trimEnd().lines() } // it stays as it is while somebody selects
+    val list = rememberLazyListState(maxOf(0, lines.lastIndex))
+    val clipboard = LocalClipboard.current
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Tok.Surface1) {
+        Text("Hold a word, then drag the ends", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        CompositionLocalProvider(LocalClipboard provides remember(clipboard) { Discreet(clipboard) }) {
+            SelectionContainer {
+                LazyColumn(Modifier.fillMaxHeight(0.92f).fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding(), state = list) {
+                    items(lines) { Text(it, fontFamily = TermFont, fontSize = fontSize.sp, lineHeight = (fontSize * 1.25f).sp, color = Tok.Ink) }
+                }
+            }
+        }
+    }
+}
+
+/** Marks everything that is copied as [secretClip] does. */
+private class Discreet(private val real: Clipboard) : Clipboard by real {
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) = real.setClipEntry(clipEntry?.apply { clipData.discreet() })
+}
+
+private fun ClipData.discreet(): ClipData = apply {
     description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
 }
+
+/** Text that may hold secrets: Android 13 and later doesn't show it when it is copied. */
+private fun secretClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).discreet()
 
 /** Sticky modifiers from the extra-keys row. */
 private object Mods { var ctrl = mutableStateOf(false); var alt = mutableStateOf(false) }
@@ -389,7 +434,7 @@ private fun ExtraKeys(s: SshSession) {
 }
 
 @Composable
-private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit) {
+private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit, onHold: () -> Unit) {
     // Coalesce screen updates to at most one redraw per frame, however fast output arrives.
     var version by remember(s) { mutableLongStateOf(s.version.value) }
     LaunchedEffect(s) {
@@ -407,7 +452,7 @@ private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit) 
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(bg).padding(horizontal = 4.dp)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { onHold() }, onTap = { onTap() }) }
             .pointerInput(cell) {
                 detectVerticalDragGestures(onDragEnd = { dragAcc = 0f }) { _, dy ->
                     dragAcc += dy

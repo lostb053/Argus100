@@ -241,7 +241,7 @@ func (s *Store) PutService(v Service, keepOldKey bool) error {
 	}
 	return s.change(func(d *list) error {
 		if !slices.ContainsFunc(d.Hosts, func(h Host) bool { return h.ID == v.Host }) {
-			return errors.New("choose a host")
+			return errors.New("choose a machine")
 		}
 		same := func(x Service) bool { return x.ID == v.ID }
 		if i := slices.IndexFunc(d.Services, same); i >= 0 && keepOldKey {
@@ -313,7 +313,7 @@ func (s *Store) Import(hosts []Host, services []Service) error {
 				return fmt.Errorf("service %q: %w", v.Name, err)
 			}
 			if !slices.ContainsFunc(d.Hosts, func(h Host) bool { return h.ID == v.Host }) {
-				return fmt.Errorf("service %q: its host is missing", v.Name)
+				return fmt.Errorf("service %q: its machine is missing", v.Name)
 			}
 			d.Services = upsert(d.Services, v, func(x Service) bool { return x.ID == v.ID })
 		}

@@ -75,7 +75,7 @@ func Install(configPath string) error {
 	defer func() { _ = m.Disconnect() }()
 	s, err := m.CreateService(name, exe, mgr.Config{
 		DisplayName: "Argus Agent",
-		Description: "Reports host health and service uptime to the Argus app.",
+		Description: "Reports the health of machines and service uptime to the Argus app.",
 		StartType:   mgr.StartAutomatic,
 		// The addresses in listen, such as WireGuard's, come up late.
 		DelayedAutoStart: true,

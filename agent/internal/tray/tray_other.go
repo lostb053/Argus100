@@ -22,6 +22,7 @@ type Options struct {
 	Snapshots func() []collect.Snapshot
 	Problems  func([]collect.Snapshot) []health.Problem
 	Level     func([]collect.Snapshot) health.Level
+	Worth     func([]collect.Snapshot) []string
 	Serve     func(ctx context.Context) error
 	Check     func() error
 	Open      func()

@@ -90,9 +90,9 @@ class FixesTest {
 
     @Test fun namesTheButtonsOfAnAlert() {
         val (start, restart) = fix(SONARR) to fix("web", Way.RESTART)
-        assertEquals(listOf("Start again" to start), FixWorker.labels(listOf(start)))
+        assertEquals(listOf("Restart" to start), FixWorker.labels(listOf(start)))
         assertEquals(listOf("Restart" to restart), FixWorker.labels(listOf(restart)))
-        assertEquals(listOf("Start Sonarr" to start, "Restart web" to restart), FixWorker.labels(listOf(start, restart)))
+        assertEquals(listOf("Restart Sonarr" to start, "Restart web" to restart), FixWorker.labels(listOf(start, restart)))
     }
 
     @Test fun listsWhatSomebodyWrote() {

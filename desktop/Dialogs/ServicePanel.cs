@@ -78,8 +78,8 @@ sealed class ServicePanel : UserControl
             s.Status is { Certificate.Length: > 0 } odd ? "its certificate " + odd.Certificate : null,
         }.Where(x => !string.IsNullOrEmpty(x)));
         ToolTip.SetTip(about, Url());
-        bar.Show(s.Uptime?.Buckets ?? []);
-        bar.IsVisible = s.Uptime is { Buckets.Count: > 0 };
+        bar.Show(s.Uptime?.Levels ?? []);
+        bar.IsVisible = s.Uptime is { Levels.Count: > 0 };
         uptime.Text = $"{Text.Share(s.Uptime?.Day)} last day  ·  {Text.Share(s.Uptime?.Week)} last week  ·  {Text.Share(s.Uptime?.Month)} last month";
     }
 
@@ -140,7 +140,7 @@ sealed class ServicePanel : UserControl
         void Write(OwnFix? old) => CustomFixDialog.Edit(this, session, Service!, c.Host, old, Show);
         var add = Ui.Button("Add a fix", () => Write(null), "small", Icons.Add);
         add.IsVisible = c.CanWrite;
-        var all = Ui.Column(12, Ui.Setting("Its own fixes", "Scripts that get this service going again.", add));
+        var all = Ui.Column(12, Ui.Setting("Custom fixes", "Scripts that get this service going again.", add));
         foreach (var fix in c.Fixes ?? [])
         {
             var run = Ui.Button("Run", () => AskToRun(fix), "small", Icons.Play);
@@ -167,7 +167,7 @@ sealed class ServicePanel : UserControl
     StackPanel ByItself(Controlled c)
     {
         List<(string Name, string Word)> ways = [("Nothing", "auto-off")];
-        if (c.CanAuto || c.Auto) ways.Add(("Start it again", "auto-on"));
+        if (c.CanAuto || c.Auto) ways.Add(("Restart it", "auto-on"));
         ways.AddRange((c.Fixes ?? []).Select(f => ("Run: " + f.Name, "auto-fix:" + f.Id)));
         var byFix = !string.IsNullOrEmpty(c.AutoFix);
         var now = byFix ? "auto-fix:" + c.AutoFix : c.Auto ? "auto-on" : "auto-off";

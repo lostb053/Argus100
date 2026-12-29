@@ -14,6 +14,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
 )
 
@@ -90,7 +91,8 @@ func TestEndpoints(t *testing.T) {
 }
 
 func TestStatusBody(t *testing.T) {
-	h := opened(t, staticSource{{Name: "server", Source: "ssh", OK: true}}, Logs{}, Services{}, "1.2.3", time.Unix(0, 0))
+	h := opened(t, staticSource{{Name: "server", Source: "ssh", OK: true, Drives: []collect.Drive{{Device: "sda", Passed: new(true), WearPercent: new(93)}},
+		Memory: &collect.Memory{UsedPercent: 84}}}, Logs{}, Services{}, "1.2.3", time.Unix(0, 0))
 	req := httptest.NewRequest("GET", "/v1/status", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
@@ -101,6 +103,12 @@ func TestStatusBody(t *testing.T) {
 	}
 	if st.Agent.Version != "1.2.3" || len(st.Hosts) != 1 || st.Hosts[0].Source != "ssh" {
 		t.Fatalf("status = %+v", st)
+	}
+	if d := st.Hosts[0].Drives; len(d) != 1 || d[0].Device != "sda" || d[0].Level != health.Warn {
+		t.Errorf("drives = %+v, want one that is worn", d)
+	}
+	if len(st.Worth) != 1 || st.Worth[0] != "server memory: 84% full" {
+		t.Errorf("worth = %q", st.Worth)
 	}
 }
 

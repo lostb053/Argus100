@@ -145,23 +145,20 @@ function unitList(h) {
   return box;
 }
 
-function driveState(d) {
-  if (d.passed === undefined) return "";
-  if (!d.passed) return "down";
-  return d.pending || d.uncorrectable || d.wearPercent >= CRIT ? "warn" : "ok";
-}
+// The agent's word for how something is, as the class that colours it.
+const levelClass = (l) => ({ ok: "ok", warn: "warn", crit: "down", down: "down" }[l] || "");
 
 function driveFacts(d) {
   if (d.error) return d.error;
-  const count = (n, text) => (n ? `${n} ${text}` : null);
+  const some = (n, text) => (n ? `${n} ${text}` : null);
   return [
     d.passed === undefined ? null : d.passed ? "passed" : "FAILING",
     d.tempC ? `${d.tempC} °C` : null,
     d.wearPercent === undefined ? null : `${d.wearPercent}% worn`,
     d.powerOnHours ? `${uptime(d.powerOnHours * 3600)} on` : null,
-    count(d.pending, "unreadable sectors"),
-    count(d.uncorrectable, "uncorrectable errors"),
-    count(d.reallocated, "replaced sectors"),
+    some(d.pending, "unreadable sectors"),
+    some(d.uncorrectable, "uncorrectable errors"),
+    some(d.reallocated, "replaced sectors"),
     d.asleep ? "asleep" : null,
   ].filter(Boolean).join(" · ");
 }
@@ -171,7 +168,7 @@ function driveList(h) {
   if (!drives.length && !h.drivesError) return null;
   return el("div", { class: "drives" },
     el("h3", {}, "Drive health"),
-    drives.map((d) => el("div", { class: `drive ${driveState(d)}` },
+    drives.map((d) => el("div", { class: `drive ${levelClass(d.level)}` },
       el("span", { class: "dot" }),
       el("div", {},
         el("div", { class: "drive-name" }, d.model || d.device, d.type ? el("span", { class: "muted" }, ` ${d.type}`) : null),
@@ -180,9 +177,9 @@ function driveList(h) {
 }
 
 const KIND_TEXT = {
-  unreachable: "host or network unreachable",
+  unreachable: "machine or network unreachable",
   refused: "port refused",
-  hostkey: "host key changed",
+  hostkey: "SSH host key changed",
   auth: "key or token not accepted",
   handshake: "SSH setup failed",
   dropped: "connection dropped",
@@ -193,10 +190,6 @@ const KIND_TEXT = {
 
 function duration(sec) {
   return sec < 60 ? `${sec}s` : uptime(sec);
-}
-
-function successLevel(pct) {
-  return pct >= 99.5 ? "" : pct >= 95 ? "warn" : "crit";
 }
 
 // Rows of [label, value of each window]; rows that are zero everywhere are left out.
@@ -214,7 +207,7 @@ function reliabilityTable(windows, ssh) {
     el("thead", {}, el("tr", {}, el("td", {}), windows.map((w) => el("th", { scope: "col" }, w.name)))),
     el("tbody", {},
       el("tr", {}, el("th", { scope: "row" }, "Success"),
-        windows.map((w) => el("td", { class: `big ${w.polls ? successLevel(w.successPercent) : ""}` }, w.polls ? `${w.successPercent}%` : "–"))),
+        windows.map((w) => el("td", { class: `big ${levelClass(w.level)}` }, w.polls ? `${w.successPercent}%` : "–"))),
       rows.map(([label, , show]) => el("tr", {}, el("th", { scope: "row" }, label), windows.map((w) => el("td", {}, String(show(w))))))));
 }
 
@@ -316,6 +309,10 @@ function pauseDialog(key, name) {
   });
 }
 
+function count(n, one, many) {
+  return n === 1 ? `1 ${one}` : `${n} ${many || `${one}s`}`;
+}
+
 function badge(text, cls) {
   return el("span", { class: `badge ${cls || ""}` }, text);
 }
@@ -324,13 +321,15 @@ function render(status) {
   const hosts = status.hosts || [];
   const problems = status.problems.length;
   const healthy = hosts.filter((h) => hostState(h) === "ok").length;
-  $("#badges").replaceChildren(
+  const worth = status.worth || [];
+  $("#badges").replaceChildren(...[
     hosts.length === 0 ? badge("Collecting…") :
-      problems === 0 ? badge(`All ${hosts.length} healthy`, healthy === hosts.length ? "ok" : "warn") :
-        badge(`${problems} issue${problems === 1 ? "" : "s"} · ${healthy}/${hosts.length} healthy`, "bad"),
+      problems ? badge(`${count(problems, "thing needs", "things need")} attention`, "bad") :
+        worth.length ? worth.map((w) => badge(w, "warn")) :
+          badge(`All is well on ${count(hosts.length, "machine")}`, healthy === hosts.length ? "ok" : ""),
     badge(`v${status.agent.version}`),
     status.update ? badge(`${status.update} is out`, "sky") : "",
-    badge(`updated ${new Date().toLocaleTimeString()}`));
+    badge(`updated ${new Date().toLocaleTimeString()}`)].flat());
   paused = status.paused || [];
   renderProblems(status.problems);
   $("#host-count").textContent = `${healthy}/${hosts.length}`;

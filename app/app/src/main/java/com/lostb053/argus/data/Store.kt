@@ -54,6 +54,11 @@ class Store(private val context: Context) {
         get() = vault["locked"].toBoolean()
         set(v) { vault["locked"] = v.toString() }
 
+    /** The size of the text in the terminal. */
+    var termSize: Float
+        get() = vault["term_size"]?.toFloatOrNull() ?: 12f
+        set(v) { vault["term_size"] = v.toString() }
+
     /** Whether to look for a new version once a day. */
     var updateCheck: Boolean
         get() = vault["update_check"].toBoolean()

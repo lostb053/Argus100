@@ -138,7 +138,7 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                     Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Tok.Surface1).border(1.dp, Tok.Hairline, RoundedCornerShape(8.dp))
                         .clickable { editing = true }.padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text(tab?.title?.value?.ifBlank { null } ?: if (tab?.isEmpty != false) "Search or enter address" else tab.url.value,
+                    Text(tab?.title?.value?.ifBlank { null } ?: if (tab?.isEmpty != false) "Address or service name" else tab.url.value,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
                         color = if (tab?.isEmpty != false) Tok.InkTertiary else Tok.Ink)
                     if (tab != null && !tab.isEmpty) Text(hostOf(tab.url.value), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -309,11 +309,11 @@ private fun NewTabPage(vm: MainViewModel, onOpen: (String) -> Unit) {
                 val st = status[s.id]
                 Panel(Modifier.fillMaxWidth(), onClick = st?.url?.let { u -> { onOpen(u) } }, padding = 10.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).background(when (st?.online) { true -> Online; false -> Offline; null -> Unknown }, androidx.compose.foundation.shape.CircleShape))
+                        Box(Modifier.size(7.dp).background(colorOf(st), androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(s.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (st?.online == false) Tok.InkSubtle else Tok.Ink)
+                                color = if (st?.online == true) Tok.Ink else Tok.InkSubtle)
                             Text(":${s.port}${s.path}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary, maxLines = 1)
                         }
                     }

@@ -35,22 +35,22 @@ See how things are
   checks                              logins and backups that are looked after
 
 Change them
-  service add NAME -type TYPE -host HOST [-port N] [-scheme https] [-path /x] [-key]
+  service add NAME -type TYPE -host MACHINE [-port N] [-scheme https] [-path /x] [-key]
   service edit NAME [-name NEW] [-type ..] [-host ..] [-port ..] [-scheme ..] [-path ..] [-key] [-no-key]
           [-server-errors up|down]    what an answer such as 502 counts as; down at first
   service remove NAME
   host add NAME ADDRESS[=LABEL]...
   host rename NAME NEW
   host remove NAME
-  address add HOST ADDRESS[=LABEL] [-priority N]
-  address move HOST ADDRESS PRIORITY  1 is tried first
-  address remove HOST ADDRESS
+  address add MACHINE ADDRESS[=LABEL] [-priority N]
+  address move MACHINE ADDRESS PRIORITY  1 is tried first
+  address remove MACHINE ADDRESS
   find [-add]                         look for services at their usual ports
   types                               the kinds of service
 
 Look after what goes wrong without a sound
   check login NAME ADDRESS            tell when it no longer asks for a login
-  check backup NAME FOLDER [-host HOST] [-every hour|day|week|month|HOURS]
+  check backup NAME FOLDER [-host MACHINE] [-every hour|day|week|month|HOURS]
                                       tell when no new file came for too long
   check now [NAME]...                 look right now
   check remove NAME
@@ -78,26 +78,26 @@ Get things going again
   fixes find                          find out again how everything runs
   fixes allow [NAME]                  have Windows ask you whether the agent may do
                                       what it can't yet
-  fixes add NAME FILE [-host HOST]    add a fix of your own: the script in FILE, or - to
-                                      type it. PowerShell on Windows, the shell elsewhere
+  fixes add NAME FILE [-host MACHINE] add a custom fix: the script in FILE, or - to type
+                                      it. PowerShell on Windows, the shell elsewhere
   fixes remove NAME
   fix NAME [start|stop|restart]       start it again, now, or do just that; or run a
-                                      fix of your own
-  fix NAME fix [TEXT]                 run the service's own fix, by its name if it has
-                                      several
+                                      custom fix
+  fix NAME fix [TEXT]                 run a custom fix of the service, by its name if
+                                      it has several
   runs NAME                           how a service runs, and what else it could be
   runs NAME auto|program FILE|service NAME|container NAME [-options "..."] [-own]
                                       say so yourself
   runs NAME [-by-itself restart|fix|off] [-log FILE]... [-no-logs]
                                       what to do by itself when it stops: start it
-                                      again, or run its own fix, with -fix-name if it
+                                      again, or run a custom fix, with -fix-name if it
                                       has several; where its logs are
-  runs NAME -fix FILE -fix-name TEXT  add a fix of its own, or change the one with that
+  runs NAME -fix FILE -fix-name TEXT  add a custom fix, or change the one with that
                                       name: the script in FILE, or - to type it
   runs NAME -no-fix [-fix-name TEXT]  remove it
   log NAME [LOG]                      the end of its log
   compose                             the Compose files that are known
-  compose FILE [-host HOST] [-use]    what a Compose file says about the services,
+  compose FILE [-host MACHINE] [-use] what a Compose file says about the services,
                                       and take that over
 
 Keys and phones
@@ -106,7 +106,7 @@ Keys and phones
   keys share on|off                   let paired phones read the keys
   pair [ADDRESS]...                   show the code to scan in Argus, good for one phone
                                       and ten minutes
-  docker [HOST on|off]                list a host's containers
+  docker [MACHINE on|off]             list a machine's containers
 
 Who has access
   access                              phones, browsers and other agents, when they were
@@ -226,7 +226,7 @@ func (c *cli) status(_ []string) error {
 	if err != nil {
 		return err
 	}
-	rows := [][]string{{"HOST", "STATE", "CPU", "RAM", "FULLEST DISK", "UP"}}
+	rows := [][]string{{"MACHINE", "STATE", "CPU", "RAM", "FULLEST DISK", "UP"}}
 	for _, h := range st.Hosts {
 		row := []string{h.Name, h.Level.String(), "-", "-", "-", "-"}
 		if h.CPU != nil {
@@ -268,6 +268,9 @@ func (c *cli) status(_ []string) error {
 	if len(st.Problems) == 0 {
 		c.say("No problems.")
 	}
+	for _, w := range st.Worth {
+		c.say("Worth a look: %s", w)
+	}
 	for _, p := range st.Paused {
 		c.say("%s is paused until %s.", p.Name, p.Until.Local().Format("15:04"))
 	}
@@ -292,7 +295,7 @@ func (c *cli) services(args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(l.Services)
 	}
-	rows := [][]string{{"SERVICE", "STATE", "HOST", "ADDRESS", "KEY", "24H", "30D"}}
+	rows := [][]string{{"SERVICE", "STATE", "MACHINE", "ADDRESS", "KEY", "24H", "30D"}}
 	for _, s := range l.Services {
 		state, key, day, month := "checking", "", "-", "-"
 		if s.Status != nil {
@@ -325,7 +328,7 @@ func (c *cli) hosts(_ []string) error {
 	if err != nil {
 		return err
 	}
-	rows := [][]string{{"HOST", "PRIORITY", "ADDRESS", "LABEL"}}
+	rows := [][]string{{"MACHINE", "PRIORITY", "ADDRESS", "LABEL"}}
 	for _, h := range l.Hosts {
 		name := h.Name
 		for i, a := range h.Addresses {
@@ -545,7 +548,7 @@ func (c *cli) find(args []string) error {
 		c.say("Nothing new was found.")
 		return nil
 	}
-	rows := [][]string{{"NAME", "TYPE", "HOST", "PORT"}}
+	rows := [][]string{{"NAME", "TYPE", "MACHINE", "PORT"}}
 	for _, s := range found.Services {
 		rows = append(rows, []string{s.Name, s.Type, l.hostName(s.Host), strconv.Itoa(s.Port)})
 		if *add {
@@ -649,7 +652,7 @@ func (c *cli) docker(args []string) error {
 	default:
 		return errUsage
 	}
-	rows := [][]string{{"HOST", "CONTAINERS"}}
+	rows := [][]string{{"MACHINE", "CONTAINERS"}}
 	for _, h := range state.Hosts {
 		text := "off"
 		if h.On {

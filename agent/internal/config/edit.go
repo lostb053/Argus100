@@ -157,7 +157,7 @@ func RenameHost(raw []byte, from, to string) ([]byte, error) {
 }
 
 // ErrNoHost means the config has no host of that name.
-var ErrNoHost = errors.New("there is no such host")
+var ErrNoHost = errors.New("there is no such machine")
 
 // DeleteHost removes a host.
 func DeleteHost(raw []byte, name string) ([]byte, error) {

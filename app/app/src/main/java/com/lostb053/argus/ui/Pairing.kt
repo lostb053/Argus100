@@ -28,7 +28,7 @@ import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.PairingCode
 import com.lostb053.argus.net.Pin
 
-/** Settings entry that connects an argus-agent by scanning the QR code on its page. */
+/** Settings entry that connects an argus-agent by scanning the QR code it shows. */
 @Composable
 internal fun PairAgentPanel(vm: MainViewModel) {
     val ctx = LocalContext.current
@@ -44,7 +44,7 @@ internal fun PairAgentPanel(vm: MainViewModel) {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(::pair) }
     Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
         Text("Argus Agent", style = MaterialTheme.typography.labelLarge)
-        Text("Optional. On the agent's computer, open its window and choose Phone, or its page and choose Access, or run argus-agent pair. Argus then gets host health, services, uptime, terminals and shared keys from that one agent.",
+        Text("Optional. On the agent's computer, open its window and choose Phone, or its page and choose Access, or run argus-agent pair. Argus then gets the health of your machines, services, uptime, terminals and shared keys from that one agent.",
             style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
         if (old.isNotEmpty()) Text("${old.joinToString { it.name }}: paired before version 1.7, so the connection isn't encrypted and the login is the same for all phones. Update the agent and scan a new code.",
             style = MaterialTheme.typography.bodySmall, color = Tok.Warning)

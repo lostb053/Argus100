@@ -43,13 +43,14 @@ internal fun runnables(reports: Map<String, Report>, runs: Map<String, Outcome?>
     }
 }
 
-/** The dashboard's "Fixes" section: what somebody wrote for their machines, each with a button that runs it. */
-internal fun LazyGridScope.customSection(all: List<Runnable>, title: @Composable (String, String) -> Unit, onRun: (Runnable) -> Unit) {
+/** The dashboard's "Custom fixes": what somebody wrote for their machines, each with a button that runs it. */
+internal fun LazyGridScope.customSection(all: List<Runnable>, folded: Boolean, title: @Composable (String) -> Unit, onRun: (Runnable) -> Unit) {
     if (all.isEmpty()) return
     item(span = { GridItemSpan(maxLineSpan) }, key = "custom") {
         var asked by remember { mutableStateOf<Runnable?>(null) }
         Column {
-            title("Fixes", "${all.size}")
+            title("${all.size}")
+            if (folded) return@Column
             Spacer(Modifier.height(6.dp))
             Panel(Modifier.fillMaxWidth()) { all.forEach { r -> CustomRow(r) { asked = r } } }
         }

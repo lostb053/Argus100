@@ -101,7 +101,7 @@ static class HostDialog
             sheet?.Close();
             await session.Refresh();
         }), "danger");
-        sheet = Sheet.Open(from, old?.Name ?? "Add a host", Ui.Column(14, Ui.Field("Name", name),
+        sheet = Sheet.Open(from, old?.Name ?? "Add a machine", Ui.Column(14, Ui.Field("Name", name),
             Ui.Column(8, Ui.Label("Addresses, tried from the top", "section"), rows, Ui.Row(0, Ui.Button("Add an address", () => Add(null), icon: Icons.Add)))), "Save", async () =>
         {
             await session.Client.Do(HttpMethod.Put, "/v1/hosts/" + (old?.Id ?? Id.New()), new HostChange(name.Text ?? "", [.. rows.Children.Cast<AddressRow>().Select((r, i) => r.Read(i + 1))]), Json.Default.HostChange);

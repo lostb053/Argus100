@@ -192,7 +192,7 @@ public sealed class Tail : Panel
     /// <summary>What belongs to a level. Made once, so drawing leaves nothing to clean up.</summary>
     sealed class Skin
     {
-        static readonly Dictionary<string, Skin> All = [];
+        static readonly PerLook<Dictionary<string, Skin>> Made = new(() => []);
 
         public readonly bool Bad, Shut;
         public readonly IImmutableBrush Fan, Core, Iris;
@@ -212,7 +212,7 @@ public sealed class Tail : Panel
         }
 
         /// <summary>Null for a place nobody uses.</summary>
-        public static Skin? Of(string level) => level == "none" ? null : All.TryGetValue(level, out var s) ? s : All[level] = new Skin(level);
+        public static Skin? Of(string level) => level == "none" ? null : Made.Value.TryGetValue(level, out var s) ? s : Made.Value[level] = new Skin(level);
     }
 
     sealed class Feather(Plumage.Place place, Watched item)
@@ -578,7 +578,7 @@ public sealed class Tail : Panel
             if (open > 0.6) c.DrawEllipse(Palette.Ink, null, new Avalonia.Point(56 + x * 1.7, 57 + y * 1.5), 1.7, 1.7);
         }
 
-        static readonly IPen Asleep = new ImmutablePen(Palette.InkSubtle, 2.4, lineCap: PenLineCap.Round);
+        static IPen Asleep => new ImmutablePen(Palette.InkSubtle, 2.4, lineCap: PenLineCap.Round);
 
         // How far the pupil is off its middle, in the feather's own directions.
         (double X, double Y) Look(double angle, Avalonia.Point at)

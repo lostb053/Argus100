@@ -66,16 +66,13 @@ internal fun Mend(e: Eye, mending: Mending, modifier: Modifier = Modifier) {
         Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
             Pulse(effort?.level ?: e.level, beat, Modifier.weight(1f))
             if (beat == Beat.WAKING) Text("Starting…", style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle, modifier = Modifier.padding(start = 10.dp))
-            if (beat == Beat.NONE) StartButton(if (effort != null) "Try again" else startText(mending.fixes[e.key]?.way), Modifier.padding(start = 10.dp)) { mending.onStart(e) }
+            if (beat == Beat.NONE) StartButton(if (effort != null) "Try again" else "Restart", Modifier.padding(start = 10.dp)) { mending.onStart(e) }
         }
         effort?.outcome?.takeUnless { it.well }?.let {
             Text(it.text, style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(start = 5.dp, top = 2.dp, bottom = 4.dp))
         }
     }
 }
-
-/** What a button says that has something done about it. */
-internal fun startText(way: Way?): String = if (way == Way.RESTART) "Restart" else "Start again"
 
 @Composable
 private fun StartButton(text: String, modifier: Modifier, onClick: () -> Unit) {

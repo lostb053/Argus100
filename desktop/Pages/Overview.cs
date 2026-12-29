@@ -123,7 +123,7 @@ public sealed class Overview : Page
     // Shown until there is more than this computer.
     static Border Welcome(MainWindow window) => Ui.Card(Ui.Column(12,
         Ui.Label("Make it yours", "heading"),
-        Ui.Label("Argus Agent is watching this computer. Add your servers over SSH, the services you host, and your phone.", "muted", wrap: true),
+        Ui.Label("Argus Agent is watching this computer. Add your servers over SSH, the services you run, and your phone.", "muted", wrap: true),
         Ui.Row(8,
             Ui.Button("Add a machine", () => ((Machines)window.Open("Machines")).Add(), "primary", Icons.Add),
             Ui.Button("Add a service", () => ((Services)window.Open("Services")).Edit(null), icon: Icons.Services),
@@ -140,11 +140,12 @@ public sealed class Overview : Page
             welcome.IsVisible = false;
             return;
         }
-        // Amber starts at 80%, problems and alerts only at 90%.
+        // Amber starts at 80%, problems and alerts only at 90%. Then the reason stands below.
         headline.Text = s.Problems.Count == 0 ? Session.Level is "warn" or "crit" ? "Worth a look" : "All is well" : Text.Count(s.Problems.Count, "thing needs", "things need") + " your attention";
         var up = c.Services.Count(x => x.Status is { Down: false });
         about.Text = string.Join("  ·  ", new[]
         {
+            s.Problems.Count == 0 && s.Worth is { Count: > 0 } worth ? string.Join(", ", worth) : null,
             Text.Count(s.Hosts.Count(h => h.Ok), "machine") + " reporting",
             c.Services.Count > 0 ? $"{up} of {Text.Count(c.Services.Count, "service")} up" : null,
             s.Hosts.Count > 0 ? "checked " + Text.Ago(s.Hosts.Max(h => h.CollectedAt), DateTimeOffset.Now) : null,
@@ -527,7 +528,7 @@ sealed class ProblemRow : Card
         going.IsVisible = waking;
         dismiss.IsVisible = !well && !waking && p.Dismiss;
         start.IsVisible = !well && !waking && p.Fix is "start" or "restart";
-        var name = why.IsVisible ? "Try again" : p.Fix == "start" ? "Start again" : "Restart";
+        var name = why.IsVisible ? "Try again" : "Restart";
         start.Content = name;
         AutomationProperties.SetName(start, name);
     }

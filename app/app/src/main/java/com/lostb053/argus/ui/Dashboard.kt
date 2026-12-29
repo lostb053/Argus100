@@ -11,6 +11,7 @@ import android.content.Intent
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -81,7 +84,9 @@ import com.lostb053.argus.net.KeyRoad
 import com.lostb053.argus.net.NowData
 import com.lostb053.argus.net.NowItem
 import com.lostb053.argus.data.SshTarget
+import com.lostb053.argus.data.Part
 import com.lostb053.argus.data.orderKey
+import com.lostb053.argus.data.parts
 import com.lostb053.argus.net.Actions
 import com.lostb053.argus.net.QuickAction
 import androidx.compose.material3.ModalBottomSheet
@@ -100,7 +105,7 @@ private fun GettingStarted(onSettings: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 32.dp)) {
         Text("Nothing to watch yet", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
-        Text("With an Argus Agent on your server or PC, scan its pairing code: its services and terminals are added for you. Or add hosts and services yourself, or restore a backup.",
+        Text("With an Argus Agent on your server or PC, scan its pairing code: its services and terminals are added for you. Or add machines and services yourself, or restore a backup.",
             style = MaterialTheme.typography.bodyMedium, color = Tok.InkSubtle)
         Spacer(Modifier.height(16.dp))
         Button(onClick = onSettings) { Text("Open Settings") }
@@ -138,17 +143,21 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     val edit = remember { SettingsUi() }
     val arrange = rememberArranging { key, target -> vm.move(key, target) }
     // Hold a card and let go: its edit window. Hold and move: drag it.
+    var arrangeParts by remember { mutableStateOf(false) }
+    @Composable
+    fun Title(text: String, count: String?, key: String) = SectionTitle(text, count, key in cfg.folded, onHold = { arrangeParts = true }) { vm.fold(key) }
+
     fun editService(s: Service) = vm.agentOf(s.id)?.let { agentToast(ctx, s.name, it) } ?: run { edit.editService = s }
 
     Scaffold(
         containerColor = Tok.Canvas,
         topBar = {
-            DashboardBar(openDrawer, onRefresh = { vm.refresh() }) {
+            DashboardBar(openDrawer, onRefresh = vm::refreshNow) {
                 BarBadges(cfg, status, away, network)
             }
         },
     ) { pad ->
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.padding(pad).fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refreshNow, modifier = Modifier.padding(pad).fillMaxSize()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -164,20 +173,26 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                     }
                     happeningsSection(look) { scope.launch { arrange.grid.animateScrollToItem(0) } }
                 }
-                nowSection(now) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
-                healthSection(hosts) { title, count -> SectionTitle(title, count) }
-                checkSection(checks, { title, count -> SectionTitle(title, count) }) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
-                customSection(custom, { title, count -> SectionTitle(title, count) }) { r -> lock.ask("To run ${r.fix.name}") { vm.run(r.agent, r.fix) { well -> view.feel(well) } } }
-                terminalSection(cfg.ssh) { t ->
-                    Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
-                        SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
-                            lock.ask("To open ${t.name}") { vm.guard.enterShell(); vm.openTerminal(t); onTerminals() }
+                cfg.parts().forEach { part ->
+                    val folded = part.orderKey in cfg.folded
+                    val title: @Composable (String?) -> Unit = { count -> Title(part.title, count, part.orderKey) }
+                    when (part) {
+                        Part.NOW -> nowSection(now, folded, title) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
+                        Part.SERVICES -> serviceSections(cfg, status, { text, count, key -> Title(text, count, key) }) { s ->
+                            Arrangeable(arrange, s.orderKey, onHold = { editService(s) }) { drag ->
+                                ServiceCard(s.name, s.type.label, status[s.id], uptime[s.id], drag) { sheetFor = s }
+                            }
                         }
-                    }
-                }
-                serviceSections(cfg, status) { s ->
-                    Arrangeable(arrange, s.orderKey, onHold = { editService(s) }) { drag ->
-                        ServiceCard(s.name, s.type.label, status[s.id], uptime[s.id], drag) { sheetFor = s }
+                        Part.TERMINALS -> terminalSection(cfg.ssh, folded, title) { t ->
+                            Arrangeable(arrange, t.orderKey, onHold = { edit.editSsh = t }) { drag ->
+                                SshCard(t, sshUp[t.id].takeUnless { away != null }, drag) {
+                                    lock.ask("To open ${t.name}") { vm.guard.enterShell(); vm.openTerminal(t); onTerminals() }
+                                }
+                            }
+                        }
+                        Part.MACHINES -> healthSection(hosts, folded, title)
+                        Part.CHECKS -> checkSection(checks, folded, title) { c -> eyeFor = eyes.firstOrNull { it.key == c.key } }
+                        Part.FIXES -> customSection(custom, folded, title) { r -> lock.ask("To run ${r.fix.name}") { vm.run(r.agent, r.fix) { well -> view.feel(well) } } }
                     }
                 }
                 hints(cfg, now, onSettings)
@@ -186,6 +201,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     }
 
     EditDialogs(vm, own, edit) {}
+    if (arrangeParts) ArrangeDialog(vm) { arrangeParts = false }
 
     fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     sheetFor?.let { s ->
@@ -304,38 +320,41 @@ private fun LazyGridScope.happeningsSection(look: LookBack, onGo: () -> Unit) {
     }
 }
 
-private fun LazyGridScope.nowSection(now: NowData, onService: (String) -> Unit) {
+private fun LazyGridScope.nowSection(now: NowData, folded: Boolean, title: @Composable (String?) -> Unit, onService: (String) -> Unit) {
     if (now.isEmpty) return
     wide("now") {
         Column {
-            SectionTitle("Now", null)
+            title(null)
+            if (folded) return@Column
             Spacer(Modifier.height(6.dp))
             NowPanel(now, onService)
         }
     }
 }
 
-private fun LazyGridScope.terminalSection(terminals: List<SshTarget>, card: @Composable LazyGridItemScope.(SshTarget) -> Unit) {
+private fun LazyGridScope.terminalSection(terminals: List<SshTarget>, folded: Boolean, title: @Composable (String?) -> Unit, card: @Composable LazyGridItemScope.(SshTarget) -> Unit) {
     if (terminals.isEmpty()) return
-    wide { SectionTitle("Terminals", null) }
-    items(terminals, key = { it.orderKey }) { card(it) }
+    wide("terminals") { title(null) }
+    if (!folded) items(terminals, key = { it.orderKey }) { card(it) }
 }
 
-/** The services of each host, then those whose host is gone. */
-private fun LazyGridScope.serviceSections(cfg: Config, status: Map<String, ServiceStatus>, card: @Composable LazyGridItemScope.(Service) -> Unit) {
+/** The services of each machine, which fold by themselves, then those whose machine is gone. */
+private fun LazyGridScope.serviceSections(cfg: Config, status: Map<String, ServiceStatus>, title: @Composable (String, String?, String) -> Unit, card: @Composable LazyGridItemScope.(Service) -> Unit) {
     val groups = cfg.services.groupBy { it.hostId }
     cfg.hosts.forEach { h ->
         val list = groups[h.id] ?: return@forEach
         val up = list.count { status[it.id]?.online == true }
         val seen = list.any { status[it.id]?.hidden == false }
-        wide("h-" + h.id) { SectionTitle(h.name, if (seen) "$up/${list.size}" else null) }
-        items(list, key = { it.orderKey }) { card(it) }
+        wide("h-" + h.id) { title(h.name, if (seen) "$up/${list.size}" else null, h.orderKey) }
+        if (h.orderKey !in cfg.folded) items(list, key = { it.orderKey }) { card(it) }
     }
     val orphans = cfg.services.filter { cfg.host(it.hostId) == null }
     if (orphans.isEmpty()) return
-    wide { SectionTitle("No host", null) }
-    items(orphans, key = { it.orderKey }) { card(it) }
+    wide("orphans") { title("Without a machine", null, ORPHANS) }
+    if (ORPHANS !in cfg.folded) items(orphans, key = { it.orderKey }) { card(it) }
 }
+
+private const val ORPHANS = "h:"
 
 /** What to set up next. */
 private fun LazyGridScope.hints(cfg: Config, now: NowData, onSettings: () -> Unit) {
@@ -344,7 +363,7 @@ private fun LazyGridScope.hints(cfg: Config, now: NowData, onSettings: () -> Uni
         return
     }
     if (now.isEmpty && now.needsKey.isNotEmpty()) wide {
-        Tip("add API keys for ${now.needsKey.joinToString()} in Settings to see downloads, streams and upcoming releases here. If they come from an Argus Agent, switch on Share keys on its page.", onSettings)
+        Tip("add API keys for ${now.needsKey.joinToString()} in Settings to see downloads, streams and upcoming releases here. If they come from an Argus Agent, switch on Share keys there: in its window under Phone, or on its page under Settings.", onSettings)
     }
     if (cfg.ssh.isEmpty()) wide { Tip("add SSH terminals in Settings.", onSettings) }
 }
@@ -357,7 +376,7 @@ private fun WhoseNetwork(id: String, onAnswer: (Boolean) -> Unit) {
         Text(if (named) "Is the Wi-Fi ${KeyRoad.nameOf(id)} yours?" else "Is this Wi-Fi yours?", style = MaterialTheme.typography.titleSmall)
         Text("Some of your services have no HTTPS, so others in the same network could read their keys. Argus sends those keys only in your own network or through a VPN.",
             style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(top = 4.dp))
-        if (!named) Text("Argus only knows it by its router, $id, which others may have too. Allow reading the Wi-Fi name in Settings to tell them apart.",
+        if (!named) Text("Argus only knows it by its router, $id, which others may have too. Allow reading the Wi-Fi name under Machines in Settings to tell them apart.",
             style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.padding(top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { onAnswer(true) }) { Text("Yes, send keys here") }
@@ -371,13 +390,21 @@ private fun Tip(text: String, onClick: () -> Unit) {
     Text("Tip: $text", style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary, modifier = Modifier.clickable(onClick = onClick).padding(4.dp))
 }
 
+/** With [onFold], a tap leaves only this title of its section, or brings the rest back. */
 @Composable
-private fun SectionTitle(text: String, count: String?) {
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp, start = 2.dp, end = 2.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+private fun SectionTitle(text: String, count: String?, folded: Boolean = false, onHold: (() -> Unit)? = null, onFold: (() -> Unit)? = null) {
+    val tap = if (onFold == null) Modifier else Modifier.combinedClickable(
+        onClickLabel = if (folded) "Show" else "Fold", onLongClickLabel = "Arrange the dashboard", onLongClick = onHold, onClick = onFold)
+    Row(
+        Modifier.fillMaxWidth().then(tap).padding(top = 14.dp, bottom = if (onFold == null) 2.dp else 6.dp, start = 2.dp, end = 2.dp)
+            .semantics(mergeDescendants = true) { heading(); if (folded) stateDescription = "folded" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.size(width = 3.dp, height = 12.dp).background(Tok.Sky, RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(8.dp))
         Text(text.uppercase(), style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
         if (count != null) Text(count, style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = Tok.InkTertiary)
+        if (onFold != null) Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, null, Modifier.padding(start = 4.dp).size(16.dp), tint = Tok.InkTertiary)
     }
 }
 
@@ -402,7 +429,7 @@ private fun SshCard(t: SshTarget, reachable: Boolean?, modifier: Modifier, onCli
     }
 }
 
-private fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.online -> Online; else -> Offline }
+internal fun colorOf(st: ServiceStatus?): Color = when { st == null || st.hidden -> Unknown; st.online -> Online; else -> Offline }
 
 private fun stateOf(st: ServiceStatus?): String = when { st == null -> "checking"; st.hidden -> "out of sight"; st.online -> "online"; else -> "offline" }
 
@@ -440,23 +467,27 @@ private fun UptimeLine(up: History.Summary) {
         up.day?.let {
             Spacer(Modifier.width(6.dp))
             Text(pct(it), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono, fontSize = 10.sp),
-                color = if (it >= 0.99f) Tok.InkTertiary else if (it >= 0.9f) Tok.Warning else Offline)
+                color = if (it >= UP_WELL) Tok.InkTertiary else if (it >= UP_BADLY) Tok.Warning else Offline)
         }
     }
 }
 
 private fun pct(f: Float): String = if (f >= 0.9995f) "100%" else "%.1f%%".format(f * 100)
 
-/** A row of small segments, one per time bucket: green when up, red when down, amber when mixed, dim when no data. */
+/** From this share of good checks on it is green, and from the second one on amber. The agent judges in the same way. */
+private const val UP_WELL = 0.995f
+private const val UP_BADLY = 0.9f
+
+/** A row of small segments, one for each hour: green when it was up, red when it was down, amber in between, dim without data. */
 @Composable
 internal fun UptimeBar(buckets: List<Float?>, modifier: Modifier, gap: androidx.compose.ui.unit.Dp = 2.dp) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
         buckets.forEach { b ->
             val c = when {
                 b == null -> Tok.Surface3
-                b >= 0.999f -> Online
-                b <= 0.001f -> Offline
-                else -> Tok.Warning
+                b >= UP_WELL -> Online
+                b >= UP_BADLY -> Tok.Warning
+                else -> Offline
             }
             Box(Modifier.weight(1f).fillMaxHeight().background(c, RoundedCornerShape(1.dp)))
         }
@@ -509,7 +540,7 @@ private fun NowRow(item: NowItem, color: Color, onClick: () -> Unit) {
 @Composable
 internal fun PasswordDialog(t: SshTarget, onDismiss: () -> Unit, onConnect: (String, Boolean) -> Unit) {
     var pw by remember { mutableStateOf(t.password) }
-    var save by remember { mutableStateOf(true) }
+    var save by remember { mutableStateOf(t.savePassword) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Connect to ${t.name}") },
@@ -564,16 +595,26 @@ private fun UptimePart(up: History.Summary) {
 private fun ActionsPart(s: Service, online: Boolean, onAction: (QuickAction) -> Unit) {
     val actions = Actions.forService(s)
     if (actions.isEmpty()) return
+    var asked by remember { mutableStateOf<QuickAction?>(null) }
     Spacer(Modifier.height(16.dp))
     Text("ACTIONS", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
     Spacer(Modifier.height(6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         actions.forEach { a ->
-            FilledTonalButton(onClick = { onAction(a) }, enabled = online) { Text(a.label) }
+            FilledTonalButton(onClick = { if (a.asks == null) onAction(a) else asked = a }, enabled = online) { Text(a.label) }
         }
     }
     if (actions.any { it.needsKey } && s.apiKey.isBlank()) {
         Text("Add the ${s.type.keyHint.ifBlank { "API key" }} in Settings to use these.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    asked?.let { a ->
+        AlertDialog(
+            onDismissRequest = { asked = null },
+            title = { Text("${a.label}?") },
+            text = { Text(a.asks.orEmpty()) },
+            confirmButton = { TextButton(onClick = { asked = null; onAction(a) }) { Text(a.label) } },
+            dismissButton = { TextButton(onClick = { asked = null }) { Text("Cancel") } },
+        )
     }
 }
 

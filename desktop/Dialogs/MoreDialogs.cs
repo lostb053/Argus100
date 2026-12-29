@@ -9,14 +9,14 @@ static class FindDialog
 {
     public static async void Open(Control from, Session session)
     {
-        var sheet = Sheet.Say(from, "Find services", "Looking at your hosts…");
+        var sheet = Sheet.Say(from, "Find services", "Looking at your machines…");
         try
         {
             var found = (await session.Client.Do(HttpMethod.Post, "/v1/services/discover", Json.Default.Found)).Services;
             sheet.Close();
             if (found.Count == 0)
             {
-                Sheet.Say(from, "Nothing new", session.Catalog?.Hosts.Count == 0 ? "Add a host first: the agent looks for services on the hosts you have." : "No service was found that isn't on your list already.");
+                Sheet.Say(from, "Nothing new", session.Catalog?.Hosts.Count == 0 ? "Add a machine first: the agent looks for services on the machines you have." : "No service was found that isn't on your list already.");
                 return;
             }
             var hosts = session.Catalog!.Hosts.ToDictionary(h => h.Id, h => h.Name);
@@ -66,7 +66,7 @@ static class ImportDialog
         try
         {
             if (TopLevel.GetTopLevel(from)?.StorageProvider is not { } storage) return;
-            if (await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "A backup from the Argus app", FileTypeFilter = [new("Argus backup") { Patterns = ["*.json"] }] }) is not [var file]) return;
+            if (await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "A backup from the Argus app", FileTypeFilter = [new("Argus backup") { Patterns = ["*.argus", "*.json"] }, FilePickerFileTypes.All] }) is not [var file]) return;
             var password = Ui.Input("", "Empty if it has none", secret: true);
             Sheet.Open(from, "Import " + file.Name, Ui.Field("Password", password), "Import", async () =>
             {
@@ -78,7 +78,7 @@ static class ImportDialog
                 {
                     var n = await session.Client.Do(HttpMethod.Post, "/v1/services/import", new ImportBackup(doc.RootElement, password.Text ?? ""), Json.Default.ImportBackup, Json.Default.Imported);
                     await session.Refresh();
-                    Sheet.Say(from, "Imported", $"{Text.Count(n.Services, "service")} on {Text.Count(n.Hosts, "host")}.");
+                    Sheet.Say(from, "Imported", $"{Text.Count(n.Services, "service")} on {Text.Count(n.Hosts, "machine")}.");
                 }
                 return true;
             });

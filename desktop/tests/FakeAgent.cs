@@ -384,7 +384,7 @@ public sealed class FakeAgent : IDisposable
                 name = "desktop", source = "local", ok = true, level = "ok", collectedAt = now, durationMs = 40, host = new { hostname = "DESKTOP", os = "windows", platform = "Windows 11 Pro", kernel = "26100", uptimeSec = 51000 },
                 cpu = new { cores = 12, percent = 23.0 }, memory = new { total = 32L << 30, used = 17L << 30, usedPercent = 53.0, swapTotal = 0, swapUsed = 0 },
                 disks = new[] { Disk("C:", "NTFS", 512, 61), Disk("D:", "NTFS", 2000, 38) },
-                drives = new object[] { new { device = "nvme0", model = "Samsung SSD 990 PRO", type = "NVMe", size = 2000L << 30, passed = true, tempC = 41, powerOnHours = 6100, wearPercent = 3 } },
+                drives = new object[] { new { device = "nvme0", model = "Samsung SSD 990 PRO", type = "NVMe", size = 2000L << 30, passed = true, tempC = 41, powerOnHours = 6100, wearPercent = 3, level = "ok" } },
             },
         };
         if (!Empty)
@@ -396,15 +396,15 @@ public sealed class FakeAgent : IDisposable
                 disks = new[] { Disk("/", "ext4", 250, 34), Disk("/media", "ext4", 4000, Trouble ? 94 : Filling ? 83 : 71) },
                 drives = new object[]
                 {
-                    new { device = "sda", model = "WDC WD40EFPX", type = "HDD", size = 4000L << 30, passed = true, tempC = 36, powerOnHours = 14300 },
-                    new { device = "nvme0n1", model = "Crucial P3", type = "NVMe", size = 250L << 30, passed = true, tempC = 39, powerOnHours = 14300, wearPercent = 8 },
+                    new { device = "sda", model = "WDC WD40EFPX", type = "HDD", size = 4000L << 30, passed = true, tempC = 36, powerOnHours = 14300, level = "ok" },
+                    new { device = "nvme0n1", model = "Crucial P3", type = "NVMe", size = 250L << 30, passed = true, tempC = 39, powerOnHours = 14300, wearPercent = 8, level = "ok" },
                 },
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
         var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
         var problems = Gone && !dismissed ? [new { key = "server:disk:/backup", host = "server", level = "crit", text = "server /backup is gone", dismiss = true }] : Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
-        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes(), paused, update = Update };
+        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes(), paused, update = Update, worth = Filling ? new[] { "server disk /media: 83% full" } : [] };
     }
 
     sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");
@@ -476,7 +476,7 @@ public sealed class FakeAgent : IDisposable
         {
             id, name, type, host = "h1", scheme = "http", port = servicePort, path = "", hasKey = type != "generic",
             status = Trouble && id == "s5" && !mended ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
-            uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0) },
+            uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0), levels = Enumerable.Range(0, 24).Select(i => i < 9 || i > 9 || lost == 0 ? "ok" : lost > 0.1 ? "crit" : "warn") },
         };
         return new
         {
@@ -512,7 +512,7 @@ public sealed class FakeAgent : IDisposable
     {
         object Window(string name, int polls, int failures, int outages) => new
         {
-            name, polls, failures, successPercent = 100.0 * (polls - failures) / polls, failuresByKind = failures > 0 ? new Dictionary<string, int> { ["timeout"] = failures } : null, onlyThisRoute = 0,
+            name, polls, failures, successPercent = 100.0 * (polls - failures) / polls, level = failures * 200 > polls ? "warn" : "ok", failuresByKind = failures > 0 ? new Dictionary<string, int> { ["timeout"] = failures } : null, onlyThisRoute = 0,
             outages, downtimeSec = failures * 30, recoveredDrops = 1, medianMs = 210, p95Ms = 340,
         };
         object Route(string name, string source, int failures) => new

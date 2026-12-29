@@ -115,10 +115,10 @@ var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 func (h *Host) normalize() error {
 	h.Name = strings.TrimSpace(h.Name)
 	if !idPattern.MatchString(h.ID) {
-		return errors.New("the host needs a valid id")
+		return errors.New("the machine needs a valid id")
 	}
 	if h.Name == "" {
-		return errors.New("the host needs a name")
+		return errors.New("the machine needs a name")
 	}
 	var kept []Address
 	for _, a := range h.Addresses {
@@ -132,7 +132,7 @@ func (h *Host) normalize() error {
 		kept = append(kept, a)
 	}
 	if len(kept) == 0 {
-		return errors.New("the host needs an address")
+		return errors.New("the machine needs an address")
 	}
 	slices.SortStableFunc(kept, func(a, b Address) int { return a.Priority - b.Priority })
 	h.Addresses = kept

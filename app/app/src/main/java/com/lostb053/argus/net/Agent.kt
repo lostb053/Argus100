@@ -51,9 +51,9 @@ data class DiskHealth(
     }
 }
 
-/** A physical drive's SMART verdict. [ok] is null when it can't be read; [facts] then says why. */
+/** A physical drive's SMART verdict. [ok] is null when it can't be read; [facts] then says why. [worn] is one that works, but not for much longer. */
 @androidx.compose.runtime.Immutable
-data class DriveHealth(val name: String, val ok: Boolean?, val facts: String)
+data class DriveHealth(val name: String, val ok: Boolean?, val facts: String, val worn: Boolean = false)
 
 /** A container, systemd unit or Windows service. */
 @androidx.compose.runtime.Immutable
@@ -93,6 +93,7 @@ object Agent {
 
     /** At or above this, a disk or memory bar turns amber. */
     const val WARN_PERCENT = 80.0
+    private const val WORN_PERCENT = 90
     /** At or above this, it turns red and (with alerts on) notifies. */
     const val CRIT_PERCENT = 90.0
 
@@ -165,6 +166,8 @@ object Agent {
                 d.optInt(NEWLY_BAD).takeIf { it > 0 }?.let { "$it newly bad sectors" },
             ).joinToString(" · ")
         },
+        // Agents before 1.7 don't say how they judge a drive.
+        worn = d.optString("level").let { if (it.isEmpty()) d.optInt(WEAR) >= WORN_PERCENT else it == "warn" },
     )
 
     private fun unit(u: JSONObject): UnitHealth {
@@ -237,7 +240,7 @@ object Agent {
     /** Short summary for the service card line. */
     fun summary(hosts: List<HostHealth>): List<Pair<String, String>> {
         val bad = hosts.sumOf { it.issues.size }
-        return listOf("hosts" to "${hosts.size}", "health" to if (bad == 0) "ok" else "$bad issue(s)")
+        return listOf("machines" to "${hosts.size}", "health" to if (bad == 0) "ok" else "$bad issue(s)")
     }
 
     fun uptimeText(sec: Long): String {

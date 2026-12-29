@@ -832,6 +832,7 @@ func runTray(cfgPath string, background bool) error {
 		Snapshots: a.poller.Snapshots,
 		Problems:  func(s []collect.Snapshot) []health.Problem { return a.now().AllProblems(s) },
 		Level:     func(s []collect.Snapshot) health.Level { return a.now().Level(s) },
+		Worth:     func(s []collect.Snapshot) []string { return a.now().WorthALook(s) },
 		Serve: func(ctx context.Context) error {
 			err := a.serve(ctx)
 			if errors.Is(err, errRestart) {

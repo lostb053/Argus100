@@ -5,7 +5,7 @@ namespace Argus.Desktop;
 
 // What the agent answers. Fields the window doesn't show are left out.
 
-public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes, List<Pause>? Paused = null, string? Update = null);
+public sealed record Status(AgentInfo Agent, List<Machine> Hosts, List<Problem> Problems, List<Watched>? Eyes, List<Pause>? Paused = null, string? Update = null, List<string>? Worth = null);
 public sealed record AgentInfo(string Version, DateTimeOffset StartedAt);
 /// <summary>
 /// Fix is what the agent can do about it: start, restart, or busy while it does. Empty if nothing.
@@ -61,7 +61,7 @@ public sealed record Route(string Source, bool Ok, string? Error);
 public sealed record Disk(string Mount, string Fs, long Total, long Used, long Free, double UsedPercent, double? FullInDays);
 public sealed record Drive(
     string Device, string? Model, string? Type, long Size, bool? Passed, int TempC, long PowerOnHours, int? WearPercent,
-    long Reallocated, long NewlyBad, long Pending, long Uncorrectable, bool Asleep, string? Error);
+    long Reallocated, long NewlyBad, long Pending, long Uncorrectable, bool Asleep, string? Error, string? Level = null);
 public sealed record Unit(
     string Kind, string Name, string State, string? Detail, bool Up, bool Trouble, bool Watched,
     string? Image, string? Project, List<string>? Ports, double? CpuPercent, long Memory);
@@ -74,7 +74,7 @@ public sealed record Address(
 public sealed record Service(
     string Id, string Name, string Type, string Host, string Scheme, int Port, string Path, bool KeepKey, bool HasKey, ServiceStatus? Status, Uptime? Uptime, bool AnyAnswer = false);
 public sealed record ServiceStatus(bool Online, bool Down, DateTimeOffset CheckedAt, int HttpCode, long LatencyMs, string? Via, string? Error, string? Certificate = null);
-public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets);
+public sealed record Uptime(double? Day, double? Week, double? Month, List<double?> Buckets, List<string>? Levels = null);
 public sealed record ServiceType(string Id, string Label, string? KeyHint, int Port, string? Path, bool Fetch);
 public sealed record ServiceTypes(List<ServiceType> Types);
 
@@ -140,7 +140,7 @@ public sealed record Reliability(DateTimeOffset GeneratedAt, List<RouteReport> H
 public sealed record RouteReport(string Name, string Source, DateTimeOffset Since, List<Window> Windows, List<Outage>? Outages);
 public sealed record Window(
     string Name, int Polls, int Failures, double SuccessPercent, Dictionary<string, int>? FailuresByKind, int OnlyThisRoute,
-    int Outages, long DowntimeSec, int RecoveredDrops, long MedianMs, long P95Ms);
+    int Outages, long DowntimeSec, int RecoveredDrops, long MedianMs, long P95Ms, string? Level = null);
 public sealed record Outage(DateTimeOffset Start, DateTimeOffset? End, bool Ongoing, long DurationSec, string Kind, string Error);
 
 public sealed record Setup(List<SetupMachine> Machines, List<string> Listen, bool Network, bool Writable, string Config, string Data, bool? Autostart, List<Network>? Networks = null);

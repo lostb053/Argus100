@@ -17,6 +17,11 @@ func (s Services) AllProblems(snaps []collect.Snapshot) []health.Problem {
 	return s.Calm.Quiet(append(health.Problems(snaps), s.Problems()...))
 }
 
+// WorthALook names what is getting full on the machines that aren't paused.
+func (s Services) WorthALook(snaps []collect.Snapshot) []string {
+	return health.WorthALook(s.Calm.Awake(snaps))
+}
+
 // Level is how bad things are.
 func (s Services) Level(snaps []collect.Snapshot) health.Level {
 	l := health.Overall(snaps)

@@ -225,9 +225,9 @@ func (c *cli) showControl(name string, now fix.Control) error {
 	}
 	for _, o := range now.Fixes {
 		if o.ID == now.AutoFix {
-			c.say("  Its own fix: %s, run by itself, once, when it is down", o.Name)
+			c.say("  Custom fix: %s, run by itself, once, when it is down", o.Name)
 		} else {
-			c.say("  Its own fix: %s", o.Name)
+			c.say("  Custom fix: %s", o.Name)
 		}
 	}
 	for i, l := range now.Choice.Logs {
@@ -321,7 +321,7 @@ func (c *cli) compose(args []string) error {
 			c.say("No container was made from a Compose file. Give one: argus-agent compose FILE")
 			return nil
 		}
-		rows := [][]string{{"HOST", "FILE"}}
+		rows := [][]string{{"MACHINE", "FILE"}}
 		for _, f := range known.Files {
 			rows = append(rows, []string{f.Machine, f.Path})
 		}

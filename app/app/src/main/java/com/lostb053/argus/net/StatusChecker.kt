@@ -103,9 +103,9 @@ object StatusChecker {
 
     /** [address] skips the per-service probe when the caller already picked the host's address. */
     suspend fun check(service: Service, host: Host?, ssid: String?, withDetails: Boolean = true, address: Address? = null): ServiceStatus = withContext(Dispatchers.IO) {
-        if (host == null) return@withContext ServiceStatus(false, error = "No host set")
+        if (host == null) return@withContext ServiceStatus(false, error = "No machine set")
         val addr = address ?: Resolver.pick(host, service.port, ssid).first
-        if (addr == null) return@withContext ServiceStatus(false, error = "Host has no addresses")
+        if (addr == null) return@withContext ServiceStatus(false, error = "Its machine has no addresses")
         val base = baseUrl(service, addr.address)
         fun look(with: OkHttpClient, certificate: String?): ServiceStatus {
             val start = System.nanoTime()

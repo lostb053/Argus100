@@ -73,7 +73,7 @@ public sealed class LogPaper : SelectableTextBlock
 {
     readonly record struct Entry(int Start, IBrush? Shade, IBrush? Edge);
 
-    static readonly IBrush Highlight = new SolidColorBrush(Palette.AmberColor, 0.35).ToImmutable();
+    static IBrush Highlight => new SolidColorBrush(Palette.AmberColor, 0.35).ToImmutable();
 
     List<Entry> entries = [];
 

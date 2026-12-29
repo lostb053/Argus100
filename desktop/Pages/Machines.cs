@@ -218,8 +218,7 @@ sealed class DriveRow : UserControl
 
     public void Show(Drive d)
     {
-        var worn = d.Reallocated > 0 || d.Pending > 0 || d.Uncorrectable > 0 || d.WearPercent >= 90;
-        dot.Fill = d.Passed == false ? Palette.Red : worn ? Palette.Amber : d.Passed == true ? Palette.Green : Palette.InkTertiary;
+        dot.Fill = Palette.ForLevel(d.Level ?? "unknown");
         name.Text = d.Model ?? d.Device;
         ToolTip.SetTip(name, d.Device);
         facts.Text = string.Join("  ·  ", new[]

@@ -106,10 +106,9 @@ object BrowserTabs {
         return t
     }
 
-    /** Open [url] in an existing tab already showing that site, or a new tab. */
-    fun openUrl(ctx: Context, url: String): WebTab {
-        val host = url.toUri().let { "${it.host}:${it.port}" }
-        val existing = tabs.firstOrNull { !it.isEmpty && it.url.value.toUri().let { u -> "${u.host}:${u.port}" } == host }
+    /** Opens [url] in the tab that already shows it, or a new one. [all] are the addresses of all services, see [shows]. */
+    fun openUrl(ctx: Context, url: String, all: List<String> = emptyList()): WebTab {
+        val existing = tabs.firstOrNull { !it.isEmpty && shows(it.url.value, url, all) }
         if (existing != null) { active.value = existing.id; persist(ctx); return existing }
         val empty = current()?.takeIf { it.isEmpty }
         if (empty != null) { load(ctx, empty, url); return empty }

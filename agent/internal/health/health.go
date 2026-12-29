@@ -109,6 +109,46 @@ func Problems(snaps []collect.Snapshot) []Problem {
 	return out
 }
 
+// WorthALook names what is getting full but is no problem yet: it is the reason
+// why the level of a machine without problems isn't OK.
+func WorthALook(snaps []collect.Snapshot) []string {
+	out := []string{}
+	for _, s := range snaps {
+		if !s.OK {
+			continue
+		}
+		if MemoryLevel(s) == Warn {
+			out = append(out, fmt.Sprintf("%s memory: %.0f%% full", s.Name, s.Memory.UsedPercent))
+		}
+		for _, d := range s.Disks {
+			l, why := DiskLevel(d)
+			if l == Warn && !fillsSoon(d) || l == Crit && slices.Contains(s.Risen, d.Mount) {
+				out = append(out, fmt.Sprintf("%s disk %s: %s", s.Name, d.Mount, why))
+			}
+		}
+	}
+	return out
+}
+
+// Shares of the time from which something counts as well, and as only partly so.
+const (
+	ShareWell   = 0.995
+	SharePartly = 0.9
+)
+
+// ShareLevel judges the share of the time that something was up, from 0 to 1.
+func ShareLevel(up *float64) Level {
+	switch {
+	case up == nil:
+		return Unknown
+	case *up >= ShareWell:
+		return OK
+	case *up >= SharePartly:
+		return Warn
+	}
+	return Crit
+}
+
 // SoonDays is how close a disk must be to full, at the rate it grows, to be a
 // problem already.
 const SoonDays = 7

@@ -10,9 +10,14 @@ namespace Argus.Desktop.Controls;
 /// <summary>CPU and memory over time. Pointing at it shows the numbers of that moment.</summary>
 public sealed class Chart : Control
 {
-    static readonly IPen Grid = new ImmutablePen(Palette.Hairline, 1), CpuPen = new ImmutablePen(Palette.Sky, 1.6), MemoryPen = new ImmutablePen(Palette.Green, 1.6),
-        Marker = new ImmutablePen(Palette.HairlineStrong, 1);
-    static readonly IBrush CpuFill = Fade(Palette.SkyColor), MemoryFill = Fade(Palette.GreenColor);
+    sealed class Paint
+    {
+        public readonly IPen Grid = new ImmutablePen(Palette.Hairline, 1), CpuPen = new ImmutablePen(Palette.Sky, 1.6), MemoryPen = new ImmutablePen(Palette.Green, 1.6),
+            Marker = new ImmutablePen(Palette.HairlineStrong, 1);
+        public readonly IBrush CpuFill = Fade(Palette.SkyColor), MemoryFill = Fade(Palette.GreenColor);
+    }
+
+    static readonly PerLook<Paint> Paints = new(() => new Paint());
 
     IReadOnlyList<Point> points = [];
     long from, to, step = 1;
@@ -59,7 +64,7 @@ public sealed class Chart : Control
     {
         var (w, h) = (Bounds.Width, Bounds.Height);
         c.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h)); // so all of it notices the pointer
-        foreach (var line in (double[])[0, 50, 100]) c.DrawLine(Grid, new(0, Math.Round(Y(line)) + 0.5), new(w, Math.Round(Y(line)) + 0.5));
+        foreach (var line in (double[])[0, 50, 100]) c.DrawLine(Paints.Value.Grid, new(0, Math.Round(Y(line)) + 0.5), new(w, Math.Round(Y(line)) + 0.5));
         if (points.Count == 0)
         {
             var text = Label("The chart fills up while the agent runs", Palette.InkTertiary);
@@ -73,7 +78,7 @@ public sealed class Chart : Control
             using (c.PushClip(new Rect(now, 0, w - now, h)))
             using (c.PushOpacity(0.25))
                 Both(c);
-            c.DrawLine(Marker, new(now, 0), new(now, h));
+            c.DrawLine(Paints.Value.Marker, new(now, 0), new(now, h));
         }
         else Both(c);
         if (pointed is { } x) Point(c, points.MinBy(p => Math.Abs(X(p) - x))!);
@@ -81,8 +86,8 @@ public sealed class Chart : Control
 
     void Both(DrawingContext c)
     {
-        Series(c, p => p.Memory, MemoryPen, MemoryFill);
-        Series(c, p => p.Cpu, CpuPen, CpuFill);
+        Series(c, p => p.Memory, Paints.Value.MemoryPen, Paints.Value.MemoryFill);
+        Series(c, p => p.Cpu, Paints.Value.CpuPen, Paints.Value.CpuFill);
     }
 
     void Series(DrawingContext c, Func<Point, double> value, IPen pen, IBrush fill)
@@ -116,13 +121,13 @@ public sealed class Chart : Control
     void Point(DrawingContext c, Point p)
     {
         var x = X(p);
-        c.DrawLine(Marker, new(x, 0), new(x, Bounds.Height));
+        c.DrawLine(Paints.Value.Marker, new(x, 0), new(x, Bounds.Height));
         c.DrawEllipse(Palette.Sky, null, new(x, Y(p.Cpu)), 3, 3);
         c.DrawEllipse(Palette.Green, null, new(x, Y(p.Memory)), 3, 3);
         var at = DateTimeOffset.FromUnixTimeSeconds(p.At).ToLocalTime();
         var text = Label($"{(to - from > 90000 ? at.ToString("ddd HH:mm", CultureInfo.CurrentCulture) : at.ToString("HH:mm", CultureInfo.CurrentCulture))}   CPU {Text.Percent(p.Cpu)}   RAM {Text.Percent(p.Memory)}", Palette.Ink);
         var box = new Rect(Math.Clamp(x - text.Width / 2 - 8, 0, Math.Max(0, Bounds.Width - text.Width - 16)), -text.Height - 12, text.Width + 16, text.Height + 8);
-        c.DrawRectangle(Palette.Surface3, Marker, box, 6, 6);
+        c.DrawRectangle(Palette.Surface3, Paints.Value.Marker, box, 6, 6);
         c.DrawText(text, new(box.X + 8, box.Y + 4));
     }
 
