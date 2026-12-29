@@ -19,7 +19,7 @@ The token can come from the `ARGUS_AGENT_TOKEN` environment variable instead of 
 
 ### Updating
 
-**Settings > Updates** on the agent's page looks for a newer version on GitHub, installs it and restarts the agent. Nothing is looked up unless you click, or switch on the daily look there, and nothing is installed unless you say so. The download has to match the release's checksum and start on your computer before it replaces the old program, which stays beside it as `.old` until the next start.
+**Settings > Updates** on the agent's page looks for a newer version on GitHub, installs it and restarts the agent. Nothing is looked up unless you click, or switch on the daily look there, and nothing is installed unless you say so. The download has to carry the signature of the release and start on your computer before it replaces the old program, which stays beside it as `.old` until the next start.
 
 **Changelog**, beside it in the window, shows the notes of the latest 50 releases without leaving the window. They come from GitHub each time you open it.
 
@@ -75,14 +75,17 @@ The agent also notices what isn't there any more: a disk or drive that had been 
 | `GET /v1/history?hours=24` | `Authorization: Bearer <token>` | CPU, memory and disks of every host during that time |
 | `GET /v1/rewind?hours=24` | `Authorization: Bearer <token>` | how everything was during that time, at most 744 hours |
 | `GET /v1/reliability` | `Authorization: Bearer <token>` | how often each route broke, over 24 h, 7 days and 30 days |
+| `GET /v1/me`, `DELETE /v1/me` | `Authorization: Bearer <token>` | which login this is, and signing out |
+| `POST /v1/enter` | a code | a login for a phone or a browser |
+| `PUT /v1/me/key` | `Authorization: Bearer <token>` of a phone | the public half of its SSH key |
 | `GET /v1/services` | `Authorization: Bearer <token>` | your services with state and uptime, and the user, address and port of each SSH host. No API keys, SSH keys or passwords. |
-| `GET /v1/keys` | `Authorization: Bearer <token>` | shared API keys and SSH keys, encrypted; 403 while sharing is off |
-| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, run [a fix of your own](#your-own-fixes), or `do` one of `start`, `restart`, `stop`, `auto-on` and `auto-off`, or `fix:ID` and `auto-fix:ID` for one of the service's own fixes; 403 while that is off |
+| `GET /v1/keys` | `Authorization: Bearer <token>` | shared API keys, encrypted for this phone; 403 while sharing is off |
+| `POST /v1/fix` | `Authorization: Bearer <token>`, and [proof](#starting-things-again) of being paired | start something again, run [a custom fix](#custom-fixes), or `do` one of `start`, `restart`, `stop`, `auto-on` and `auto-off`, or `fix:ID` and `auto-fix:ID` for one of the service's own fixes; 403 while that is off |
 | `GET /v1/controls/{id}` | `Authorization: Bearer <token>` | how a service runs, what can be done with it, and the names of its logs |
 | `POST /v1/log` | `Authorization: Bearer <token>`, and proof of being paired | the end of one log, encrypted |
 | `GET /` | the page asks for the token | the page |
 
-Changing services and checks, switching fixes on, fetching keys and pairing only work from the agent's own computer; the routes are listed in [manage.go](../agent/internal/api/manage.go), [checks.go](../agent/internal/api/checks.go), [fixes.go](../agent/internal/api/fixes.go) and [controls.go](../agent/internal/api/controls.go).
+`<token>` is a login of its own for each phone, browser and script; see [who has access](#phones-browsers-and-who-has-access). Everything else that the page and the window do only works from the agent's own computer and from browsers that were [signed in with a code](#the-page). Those routes are listed in [access.go](../agent/internal/api/access.go), [manage.go](../agent/internal/api/manage.go), [checks.go](../agent/internal/api/checks.go), [fixes.go](../agent/internal/api/fixes.go) and [controls.go](../agent/internal/api/controls.go).
 
 Hosts are polled in the background on a fixed interval, so a request never waits on a slow host.
 
@@ -99,15 +102,20 @@ Hosts are polled in the background on a fixed interval, so a request never waits
   "eyes": [
     { "key": "service:blog", "kind": "service", "name": "Blog", "host": "server", "level": "crit", "note": "down: connection refused" }
   ],
+  "worth": ["server memory: 84% full"],
   "problems": [
     { "key": "service:blog", "host": "server", "level": "crit", "text": "Blog is down: connection refused", "fix": "start" }
   ]
 }
 ```
 
+`level` says how something is, from `ok` over `warn` and `crit` to `down`, and `unknown` where that can't be seen. Machines, drives, the hours of a service and the periods of the reliability log have one, so nothing that shows them needs rules of its own. `worth` names what is getting full but is no problem yet.
+
 ## The page
 
-Open `http://<listen address>/` in a browser. The page asks for the token once, keeps it in that browser, and refreshes every 10 seconds: one card per host with CPU, RAM and every disk, amber from 80% and red from 90%. It loads nothing from the internet and has a strict Content-Security-Policy. Its other sections are **Services**, **Reliability** and **Settings**. Looking back, checks and fixes are in the [Windows app](#the-windows-app), in Argus and in the [commands](#command-line).
+On the agent's own computer, open `http://127.0.0.1:7780/` and type the token from `config.yaml` once. The page can do nearly everything that the [window](#the-windows-app) can, and it is there on Linux as well: machines and how they were over the last day, week or month, services with their logs and fixes, checks, who has access, and the settings. It refreshes every 10 seconds, is dark or light as your system is, loads nothing from the internet and has a strict Content-Security-Policy.
+
+From another computer, open the agent's `https://` address. **Access > Sign in another browser** shows a code for that, and so does `argus-agent access browser`. It is good for one browser and a few minutes, and that browser may then change things as you can on the agent's own computer. With the token instead of a code, a browser may only look. What Windows has to ask about, such as [allowing a service](#asking-windows-for-an-administrator), can only be started where the agent runs, as somebody has to answer there.
 
 ## Services and uptime
 
@@ -115,8 +123,8 @@ The agent checks your services once a minute and keeps 30 days of history, so th
 
 - An answer counts as online, even one that asks for a login, but not an error of the server such as 502: a proxy still answers for a service that has crashed. If a service is meant to answer like that, tick **Count server errors as up** where you edit it. Two failed checks in a row, at least 30 seconds apart, count as down, which is a problem like any other.
 - To fill the list: import a backup from Argus (**Settings**), let the agent find services at their usual ports, or add them by hand.
-- **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins. The login is tried on every service that has a key to read, so make sure that their addresses are right first. It never follows a service to another computer.
-- A host can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Settings > Service hosts > Edit**, or with `argus-agent address move`.
+- **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins. You tick the services that get to see the login, so make sure that their addresses are right first. In a terminal, name them, or say `-all`. It never follows a service to another computer.
+- A machine can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Where they run** in the window or **Settings > Where services run** on the page, or with `argus-agent address move`.
 
 ## Looking back
 
@@ -128,7 +136,7 @@ The agent notes every change and keeps it for 90 days: what went down or came ba
 
 ## Logins and backups
 
-Some trouble makes no sound. Tell the agent what to look after under **Checks** in the window, or with a command:
+Some trouble makes no sound. Tell the agent what to look after under **Checks** in the window or on the page, or with a command:
 
 ```sh
 sudo argus-agent check login Photos https://photos.example.com
@@ -163,11 +171,11 @@ When a machine is down, that is one problem, which names the services on it, and
 
 ## Starting things again
 
-Switch on **Settings > Fixes** in the window, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
+Switch on **Settings > Restart what stopped** in the window or on the page, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, on the page, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
 
-Click a service in the window, or tap it in Argus, to start, restart or stop it at any time.
+Click a service in the window, **Details** on the page, or tap it in Argus, to start, restart or stop it at any time.
 
-- **Nothing starts by itself** unless you [switch that on](#starting-by-itself) for a service.
+- **Nothing starts by itself** unless you [switch that on](#when-a-service-goes-down) for a service.
 - **Programs that hang.** One that still runs but doesn't answer is left alone until you press **Restart** or **Stop**. It is then asked to close, and ended if it can't be asked or takes longer than 10 seconds.
 - **Afterwards** the agent waits up to a minute for an answer and says how it went. Both good and bad ends show up when you look back.
 - **Programs on Windows** are started in the same folder with the same options, if they ran as the agent's own user. One that runs as administrator or as Windows itself can be [taken over](#asking-windows-for-an-administrator).
@@ -197,7 +205,7 @@ The agent finds most of this out. Where it doesn't, or is wrong, click the servi
 
 What you choose stays until you change it, and is part of backups. In a terminal, that is `argus-agent runs NAME program FILE`, `service NAME`, `container NAME`, or `auto` to have it found out again.
 
-### A service's own fixes
+### Custom fixes for one service
 
 Some services need more than a restart, such as one that leaves a lock behind when it crashes. Click the service in the window and then **Add a fix**, or use a terminal:
 
@@ -213,9 +221,9 @@ A service can have up to 20 fixes. You can run any of them, and pick one to be r
 
 A fix runs on the service's machine, if that is the agent's own computer or a host it reaches over SSH. Afterwards the agent waits up to a minute for the service to be well, and says so if it isn't. If you move the service to another machine, save its fixes again before they run there. All else is as with the fixes below: who sees the script, its rights and how long it may take.
 
-### Your own fixes
+### Custom fixes
 
-These belong to no service. Such a fix is a name and the script that is run for it, such as "Clear the cache". Add one under **Settings > Fixes** in the window, or in a terminal:
+These can also belong to no service. Such a fix is a name and the script that is run for it, such as "Clear the cache". Add one under **Settings > Custom fixes** in the window or on the page, or in a terminal:
 
 ```
 argus-agent fixes add "Clear the cache" clear-cache.sh -host server
@@ -232,11 +240,11 @@ argus-agent fixes remove "Clear the cache"
 
 ### When a service goes down
 
-For each service you choose one of three, in the window, in a terminal, or on a paired phone:
+For each service you choose one of three, in the window, on the page, in a terminal, or on a paired phone:
 
 - **Nothing:** Argus only tells you.
-- **Start it again:** 10 seconds after the agent noticed that it stopped. It tries three times at most.
-- **Run one of its fixes:** as soon as the service counts as down, which is after two failed checks and at least 30 seconds. That fix is run once, no other one is tried, and the service isn't restarted besides.
+- **Restart it:** 10 seconds after the agent noticed that it stopped. It tries three times at most.
+- **Run one of its custom fixes:** as soon as the service counts as down, which is after two failed checks and at least 30 seconds. That fix is run once, no other one is tried, and the service isn't restarted besides.
 
 Services are checked once a minute, so it can take that much longer until the agent notices.
 
@@ -262,7 +270,7 @@ A phone gets a log encrypted, with a key made from the pairing secret.
 
 ## Command line
 
-On a machine without a screen, everything on the page can be done with commands. They talk to the running agent, so changes apply at once. On Linux use `sudo`, since the config holds the token.
+On a machine without a screen, everything can be done with commands. They talk to the running agent, so changes apply at once. On Linux use `sudo`, since the config holds the token.
 
 ```sh
 sudo argus-agent status
@@ -275,13 +283,14 @@ sudo argus-agent runs Blog container blog        # how it runs, if the agent can
 sudo argus-agent runs Blog -by-itself restart    # start it again when it stops
 sudo argus-agent log Blog                        # the end of its log
 sudo argus-agent pair                            # the QR code, in the terminal
+sudo argus-agent access                          # who has access
 ```
 
 `argus-agent help` lists them all. On Windows, run the program with a command in a terminal: `& "$env:LOCALAPPDATA\Programs\Argus Agent\Argus Agent.exe" status | Out-Default`. Without the `| Out-Default`, PowerShell does not wait for it.
 
 ## Data and backups
 
-Everything is in one SQLite database, `argus.db`, in the config's folder or in `data_dir` if that is set. API keys, saved SSH keys and the pairing secret are encrypted in it (AES-256-GCM). On Windows only the user who runs the agent can open them. On Linux the key for them is in `argus.key` beside the database, readable by the agent's user only, so a copy of the database alone gives no keys away.
+Everything is in one SQLite database, `argus.db`, in the config's folder or in `data_dir` if that is set. API keys, saved SSH keys, the agent's certificate and the secrets of paired phones are encrypted in it (AES-256-GCM). On Windows only the user who runs the agent can open them. On Linux the key for them is in `argus.key` beside the database, readable by the agent's user only, so a copy of the database alone gives no keys away.
 
 **Settings > Back up**, or `argus-agent backup FILE.zip`, saves everything in one zip file: the database, and, encrypted with a password you choose, the keys and `config.yaml`. SSH keys the config names are included, so a restored agent can log in from a new computer. The services and history in the zip are not encrypted.
 
@@ -289,11 +298,44 @@ Everything is in one SQLite database, `argus.db`, in the config's folder or in `
 
 Version 1.0 kept its data in three files. They are taken over at the first start and stay in `before-1.1`. Version 1.2 adds to the database of 1.1 without changing what is there, so you can go back to 1.1 by putting its program in place again.
 
-## Pairing Argus and sharing keys
+## Phones, browsers and who has access
 
-**Settings > Show pairing code** shows a QR code with the agent's addresses, its token and a pairing secret. Scan it in Argus under **Settings > Scan agent code**.
+### Pairing a phone
 
-Argus also gets a terminal for each SSH host in `config.yaml`. Keys are not shared until you switch **Share keys** on. That covers the API keys and the SSH private keys the agent logs in with, so a paired phone can open those terminals without a password. It keeps its copy of an SSH key even after you revoke key access: to shut it out, remove that key from the host. Traffic to the agent is plain HTTP, so the keys are encrypted (AES-256-GCM, with a key derived from the pairing secret) and the secret is never sent over the network. Someone who picks up the token can read status and services, but not the keys, and cannot start or change anything. [Starting something again](#starting-things-again) takes the pairing secret as well, and everything else only works from the agent's own computer. To manage an agent on a machine without a screen, use a tunnel: `ssh -L 7781:127.0.0.1:7780 host`, then open `http://127.0.0.1:7781`. For that the agent has to listen on `127.0.0.1` too.
+**Phone** in the window, **Access > Pair a phone** on the page and `argus-agent pair` show a QR code. Scan it in Argus under **Settings > Scan agent code**. It is good for one phone and ten minutes, and the phone gets a login of its own.
+
+Phones that were paired up to version 1.6 share one token and are not encrypted. They go on working until you switch the shared login off, under **Access** or with `argus-agent access old off`. Pair each of them again first.
+
+### The Access list
+
+It shows every phone, browser and other agent with a login, when it was last here and from where, and whether it is connected now. A new login is reported once, as a problem that you can dismiss, and so is one that is used from two places at the same time. **Remove** shuts out that one alone, at once. In a terminal it is `argus-agent access`.
+
+Another agent or a script gets a token of its own with **Token for another agent** or `argus-agent access agent NAME`. It can only read.
+
+### The encrypted connection
+
+The agent makes a certificate for itself at the first start and answers HTTPS and HTTP on the same port.
+
+- **Phones** learn the certificate's fingerprint from the QR code and accept no other one.
+- **Browsers** warn once, because nobody vouches for a certificate that the agent made itself. The fingerprint stands under **Access**, to compare. If you have a certificate that your browsers trust, such as one from [mkcert](https://github.com/FiloSottile/mkcert), name its two files there or with `argus-agent access certificate CERT KEY`.
+- **Without encryption** only the agent's own computer gets in, and the addresses you list under **Allowed without encryption** or with `argus-agent access http`. Give such a device a fixed address in your router. The list decides who may connect, but others in the same Wi-Fi can read what is sent, the login with it.
+
+**Networks** under **Access** chooses on which of the computer's addresses the agent can be reached, such as the home network but not another one. On Linux, set `listen` in `config.yaml`.
+
+### Sharing keys and SSH logins
+
+Nothing is shared until you switch **Share keys and SSH logins** on. Paired phones then get:
+
+- **The API keys** of your services, encrypted for each phone with a secret from its pairing. Tick **Do not share this key with Argus** at a service to leave its key out.
+- **Terminals** for the machines that the agent reads over SSH. Each phone makes an SSH key of its own and sends the public half. The agent adds that to `~/.ssh/authorized_keys` of its SSH user there, with the phone's name, and takes it away when you remove the phone or switch sharing off. The agent's own key stays where it is. Where the line can't be added, the Access list says why and shows it, to add it by hand; the agent tries again every 15 minutes.
+
+Up to version 1.6 the agent sent phones its own SSH key, and those phones keep that copy. To shut it out, give the agent another key and remove the old one from `authorized_keys` on your machines.
+
+### What a login may do
+
+A phone's login alone reads status and services. To [start something](#starting-things-again) or read a log, the phone also proves that it has the secret from its pairing, which never travels over the network. Everything else takes the agent's own computer or a browser that was signed in with a code.
+
+To manage an agent on a machine without a screen you can also use a tunnel: `ssh -L 7781:127.0.0.1:7780 host`, then open `http://127.0.0.1:7781`. For that the agent has to listen on `127.0.0.1` too.
 
 ## Its own log
 
@@ -314,7 +356,7 @@ Time when the agent was not running (or its PC was asleep) is not counted as dow
 
 `argus-agent-setup.exe` installs the agent for you alone, in `%LOCALAPPDATA%\Programs\Argus Agent`. `argus-agent-tray-windows-amd64.exe` is the same program without the installer, which the updater downloads and which can run as a service. The first start makes a config that watches this computer and answers only this computer.
 
-- **The window** shows and changes everything: machines, services, checks, fixes, phones, backups and updates. It is a separate program that runs only while it is open; closing it leaves the agent running. Drag cards to rearrange them, or use Alt and the arrow keys. Ctrl and a number opens a page.
+- **The window** shows and changes everything: machines, services, checks, fixes, phones, backups and updates. It is a separate program that runs only while it is open; closing it leaves the agent running. Drag cards to rearrange them, or use Alt and the arrow keys. Ctrl and a number opens a page. It is dark or light as Windows is.
 - **The icon** beside the clock is green when everything is fine, amber at 80%, red at 90% or when a machine stops reporting, grey while starting. Click it to open the window.
 - **Its menu** has a line per machine, plus **Open in browser**, **Open config folder**, **Open log**, **Restart (reload config)** and **Quit**. After editing `config.yaml` by hand, choose **Restart**. A config with a mistake is not used: a message says what is wrong.
 - **Adding a machine over SSH** shows the fingerprint of its host key and asks whether it is the right one. The agent then keeps the key encrypted in its database.
@@ -339,7 +381,7 @@ A host can also be read from an argus-agent running on it (`mode: agent`), or ov
   - name: server
     mode: both
     ssh: { address: 192.168.1.10, user: you, key: C:/Users/you/.ssh/argus_agent }
-    agent: { url: "http://192.168.1.10:7780", token: "..." }   # the token in the server's own config
+    agent: { url: "http://192.168.1.10:7780", token: "..." }   # made there: argus-agent access agent pc
 ```
 
 ## Containers and services

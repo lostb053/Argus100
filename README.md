@@ -62,12 +62,12 @@ Both can update themselves from their settings, and show there what changed in e
    sudo sh install-linux.sh --listen 192.168.1.10:7780
    ```
 
-2. Add your other machines and services. On Windows, in the window: **Add a machine**, then **Services > More > Find services**. On Linux, with `argus-agent help` in a terminal, or on the agent's page at `http://127.0.0.1:7780`.
-3. In the app, go to **Settings > Scan agent code** and scan the code under **Phone** in the window. On Linux, `argus-agent pair` shows it in the terminal.
+2. Add your other machines and services. On Windows, in the window: **Add a machine**, then **Services > More > Find services**. On Linux, on the agent's page, which can do nearly all that the window can, or with `argus-agent help` in a terminal. `sudo argus-agent access browser` shows the code to sign in to the page at `https://192.168.1.10:7780` from another computer.
+3. In the app, go to **Settings > Scan agent code** and scan the code under **Phone** in the window. On Linux it is under **Access** on the page, or `argus-agent pair` shows it in the terminal.
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
-To let the agent start things again, switch on **Settings > Fixes** in its window, or run `argus-agent fixes on`. You can also add [your own fixes](docs/agent.md#your-own-fixes) there: a name, and the script that is run for it. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
+To let the agent start things again, switch on **Settings > Restart what stopped** in its window or on its page, or run `argus-agent fixes on`. You can also add [custom fixes](docs/agent.md#custom-fixes) there: a name, and the script that is run for it. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
 
 Everything else about the agent is in [docs/agent.md](docs/agent.md).
 
@@ -79,19 +79,23 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 
 - **Services:** tap one to see how it is doing, what it can be asked to do, how it runs, and its logs.
 - **Rearrange:** hold a card and move it. Hold it and let go to edit it.
-- **Addresses:** a host can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
-- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Each problem has a notification of its own, and that it is over takes its place. You can pause a service or a whole host for up to 24 hours. Where the agent may start things again, the alert has a button for it.
+- **The dashboard's parts:** tap a title to fold it. Hold it to change the order.
+- **Addresses:** a machine can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
+- **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Each problem has a notification of its own, and that it is over takes its place. You can pause a service or a whole machine for up to 24 hours. Where the agent may start things again, the alert has a button for it. The agent can also write to you by itself, through ntfy, Telegram or a webhook, if you set that up in its settings.
 - **Feathers:** touch one to see what it is and how it is doing. Drag the waveform below them to look back, or press play.
 - **What happened:** the latest events of the day, week or month chosen above. Tap one to look back at it, or show all of them.
 - **WireGuard:** the button asks once for your tunnel's name, and needs **Allow remote control apps** switched on in WireGuard's settings. With any other VPN app it opens Android's VPN settings.
 - **AdGuard Home:** its card can switch protection off, or pause it for 10 minutes.
-- **Terminals:** log in with a password or a key file. Argus remembers each server's host key and refuses a changed one.
+- **Terminals:** log in with a password or a key file. After a login with a password, Argus offers to add a key that it made on the phone, so that you don't need the password again. With an agent, every phone gets its own key on your machines, and loses it when you remove the phone there. Argus remembers each server's host key and refuses a changed one.
 
 ## Your data
 
 - There is no account and no tracking. The app talks to your own servers, and to GitHub when you check for updates or open the changelog. The [privacy policy](legal/PRIVACY.md) has the details, and is in the settings too.
+- Everything between the phone and the agent is encrypted, and each phone and browser has its own login. The agent lists them all, and can shut out each one alone.
+- Terminals, scripts and stopping something ask for your fingerprint or PIN. Argus can also ask each time it opens.
+- For services without HTTPS, the app sends their keys only in networks that you said are yours, or through a VPN. In your own network they travel unencrypted, as the service has it.
 - Keys and passwords are stored encrypted on the phone. Backups are encrypted with a password you choose.
-- The agent shares API and SSH keys with your phone only if you switch that on. They travel encrypted.
+- The agent shares API keys and SSH logins with your phone only if you switch that on.
 - The agent starts, stops and restarts nothing until you allow that on its own computer. After that, only you and phones that scanned its code can ask it to. It starts something by itself only where you switched that on.
 - Logs travel to the phone encrypted, and only to phones that scanned its code.
 - The camera is used only to scan the agent's code. Location permission is only for reading the Wi-Fi name, and optional. Android 17 and newer also ask whether Argus may find devices nearby: without that it can't reach anything on your home network.
