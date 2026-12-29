@@ -142,7 +142,7 @@ cd app && ./gradlew testDebugUnitTest lintRelease assembleRelease
 ## Before a release
 
 - [ ] Set the secret `RELEASE_SIGNING_KEY`. The public half is already in `agent/internal/update/release.pub`. A release stops without the secret.
-- [ ] Keep the private half in a password manager and delete the file.
+- [ ] Keep the private half in a password manager as well. The owner also keeps the file on their computer.
 - [ ] Set the version and date at the top of `legal/PRIVACY.md`.
 - [ ] Take new pictures for `docs/pictures`.
 - [ ] In the release notes: phones should be paired again to get their own login.
