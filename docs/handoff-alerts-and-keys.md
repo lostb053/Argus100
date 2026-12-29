@@ -95,7 +95,7 @@ The check of S10 turned up one more: wrong tokens under a made-up address could 
 
 ## What was tested
 
-- **Agent:** all Go tests and golangci-lint on Linux. On Windows all passed as well, before the change for S10.
+- **Agent:** all Go tests and golangci-lint on Linux. On Windows all passed as well; after the change for S10, the ones it touches.
 - **Window:** all 86 tests, dark and light, on Linux and on Windows.
 - **Phone:** all unit tests that need no running agent, lint, and the release build. `PinTest` passed against a running agent: pairing, the pinned certificate, and removal.
 - **Page:** tried in Chrome, dark, light and narrow. Looking back, checks, fixes, logs, adding a machine over SSH, access, codes, and a login that may only read.
@@ -113,7 +113,7 @@ cd app && ./gradlew testDebugUnitTest lintRelease assembleRelease
 
 **Windows**
 
-- [ ] `go test ./internal/access` with the change for S10, and a request from a real container and from WSL.
+- [ ] S10 from a WSL distribution. With Docker Desktop it is tested: a container gets no more than its login allows, and Windows itself still counts as local.
 - [ ] The window against a running agent: every page, dark and light.
 - [ ] As a Windows service and from the tray: start, stop, "Let phones connect" with chosen networks.
 
