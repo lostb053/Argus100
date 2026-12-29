@@ -78,6 +78,7 @@ public sealed class AppTests
     [InlineData("Checks")]
     [InlineData("Reliability")]
     [InlineData("Phone")]
+    [InlineData("Access")]
     [InlineData("Settings")]
     public async Task Every_page_is_shown_without_scrolling(string name)
     {
@@ -912,6 +913,46 @@ public sealed class AppTests
         Click(w, "Resume server");
         await Until(() => !Says(w, "server is paused until"));
         Assert.Equal(0, Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32());
+    }
+
+    [AvaloniaFact]
+    public async Task WhoHasAccess()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Access");
+        await Until(() => Has(w, "Remove Old phone"));
+        Assert.True(Says(w, "2 of 4 connected") && Says(w, "Also used from 203.0.113.9") && Says(w, "with its own SSH key on server"));
+        await Picture(w, "access");
+        Click(w, "Remove Old phone");
+        await Until(() => Says(w, "Remove Old phone?"));
+        Click(w, "Remove");
+        await Until(() => !Has(w, "Remove Old phone"));
+        Assert.Contains(agent.Changes, c => c.Request == "DELETE /v1/access/l2");
+        Click(w, "Switch off the shared login");
+        await Until(() => Has(w, "Switch off"));
+        Click(w, "Switch off");
+        await Until(() => !Has(w, "Switch off the shared login"));
+        Assert.False(Body(agent, "PUT /v1/access/shared").GetProperty("on").GetBoolean());
+
+        Click(w, "Change addresses");
+        await Until(() => Says(w, "It hides nothing"));
+        Named<TextBox>(w, "One address or range per line").Text = "192.168.1.20-29\n10.0.0.4";
+        Click(w, "Save");
+        await Until(() => Says(w, "192.168.1.20-29"));
+        Assert.Equal(2, Body(agent, "PUT /v1/access/plain").GetProperty("addresses").GetArrayLength());
+
+        Click(w, "Sign in a browser");
+        await Until(() => Says(w, "K3V9-QX7M"));
+        await Picture(w, "access-code");
+        Click(w, "Close");
+        Click(w, "Choose networks");
+        await Until(() => Says(w, "The agent restarts to change it"));
+        Named<CheckBox>(w, "Listen on 10.0.0.2").IsChecked = true;
+        Click(w, "Save");
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/setup/network"));
+        Assert.Equal(2, Body(agent, "PUT /v1/setup/network").GetProperty("addresses").GetArrayLength());
+        w.Close();
     }
 
     [AvaloniaFact]

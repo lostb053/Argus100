@@ -366,6 +366,23 @@ function initialToken() {
   return localStorage.getItem(STORE_KEY);
 }
 
+// enter signs in and starts. Without a connection it starts too, and says so.
+async function enter(typed) {
+  try {
+    token = await signIn(typed);
+    localStorage.setItem(STORE_KEY, token);
+  } catch (e) {
+    if (!(e instanceof TypeError)) { // the agent answered, and said no
+      localStorage.removeItem(STORE_KEY);
+      token = null;
+      showLogin(e.message);
+      return;
+    }
+    token = typed;
+  }
+  start();
+}
+
 async function load() {
   if (!token) { showLogin(); return; }
   try {
@@ -373,7 +390,7 @@ async function load() {
     if (r.status === 401) {
       localStorage.removeItem(STORE_KEY);
       token = null;
-      showLogin("That token was refused.");
+      showLogin("This browser was signed out. Its access was removed, or the token changed.");
       return;
     }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -399,21 +416,21 @@ function start() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  token = initialToken();
   $("#login-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    token = $("#token").value.trim();
-    localStorage.setItem(STORE_KEY, token);
+    const typed = $("#token").value.trim();
     $("#token").value = "";
-    start();
+    void enter(typed);
   });
-  $("#forget").addEventListener("click", () => {
+  $("#forget").addEventListener("click", async () => {
+    stop();
+    await signOut();
     localStorage.removeItem(STORE_KEY);
     token = null;
-    stop();
     showLogin();
   });
   window.addEventListener("hashchange", showView);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && token) void load(); });
-  start();
+  const saved = initialToken();
+  if (saved) void enter(saved); else showLogin();
 });

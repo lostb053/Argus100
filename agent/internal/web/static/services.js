@@ -31,6 +31,7 @@ async function loadServices() {
     if (catalog.canManage) renderAlerts((await api("GET", "/v1/alerts")).channels);
     renderServices();
     renderSettings();
+    void loadAccess();
   } catch (e) {
     $("#services").replaceChildren(el("p", { class: "muted" }, `Not available: ${e.message}`));
   }
@@ -571,7 +572,7 @@ async function pairDialog() {
     addresses = e;
   }
   if (addresses instanceof Error || !addresses.length) {
-    openDialog({ title: "Pair a phone", content: el("p", {}, addresses instanceof Error ? addresses.message : "The agent only listens on this computer. Add its LAN address to listen in config.yaml first.") });
+    openDialog({ title: "Pair a phone", content: el("p", {}, addresses instanceof Error ? addresses.message : "The agent only listens on this computer. Choose its networks under Access first.") });
     return;
   }
   const boxes = addresses.map((a) => ({ a, ...check([el("span", { class: "mono" }, a.address), a.label ? ` ${a.label}` : ""], true) }));
@@ -586,25 +587,16 @@ async function pairDialog() {
         title: "Scan with Argus",
         content: [
           el("img", { class: "qr", src: code.image, alt: "Pairing code" }),
-          el("p", { class: "muted" }, "In Argus: Settings, Scan agent code. Anyone who scans this can read the agent, and start things again where you allow that. Show it only to your own phone."),
+          el("p", { class: "muted" }, `In Argus: Settings, Scan agent code. It lets one phone in, once, until ${clock(code.until)}. That phone can read the agent, and start things again where you allow that.`),
           el("div", { class: "row" },
             button("Copy as text", "ghost small", async () => {
               try { await navigator.clipboard.writeText(code.link); copied.textContent = "Copied"; } catch { copied.textContent = "Copying is blocked here"; }
             }),
-            button("Revoke key access", "ghost small", revokeDialog), copied),
+            copied),
         ],
       });
       return false;
     },
-  });
-}
-
-function revokeDialog() {
-  openDialog({
-    title: "Revoke key access?",
-    content: el("p", {}, "Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the host. They still see status and services: to end that too, change the token in config.yaml."),
-    save: "Revoke",
-    onSave: () => api("DELETE", "/v1/pairing"),
   });
 }
 
@@ -616,7 +608,6 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#import").addEventListener("click", importDialog);
   $("#backup").addEventListener("click", backupDialog);
   $("#restore").addEventListener("click", restoreDialog);
-  $("#pair").addEventListener("click", () => void pairDialog());
   $("#drive-reader").addEventListener("change", setDriveReader);
   $("#update").addEventListener("click", () => void checkUpdate());
   $("#share").addEventListener("change", async (ev) => {

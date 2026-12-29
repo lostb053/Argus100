@@ -9,7 +9,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/licences"
 )
 
-//go:embed static/index.html static/style.css static/app.js static/services.js static/icon.svg
+//go:embed static/index.html static/style.css static/app.js static/services.js static/access.js static/icon.svg
 var static embed.FS
 
 // Register adds the page's routes to mux.
@@ -20,6 +20,7 @@ func Register(mux *http.ServeMux, plainly func(http.Handler) http.Handler) {
 	mux.Handle("GET /style.css", file("static/style.css", "text/css; charset=utf-8"))
 	mux.Handle("GET /app.js", file("static/app.js", "text/javascript; charset=utf-8"))
 	mux.Handle("GET /services.js", file("static/services.js", "text/javascript; charset=utf-8"))
+	mux.Handle("GET /access.js", file("static/access.js", "text/javascript; charset=utf-8"))
 	mux.Handle("GET /licences.txt", serve([]byte(licences.Text), "text/plain; charset=utf-8"))
 	mux.Handle("GET /icon.svg", file("static/icon.svg", "image/svg+xml"))
 }

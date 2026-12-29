@@ -9,12 +9,13 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 <script src="/services.js" defer></script>
+<script src="/access.js" defer></script>
 </head>
 <body>
 <header class="top">
   <div class="top-row">
     <h1 class="title"><img class="logo" src="/icon.svg" alt="" width="28" height="28">Argus Agent</h1>
-    <button id="forget" class="ghost" type="button" hidden>Forget token</button>
+    <button id="forget" class="ghost" type="button" hidden>Sign out</button>
   </div>
   <div class="badges" id="badges" aria-live="polite"></div>
   <ul class="problems" id="problems"></ul>
@@ -22,18 +23,19 @@
     <a href="#overview">Overview</a>
     <a href="#services">Services</a>
     <a href="#reliability">Reliability</a>
+    <a href="#access" class="manage">Access</a>
     <a href="#settings">Settings</a>
   </nav>
 </header>
 
 <main>
   <section id="login" class="panel login" hidden>
-    <h2>Enter the agent's token</h2>
-    <p class="muted">It is the <code>token</code> in the agent's <code>config.yaml</code>, or the <code>ARGUS_AGENT_TOKEN</code> variable. It is kept in this browser only.</p>
+    <h2>Sign in</h2>
+    <p class="muted">With a code: on the agent's own computer open Access and choose "Sign in another browser", or run <code>argus-agent access browser</code>. The agent's <code>token</code> from its <code>config.yaml</code> works too, and lets this browser look but not change anything.</p>
     <form id="login-form">
-      <label for="token" class="sr-only">Token</label>
-      <input id="token" type="password" autocomplete="current-password" placeholder="Token" required minlength="16">
-      <button type="submit" class="primary">Show status</button>
+      <label for="token" class="sr-only">Code or token</label>
+      <input id="token" type="password" autocomplete="off" placeholder="Code or token" required>
+      <button type="submit" class="primary">Sign in</button>
     </form>
     <p id="login-error" class="error" role="alert"></p>
   </section>
@@ -59,19 +61,47 @@
     <div id="services"></div>
   </section>
 
+  <section id="access-section" data-view="access" hidden>
+    <div class="manage">
+      <div class="section-title"><span class="marker"></span><h2>Who has access</h2><span id="login-count" class="count"></span></div>
+      <div class="toolbar">
+        <button id="access-pair" class="primary" type="button">Pair a phone</button>
+        <button id="access-browser" class="ghost" type="button">Sign in another browser</button>
+        <button id="access-agent" class="ghost" type="button">Token for another agent</button>
+      </div>
+      <div id="logins" class="grid wide"></div>
+      <div class="section-title"><span class="marker"></span><h2>Connections</h2></div>
+      <div class="grid wide">
+        <article id="networks-card" class="panel setting" hidden>
+          <h3>Networks</h3>
+          <p>Where other devices can reach the agent.</p>
+          <div id="networks" class="list"></div>
+          <button id="networks-edit" class="ghost" type="button">Choose</button>
+        </article>
+        <article class="panel setting">
+          <h3>Allowed without encryption</h3>
+          <p>Everyone else needs HTTPS. The Argus app always uses it.</p>
+          <div id="plain" class="list"></div>
+          <button id="plain-edit" class="ghost" type="button">Change</button>
+        </article>
+        <article class="panel setting">
+          <h3>Certificate</h3>
+          <p id="certificate"></p>
+          <p>Fingerprint of the agent's own: <code id="fingerprint"></code></p>
+          <button id="certificate-edit" class="ghost" type="button">Use your own</button>
+        </article>
+      </div>
+    </div>
+  </section>
+
   <section id="settings-section" data-view="settings" hidden>
-    <p id="read-only" class="panel note" hidden>You are viewing this from another device. To change services, keys or pairing, open this page on the agent's own computer.</p>
+    <p id="read-only" class="panel note" hidden>This browser may look, but not change anything. To change things from here, sign out and sign in again with a code from the agent's own computer.</p>
     <div class="manage">
       <div class="section-title"><span class="marker"></span><h2>Argus app</h2></div>
       <div class="grid wide">
         <article class="panel setting">
-          <h3>Pair a phone</h3>
-          <p>Shows a QR code to scan in Argus under Settings. Argus then takes over the services below from this one agent.</p>
-          <button id="pair" class="primary" type="button">Show pairing code</button>
-        </article>
-        <article class="panel setting">
           <h3 id="share-title">Share keys</h3>
-          <p>Paired phones can read the API keys stored here, and the SSH keys this agent logs in with. They travel encrypted with a secret that only the pairing code holds.</p>
+          <p>Paired phones can read the API keys stored here, and the SSH keys this agent logs in with. They travel encrypted with a secret that only that phone has.</p>
           <label class="switch"><input id="share" type="checkbox" role="switch" aria-labelledby="share-title"><span id="share-state">Off</span></label>
         </article>
         <article id="drive-reader-card" class="panel setting" hidden>

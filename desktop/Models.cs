@@ -143,7 +143,10 @@ public sealed record Window(
     int Outages, long DowntimeSec, int RecoveredDrops, long MedianMs, long P95Ms);
 public sealed record Outage(DateTimeOffset Start, DateTimeOffset? End, bool Ongoing, long DurationSec, string Kind, string Error);
 
-public sealed record Setup(List<SetupMachine> Machines, List<string> Listen, bool Network, bool Writable, string Config, string Data, bool? Autostart);
+public sealed record Setup(List<SetupMachine> Machines, List<string> Listen, bool Network, bool Writable, string Config, string Data, bool? Autostart, List<Network>? Networks = null);
+/// <summary>An address of this computer, and whether the agent listens on it.</summary>
+public sealed record Network(string Label, string Address, bool On);
+public sealed record NetworkChange(bool On, List<string> Addresses);
 public sealed record SetupMachine(string Name, string Mode, string? Address, string? User, string? KeyFile, string? AgentUrl, List<string>? Watch);
 public sealed record MachineChange(
     string Name, string Mode, string? Address, string? User, string? KeyFile, string? AgentUrl, List<string>? Watch,
@@ -162,7 +165,18 @@ public sealed record Changelog(string Current, List<ReleaseNotes> Releases);
 public sealed record Release(string Current, string Latest, bool Newer, string Page, string? Command);
 public sealed record Installed(string Version);
 public sealed record Pairing(List<Address> Addresses);
-public sealed record PairingCode(string Image, string Link);
+public sealed record PairingCode(string Image, string Link, DateTimeOffset Until);
+/// <summary>Everyone with a login, and how they may connect.</summary>
+public sealed record AccessList(List<Login> Logins, SharedLogin Shared, List<string> Plain, string Fingerprint, OwnCertificate Certificate);
+/// <summary>Twice is another address that uses it at the same time. Keyed are the machines that have its SSH key.</summary>
+public sealed record Login(string Id, string Name, string Kind, DateTimeOffset Paired, bool Manage, DateTimeOffset? Seen, string? From, bool Now, string? Twice, List<string>? Keyed);
+/// <summary>The token that everything paired up to version 1.6 shares.</summary>
+public sealed record SharedLogin(bool On, DateTimeOffset? Seen, string? From, bool Now);
+public sealed record OwnCertificate(string? Cert, string? Key, string? Error, DateTimeOffset? Until);
+public sealed record CertificateFiles(string Cert, string Key);
+public sealed record BrowserCode(string Code, DateTimeOffset Until, List<string> Pages);
+public sealed record AgentToken(string Token);
+public sealed record NewName(string Name);
 public sealed record Found(List<FoundService> Services);
 public sealed record FoundService(string Id, string Name, string Type, string Host, string Scheme, int Port, string Path);
 public sealed record KeyResults(List<KeyResult>? Results);
@@ -227,6 +241,12 @@ public sealed record ImportBackup(JsonElement Backup, string Password);
 [JsonSerializable(typeof(Installed))]
 [JsonSerializable(typeof(Pairing))]
 [JsonSerializable(typeof(PairingCode))]
+[JsonSerializable(typeof(AccessList))]
+[JsonSerializable(typeof(CertificateFiles))]
+[JsonSerializable(typeof(BrowserCode))]
+[JsonSerializable(typeof(AgentToken))]
+[JsonSerializable(typeof(NewName))]
+[JsonSerializable(typeof(NetworkChange))]
 [JsonSerializable(typeof(Found))]
 [JsonSerializable(typeof(KeyResults))]
 [JsonSerializable(typeof(Imported))]

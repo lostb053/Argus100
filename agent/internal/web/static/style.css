@@ -114,6 +114,7 @@ code { font-family: var(--mono); font-size: 12px; color: var(--ink-muted); }
 .stale .fill { opacity: 0.4; }
 
 .problems { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--danger); }
+.problems li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-bottom: 3px; }
 .problems .warn { color: var(--warning); }
 
 /* Drive health */
@@ -158,7 +159,8 @@ input {
   color: var(--ink);
   font: 400 14px var(--mono);
 }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: 400 14px var(--mono); }
+textarea:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 button { cursor: pointer; border-radius: 8px; font: 500 14px var(--sans); }
 button.primary { padding: 8px 14px; border: 0; background: var(--primary); color: #00201a; }
 button.primary:hover { background: var(--primary-hover); }
@@ -207,6 +209,11 @@ button.move { padding-inline: 7px; }
 button.move:disabled { opacity: 0.3; cursor: default; }
 .switch-row { margin-bottom: 8px; }
 .setting .switch-note { margin: 2px 0 0 24px; font-size: 12px; color: var(--warning); }
+
+.setting .list { flex: 1; margin-bottom: 14px; }
+.setting .list p { margin: 0; }
+.setting code { overflow-wrap: anywhere; }
+dialog .code { margin: 8px 0; text-align: center; font: 600 28px var(--mono); letter-spacing: 2px; }
 
 /* Dialogs */
 dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; border: 1px solid var(--hairline-strong); border-radius: 12px; background: var(--surface-1); color: var(--ink); }

@@ -93,6 +93,28 @@ public sealed class FakeAgent : IDisposable
         c.Response.Close();
     }
 
+    readonly HashSet<string> removed = [];
+    List<string> unencrypted = [];
+
+    object Access(string request)
+    {
+        if (request.StartsWith("DELETE ", StringComparison.Ordinal)) removed.Add(request.Split('/')[^1]);
+        if (request == "PUT /v1/access/shared") removed.Add("shared");
+        if (request == "PUT /v1/access/plain") unencrypted = [.. Changes.Last().Body.GetProperty("addresses").EnumerateArray().Select(a => a.GetString()!)];
+        var now = DateTimeOffset.Now;
+        return new
+        {
+            logins = new[]
+            {
+                new { id = "l1", name = "Pixel 8", kind = "phone", paired = now.AddDays(-12), manage = false, seen = now, from = "192.168.1.31", now = true, twice = "", keyed = new[] { "server" } },
+                new { id = "l2", name = "Old phone", kind = "phone", paired = now.AddDays(-90), manage = false, seen = now.AddSeconds(-20), from = "10.0.0.7", now = true, twice = "203.0.113.9", keyed = Array.Empty<string>() },
+                new { id = "l3", name = "Firefox on Linux", kind = "browser", paired = now.AddDays(-2), manage = true, seen = now.AddHours(-30), from = "192.168.1.40", now = false, twice = "", keyed = Array.Empty<string>() },
+            }.Where(l => !Empty && !removed.Contains(l.id)),
+            shared = new { on = !Empty && !removed.Contains("shared"), now = false, seen = now.AddDays(-1), from = "192.168.1.32" },
+            plain = unencrypted, fingerprint = "8EQVhhOEWh0MAtG59MJo6W__GrwAd3CNDmh_k1NZ_b4", certificate = new { },
+        };
+    }
+
     static object Alerts(bool on) => new
     {
         channels = new object[]
@@ -128,7 +150,10 @@ public sealed class FakeAgent : IDisposable
         return request switch
         {
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
-            "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
+            "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=2", until = DateTimeOffset.Now.AddMinutes(10) },
+            "POST /v1/access/code" => new { code = "K3V9-QX7M", until = DateTimeOffset.Now.AddMinutes(10), pages = new[] { "https://192.168.1.20:7780" } },
+            "POST /v1/access/agent" => new { id = "a9", token = "made.for-the-agent" },
+            _ when request.StartsWith("PUT /v1/access/", StringComparison.Ordinal) || request.StartsWith("DELETE /v1/access/", StringComparison.Ordinal) => Access(request),
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
             _ when request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(Changes.Last().Body, request.Split('/')[^1]),
             _ when request.StartsWith("DELETE /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(null, ""),
@@ -325,7 +350,9 @@ public sealed class FakeAgent : IDisposable
         {
             machines = new object[] { new { name = "desktop", mode = "local" }, new { name = "server", mode = "ssh", address = "192.168.1.10:22", user = "argus" } },
             listen = new[] { Network ? "0.0.0.0:7780" : "127.0.0.1:7780" }, network = Network, writable = true, config = @"C:\Users\you\AppData\Local\Argus Agent\config.yaml", data = "", autostart = true,
+            networks = new object[] { new { label = "Ethernet", address = "192.168.1.20", on = Network }, new { label = "WireGuard", address = "10.0.0.2", on = false } },
         },
+        "GET /v1/access" => Access(""),
         "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
         "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
         "GET /v1/alerts" => Alerts(false),

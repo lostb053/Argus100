@@ -1,0 +1,8 @@
+time=2026-12-29T02:53:43.104Z level=INFO msg=listening addr=0.0.0.0:7790 version=dev
+time=2026-12-29T02:53:43.608Z level=WARN msg="reading drives failed" host=pc err="smartctl is not installed (package smartmontools)"
+2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48646: remote error: tls: unknown certificate
+2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48666: remote error: tls: unknown certificate
+2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48684: remote error: tls: unknown certificate
+2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48672: remote error: tls: unknown certificate
+2026/12/29 02:53:48 http: TLS handshake error from 127.0.0.1:48688: remote error: tls: unknown certificate
+time=2026-12-29T02:54:19.026Z level=INFO msg="shutting down"

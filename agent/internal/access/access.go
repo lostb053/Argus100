@@ -58,7 +58,7 @@ const (
 // Errors that are shown to people.
 var (
 	ErrUnknown = errors.New("there is no such login")
-	ErrCode    = errors.New("this code is not good any more; have a new one shown")
+	ErrCode    = errors.New("that is wrong, or no longer good; codes last ten minutes and let one in")
 	ErrToken   = errors.New("missing or wrong token")
 	ErrMany    = errors.New("too many wrong tokens from this address; try again in a few minutes")
 	ErrPlain   = errors.New("this address may only connect encrypted, with https")
