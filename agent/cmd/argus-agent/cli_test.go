@@ -28,7 +28,11 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		t.Fatal(err)
 	}
 	t.Cleanup(a.close)
-	srv := httptest.NewServer(api.Handler(a.poller, api.Logs{}, a.openServices(), a.cfg.Token, version, time.Now()))
+	svc, err := a.openServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.Handler(a.poller, api.Logs{}, svc, version, time.Now()))
 	t.Cleanup(srv.Close)
 	client := newClient(a.cfg)
 	client.base = srv.URL
@@ -36,8 +40,8 @@ func testAgent(t *testing.T) func(typed string, args ...string) (string, error) 
 		var out bytes.Buffer
 		c := &cli{c: client, cfg: a.cfg, cfgPath: path, out: &out, in: bufio.NewReader(strings.NewReader(typed))}
 		run := map[string]command{"service": (*cli).service, "services": (*cli).services, "host": (*cli).host, "hosts": (*cli).hosts,
-			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "checks": (*cli).checks,
-			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose}[args[0]]
+			"address": (*cli).address, "keys": (*cli).keys, "pair": (*cli).pair, "backup": (*cli).backup, "check": (*cli).check, "alerts": (*cli).alerts, "checks": (*cli).checks,
+			"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose, "access": (*cli).access, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss}[args[0]]
 		err := run(c, args[1:])
 		return out.String(), err
 	}
@@ -61,7 +65,39 @@ func TestCommands(t *testing.T) {
 		{"", "service explode TV", "!unknown action"},
 		{"", "host remove server", "!still runs on it"},
 		{"", "keys share on", "is on"},
+		{"", "access", "Nobody but this computer"},
+		{"", "access browser", "Code: "},
+		{"", "access agent nas", "."},
+		{"", "access agent nas", "."},
+		{"", "access", "nas (2)"},
+		{"", "access rename nas Backup", "is now Backup"},
+		{"", "access remove backup", "is out"},
+		{"", "access remove backup", "!there is no"},
+		{"", "access old maybe", "!on or off"},
+		{"", "access old on", "gets in"},
+		{"", "access http", "Only this computer"},
+		{"", "access http nas", "!nas"},
+		{"", "access http 192.0.2.1-9 192.0.2.30", "192.0.2.1-9, 192.0.2.30"},
+		{"", "access http none", "Only this computer"},
+		{"", "access certificate", "made itself"},
+		{"", "access certificate a.pem b.pem", "!no certificate"},
+		{"", "pause", "Nothing is paused"},
+		{"", "pause tv 2h", "left alone until"},
+		{"", "pause tv 30h", "!24 hours"},
+		{"", "pause tv soon", "!such as 30m"},
+		{"", "pause nobody", "!nobody"},
+		{"", "pause", "TV is paused"},
+		{"", "resume tv", "looked after again"},
+		{"", "dismiss", "nothing to dismiss"},
+		{"", "dismiss pc:disk:/x", "!nothing to dismiss"},
 		{"", "service edit tv -no-key -name Shows", "Saved"},
+		{"", "alerts ntfy off -topic no/pe", "argus-"},
+		{"", "alerts ntfy on -topic no/pe", "!a topic has"},
+		{"", "alerts ntfy on -topic mine -server https://ntfy.example", "https://ntfy.example/mine"},
+		{"nonsense\n", "alerts telegram on", "!BotFather"},
+		{"ftp://x\n", "alerts webhook on", "!https://"},
+		{"https://hooks.example/secret\n", "alerts webhook on", "a saved address"},
+		{"", "alerts pigeon on", "!ntfy, telegram, webhook"},
 		{"short\n", "backup " + filepath.ToSlash(filepath.Join(t.TempDir(), "b.zip")), "!at least 8"},
 	} {
 		out, err := run(step.typed, strings.Fields(step.args)...)

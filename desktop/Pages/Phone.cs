@@ -16,7 +16,7 @@ public sealed class Phone : Page
     readonly Button show;
     readonly StackPanel addresses = new() { Spacing = 2 }, offPart, onPart;
     readonly ToggleSwitch keys;
-    readonly TextBlock copied = Ui.Label("", "muted small");
+    readonly TextBlock copied = Ui.Label("", "muted small"), until = Ui.Label("", "muted small");
     string link = "";
     bool settingKeys;
 
@@ -30,16 +30,16 @@ public sealed class Phone : Page
         paper = new Border { Width = 332, Height = 332, CornerRadius = new CornerRadius(16), Background = Palette.Surface2, Child = new Panel { Children = { show, code } } };
 
         keys = new ToggleSwitch { OnContent = null, OffContent = null };
-        AutomationProperties.SetName(keys, "Share API and SSH keys");
+        AutomationProperties.SetName(keys, "Share API keys and SSH logins");
         keys.IsCheckedChanged += (_, _) => { if (!settingKeys) Try(() => Session.Client.Do(HttpMethod.Put, "/v1/keys/sharing", new Switch(keys.IsChecked == true), Json.Default.Switch)); };
 
         var steps = Ui.Column(14,
             Step("1", "Open Argus on your phone"), Step("2", "Settings, then Scan agent code"), Step("3", "Point it at this code"),
-            Ui.Label("Anyone who scans the code can read the agent, and start things again where you allow that. Show it only to your own phone.", "muted small", wrap: true));
+            Ui.Label("The code lets one phone in, once, within ten minutes. That phone can read the agent, and start things again where you allow that. Access lists every phone, and removes one.", "muted small", wrap: true));
         var side = Ui.Column(20, steps,
             Ui.Column(8, Ui.Label("Addresses your phone will try", "section"), addresses),
-            Ui.Setting("Share API and SSH keys", "Encrypted, and only to phones you paired.", keys),
-            Ui.Row(8, Ui.Button("Copy as text", () => Try(Copy)), Ui.Button("Revoke key access", Revoke, "danger"), copied));
+            Ui.Setting("Share API keys and SSH logins", "Only with phones you paired. Keys are sent encrypted, and each phone logs in to your machines with a key of its own.", keys),
+            Ui.Row(8, Ui.Button("Copy as text", () => Try(Copy)), copied, until));
         var both = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 32 };
         both.Children.Add(paper);
         paper.VerticalAlignment = VerticalAlignment.Top;
@@ -49,7 +49,7 @@ public sealed class Phone : Page
         ((Border)onPart.Children[0]).Padding = new Thickness(26);
         offPart = Ui.Column(0, Ui.Card(Ui.Column(14,
             Ui.Label("Your phone can't reach the agent yet", "heading"),
-            Ui.Label("It only answers this computer. Let it answer your home network or VPN too, and every request still needs the token in the code. Never forward its port to the internet.", "muted", wrap: true),
+            Ui.Label("It only answers this computer. Let it answer your home network or VPN too, and every phone needs a code from here first. Never forward its port to the internet.", "muted", wrap: true),
             Ui.Row(8, Ui.Button("Let phones connect", () => Try(LetIn), "primary")))));
         Show(Ui.Column(18, Header("Phone"), offPart, onPart));
         offPart.IsVisible = onPart.IsVisible = false;
@@ -61,11 +61,12 @@ public sealed class Phone : Page
 
     public override void Opened()
     {
-        // The code holds the token, so it is never left on the screen.
+        // The code lets somebody in, so it is never left on the screen.
+        link = "";
         code.IsVisible = false;
         show.IsVisible = true;
         paper.Background = Palette.Surface2;
-        copied.Text = "";
+        (copied.Text, until.Text) = ("", "");
         Try(Load);
     }
 
@@ -88,6 +89,7 @@ public sealed class Phone : Page
         var chosen = addresses.Children.OfType<CheckBox>().Where(b => b.IsChecked == true).Select(b => (string)b.Tag!).ToList();
         var made = await Session.Client.Do(HttpMethod.Post, "/v1/pairing", new PairWith(chosen), Json.Default.PairWith, Json.Default.PairingCode);
         link = made.Link;
+        (copied.Text, until.Text) = ("", $"Good until {made.Until.ToLocalTime():HH:mm}");
         using var png = new MemoryStream(Convert.FromBase64String(made.Image[(made.Image.IndexOf(',') + 1)..]));
         code.Source = new Bitmap(png);
         code.IsVisible = true;
@@ -107,10 +109,6 @@ public sealed class Phone : Page
         await Restarting(() => Session.Client.Do(HttpMethod.Put, "/v1/setup/network", new Switch(true), Json.Default.Switch));
         await Load();
     }
-
-    void Revoke() => Sheet.Ask(this, "Revoke key access?",
-        "Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the machine. They still see the status: to end that too, change the token in the config.",
-        "Revoke", () => Session.Client.Do(HttpMethod.Delete, "/v1/pairing"));
 
     public override void Refresh()
     {

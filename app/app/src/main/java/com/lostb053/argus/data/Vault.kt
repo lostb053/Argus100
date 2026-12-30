@@ -77,6 +77,9 @@ class Vault(private val prefs: SharedPreferences, private val seal: Seal?) {
 
     fun remove(vararg names: String) = prefs.edit { names.forEach { remove(it) } }
 
+    /** Removes all texts. The key stays, for the next ones. */
+    fun clear() = prefs.edit(commit = true) { prefs.all.keys.filter { it != DATA_KEY }.forEach { remove(it) } }
+
     /** Puts what can't be read aside, so that the next save doesn't overwrite it. */
     fun setAside(name: String) = prefs.edit(commit = true) { putString("${name}_unreadable", prefs.all[name]?.toString()).remove(name) }
 

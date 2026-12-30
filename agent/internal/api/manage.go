@@ -2,21 +2,23 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
-	"slices"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/access"
+	"github.com/lostb053/Argus100/agent/internal/alert"
+	"github.com/lostb053/Argus100/agent/internal/calm"
+	"github.com/lostb053/Argus100/agent/internal/doors"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
 	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
-	"github.com/lostb053/Argus100/agent/internal/pairing"
+	"github.com/lostb053/Argus100/agent/internal/roll"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -29,6 +31,20 @@ type Services struct {
 	Guard *guard.Watch
 	// Fixes may be nil, for none.
 	Fixes *fix.Fixer
+	// Alerts may be nil, for none.
+	Alerts *alert.Sender
+	// Calm knows what is paused, and Roll what was there. Both may be nil.
+	Calm *calm.Keeper
+	Roll *roll.Book
+	// Broken says what doesn't work about the agent itself, in words that follow
+	// "Argus". Its own data matters most: without it, most of this is nil.
+	Broken []string
+	// News says which version is out that this one isn't, or nothing. It may be nil.
+	News func() string
+	// Access knows who may read and change all this. It is never nil.
+	Access *access.Keeper
+	// Doors has machines let phones in over SSH. It may be nil.
+	Doors *doors.Keeper
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -47,8 +63,17 @@ type Services struct {
 // Problems lists what is wrong with the services and the checks.
 func (s Services) Problems() []health.Problem {
 	var out []health.Problem
+	for _, b := range s.Broken {
+		out = append(out, health.Problem{Key: fmt.Sprintf("agent:%d", len(out)), Level: health.Crit, Text: "Argus " + b})
+	}
+	if s.Fixes != nil {
+		if err := s.Fixes.Broken(); err != nil {
+			out = append(out, health.Problem{Key: "agent:fixes", Level: health.Warn, Text: "Argus lost part of its settings: " + err.Error()})
+		}
+	}
+	out = append(out, s.Access.Problems()...)
 	if s.Monitor != nil {
-		out = s.Monitor.Problems()
+		out = append(out, s.Monitor.Problems()...)
 	}
 	if s.Guard != nil {
 		out = append(out, s.Guard.Problems()...)
@@ -89,9 +114,9 @@ const (
 //
 //	GET    /v1/services           the list with state and uptime, without API keys,
 //	                              and the SSH logins without their keys
-//	GET    /v1/keys               shared API and SSH keys, encrypted; 403 when sharing is off
+//	GET    /v1/keys               shared API keys, encrypted; 403 when sharing is off
 //
-// and, only for requests from the agent's own computer:
+// and to manage:
 //
 //	GET    /v1/manage             service types and settings
 //	PUT    /v1/services/{id}      add or change; DELETE removes
@@ -100,31 +125,34 @@ const (
 //	POST   /v1/services/discover  look for services at their usual ports
 //	POST   /v1/services/import    read an Argus app backup
 //	POST   /v1/keys/fetch         read API keys from the services
-//	PUT    /v1/keys/sharing       switch sharing on or off
-//	GET    /v1/pairing            addresses to choose from
-//	POST   /v1/pairing            the pairing code
-//	DELETE /v1/pairing            a new secret: apps paired before lose the keys
-func (s Services) register(mux *http.ServeMux, token string) {
-	handle := func(pattern string, h http.HandlerFunc) {
+//	PUT    /v1/keys/sharing       switch it on or off that phones get the keys and may log in over SSH
+func (s Services) register(mux *http.ServeMux, g gate) {
+	add := func(wrap func(http.HandlerFunc) http.Handler, pattern string, h http.HandlerFunc) {
 		if s.Store == nil {
 			h = func(w http.ResponseWriter, _ *http.Request) {
 				fail(w, http.StatusServiceUnavailable, "the service list could not be opened; see the agent's log")
 			}
 		}
-		mux.Handle(pattern, requireToken(token, h))
+		mux.Handle(pattern, wrap(h))
 	}
-	local := func(pattern string, h http.HandlerFunc) { handle(pattern, onlyLocal(h)) }
+	handle := func(pattern string, h http.HandlerFunc) { add(g.read, pattern, h) }
+	local := func(pattern string, h http.HandlerFunc) { add(g.manage, pattern, h) }
+	here := func(pattern string, h http.HandlerFunc) { add(g.here, pattern, h) }
+
+	s.registerAccess(mux, g)
 
 	handle("GET /v1/services", s.list)
 	handle("GET /v1/keys", s.keys)
 
-	s.Drives.register(mux, token)
+	s.Drives.register(mux, g)
 	s.Docker.register(local)
 	s.registerChecks(local)
-	s.registerFixes(handle, local)
-	s.Updates.register(mux, token)
+	s.registerAlerts(local)
+	s.registerCalm(local)
+	s.registerFixes(handle, local, here)
+	s.Updates.register(mux, g)
 	s.Backups.register(local)
-	s.Setup.register(mux, token)
+	s.Setup.register(mux, g)
 	local("GET /v1/manage", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"types": services.Types})
 	})
@@ -151,55 +179,11 @@ func (s Services) register(mux *http.ServeMux, token string) {
 	local("PUT /v1/keys/sharing", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ On bool }
 		if readJSON(w, r, &in) {
-			s.done(w, s.Store.SetSharing(in.On))
+			err := s.Store.SetSharing(in.On)
+			s.Doors.Changed()
+			s.done(w, err)
 		}
 	})
-	local("GET /v1/pairing", func(w http.ResponseWriter, _ *http.Request) {
-		addrs, _ := pairing.Addresses(s.Listen)
-		if addrs == nil {
-			addrs = []pairing.Address{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"addresses": addrs})
-	})
-	local("POST /v1/pairing", func(w http.ResponseWriter, r *http.Request) { s.pair(w, r, token) })
-	local("DELETE /v1/pairing", func(w http.ResponseWriter, _ *http.Request) { s.done(w, s.Store.ResetSecret()) })
-}
-
-// onlyLocal refuses requests from other machines. The connection is not
-// encrypted, so a token overheard on the network must not be enough to change
-// anything, or to get the pairing secret that opens the shared API keys.
-func onlyLocal(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !fromThisMachine(r) {
-			fail(w, http.StatusForbidden, "only possible on the agent's own computer")
-			return
-		}
-		next(w, r)
-	}
-}
-
-// forwarding are the headers that proxies and tunnels add to what they pass on.
-var forwarding = []string{
-	"Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Server", "X-Original-Forwarded-For",
-	"X-Real-Ip", "X-Client-Ip", "X-Cluster-Client-Ip", "True-Client-Ip", "Cf-Connecting-Ip", "Cf-Ray", "Fly-Client-Ip", "Tailscale-User-Login",
-}
-
-func fromThisMachine(r *http.Request) bool {
-	// Behind a proxy on this computer, every visitor would look local.
-	if slices.ContainsFunc(forwarding, func(name string) bool { return len(r.Header.Values(name)) > 0 }) {
-		return false
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	ip := net.ParseIP(host)
-	if err != nil || ip == nil {
-		return false
-	}
-	if ip.IsLoopback() {
-		return true
-	}
-	// Opened by its LAN address on the same computer: both ends are that address.
-	here, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-	return ok && here.IP.Equal(ip)
 }
 
 func slow(w http.ResponseWriter) {
@@ -257,14 +241,16 @@ func (s Services) list(w http.ResponseWriter, r *http.Request) {
 		SSH           []services.Terminal `json:"ssh"`
 		// CanManage tells the page whether to offer changes.
 		CanManage bool `json:"canManage"`
-	}{l, hosts[len(l.Hosts):], terminals, fromThisMachine(r)})
+	}{l, hosts[len(l.Hosts):], terminals, who(r).manages()})
 }
 
-func (s Services) keys(w http.ResponseWriter, _ *http.Request) {
-	k, err := s.Store.SharedKeys(s.Logins)
+func (s Services) keys(w http.ResponseWriter, r *http.Request) {
+	k, err := s.Store.SharedKeys(s.Access.Secret(who(r).Login))
 	switch {
 	case errors.Is(err, services.ErrNotShared):
 		fail(w, http.StatusForbidden, "key sharing is off in the agent")
+	case errors.Is(err, services.ErrNoPhone):
+		fail(w, http.StatusForbidden, err.Error())
 	case err != nil:
 		slog.Error("sharing keys", "err", err)
 		fail(w, http.StatusInternalServerError, "the keys could not be encrypted")
@@ -323,6 +309,8 @@ func (s Services) fetchKeys(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		User, Password string
 		OnlyMissing    bool
+		// Services are the IDs of those that get to see the login. Without a list it is all of them.
+		Services []string
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -330,36 +318,11 @@ func (s Services) fetchKeys(w http.ResponseWriter, r *http.Request) {
 	slow(w)
 	ctx, cancel := context.WithTimeout(r.Context(), slowTimeout-10*time.Second)
 	defer cancel()
-	res, err := s.Monitor.FetchKeys(ctx, in.User, in.Password, in.OnlyMissing)
+	res, err := s.Monitor.FetchKeys(ctx, in.User, in.Password, in.OnlyMissing, in.Services)
 	if err != nil {
 		slog.Error("saving fetched keys", "err", err)
 		fail(w, http.StatusInternalServerError, "the keys could not be saved; see the agent's log")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": res})
-}
-
-func (s Services) pair(w http.ResponseWriter, r *http.Request, token string) {
-	var in struct{ Addresses []string }
-	if !readJSON(w, r, &in) {
-		return
-	}
-	known, port := pairing.Addresses(s.Listen)
-	chosen := slices.DeleteFunc(known, func(a pairing.Address) bool { return !slices.Contains(in.Addresses, a.Address) })
-	if len(chosen) == 0 {
-		fail(w, http.StatusBadRequest, "choose at least one address")
-		return
-	}
-	name, _ := os.Hostname()
-	offer := pairing.Offer{Name: name, Port: port, Addresses: chosen, Token: token, Secret: s.Store.PairingSecret()}
-	png, err := offer.PNG()
-	if err != nil {
-		slog.Error("pairing code", "err", err)
-		fail(w, http.StatusInternalServerError, "the code could not be drawn")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{
-		"image": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
-		"link":  offer.Link(),
-	})
 }

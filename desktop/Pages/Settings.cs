@@ -8,10 +8,11 @@ namespace Argus.Desktop.Pages;
 
 public sealed class Settings : Page
 {
-    readonly StackPanel general = Ui.Column(18), docker = Ui.Column(16), fixes = Ui.Column(18);
+    readonly StackPanel general = Ui.Column(18), docker = Ui.Column(16), fixes = Ui.Column(18), alerts = Ui.Column(18);
     readonly Pulse looking = new() { IsVisible = false };
     readonly TextBlock update = Ui.Label("", "muted small", wrap: true);
     readonly Button check;
+    readonly StackPanel daily = Ui.Column(0);
     readonly Border dockerCard;
     string? newVersion;
 
@@ -21,12 +22,13 @@ public sealed class Settings : Page
         check = Ui.Button("Check for updates", () => Try(Update));
         dockerCard = Ui.Card(Ui.Column(18, Ui.Label("Containers", "heading"), docker));
         Show(Ui.Column(14, Header("Settings"), Ui.Fill(new Tiles { MinTile = 400, Gap = 14 },
-            Ui.Card(general), dockerCard, Ui.Card(Ui.Column(18, Ui.Spread(Ui.Label("Fixes", "heading"), looking), fixes)),
+            Ui.Card(general), dockerCard, Ui.Card(Ui.Column(18, Ui.Spread(Ui.Label("Fixes", "heading"), looking), fixes)), Ui.Card(alerts),
             Ui.Card(Ui.Column(18, Ui.Label("Backup", "heading"),
                 Ui.Setting("Save everything to one file", "Machines, services, keys and history. The keys in it are locked with a password you choose.", Ui.Button("Back up", () => Try(BackUp))),
                 Ui.Setting("Restore from a backup", "Replaces what is here now. The old data is kept beside it.", Ui.Button("Restore", () => Try(RestoreFrom))))),
             Ui.Card(Ui.Column(18, Ui.Label("About", "heading"),
                 Spread(Ui.Column(2, Ui.Label("Updates", "", Palette.Ink), update), Ui.Button("Changelog", () => ChangelogDialog.Open(this, Session)), check),
+                daily,
                 Ui.Setting("Privacy", "What Argus keeps, and what it sends to whom.", Ui.Button("Privacy policy", () => PrivacyDialog.Open(this))),
                 Ui.Setting("Argus Agent is open source", "Free under the MIT licence.",
                     Ui.Button("Licences", Licences), Ui.Button("GitHub", () => Ui.Browse(this, "https://github.com/lostb053/Argus100"), icon: Icons.Out)))))));
@@ -39,9 +41,10 @@ public sealed class Settings : Page
     async Task Load()
     {
         var c = Session.Client;
-        var (setup, reader, hosts, mended) = (c.Get("/v1/setup", Json.Default.Setup), c.Get("/v1/drive-reader", Json.Default.DriveReader), c.Get("/v1/docker", Json.Default.DockerHosts), c.Get("/v1/fixes", Json.Default.FixList));
-        await Task.WhenAll(setup, reader, hosts, mended);
+        var (setup, reader, hosts, mended, told) = (c.Get("/v1/setup", Json.Default.Setup), c.Get("/v1/drive-reader", Json.Default.DriveReader), c.Get("/v1/docker", Json.Default.DockerHosts), c.Get("/v1/fixes", Json.Default.FixList), c.Get("/v1/alerts", Json.Default.Alerts));
+        await Task.WhenAll(setup, reader, hosts, mended, told);
         Take(await mended);
+        Take(await told);
         var s = await setup;
         general.Children.Clear();
         general.Children.Add(Ui.Label("General", "heading"));
@@ -72,14 +75,38 @@ public sealed class Settings : Page
             toggle.IsEnabled = !h.Fixed;
             docker.Children.Add(Ui.Setting(h.Name, h.Fixed ? "Switched on in the config." : string.IsNullOrEmpty(h.Error) ? "Lists its Docker containers." : Text.Sentence(h.Error), toggle));
         }
+
+        // An agent that can't update itself has no such switch.
+        daily.Children.Clear();
+        try
+        {
+            var on = (await c.Get("/v1/update/daily", Json.Default.Switch)).On;
+            daily.Children.Add(Ui.Setting("Look for updates once a day", "Asks GitHub, and says so when there is one. Nothing is installed by itself.",
+                Ui.Toggle("Look for updates once a day", on, yes => c.Do(HttpMethod.Put, "/v1/update/daily", new Switch(yes), Json.Default.Switch))));
+        }
+        catch (AgentException) { }
         dockerCard.IsVisible = docker.Children.Count > 0;
+    }
+
+    void Take(Alerts list)
+    {
+        alerts.Children.Clear();
+        alerts.Children.Add(Ui.Column(4, Ui.Label("Alerts", "heading"),
+            Ui.Label("Optional. The agent can write to you when something breaks and when it is well again, wherever you are. The app on your phone looks by itself and needs none of this.", "muted small", wrap: true)));
+        foreach (var c in list.Channels)
+        {
+            var name = AlertDialog.Name(c.Kind);
+            var button = Ui.Button(c.On ? "Change" : "Set up", () => AlertDialog.Open(this, Session, c, Take));
+            Avalonia.Automation.AutomationProperties.SetName(button, $"{button.Content} {name}");
+            alerts.Children.Add(Ui.Setting(name, AlertDialog.About(c), c.On ? Ui.Badge("On", Palette.Ink) : null, button));
+        }
     }
 
     void Take(FixList list)
     {
         fixes.Children.Clear();
-        fixes.Children.Add(Ui.Setting("Start again what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
-            Ui.Toggle("Start again what stopped", list.On, async on =>
+        fixes.Children.Add(Ui.Setting("Restart what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
+            Ui.Toggle("Restart what stopped", list.On, async on =>
             {
                 looking.IsVisible = on; // at every machine, which takes a while
                 try { Take(await Session.Client.Do(HttpMethod.Put, "/v1/fixes", new Switch(on), Json.Default.Switch, Json.Default.FixList)); }
@@ -91,8 +118,8 @@ public sealed class Settings : Page
         fixes.Children.Add(Ui.Setting("What it can start", $"{ready} of {Text.Count(list.Fixes.Count, "thing")}" + (denied > 0 && list.Allow.Count > 0 ? $", and {denied} more once you allow it" : ""),
             Ui.Button("Show", () => FixesDialog.Open(this, Session, list, Take))));
         if (list.Machines.Count == 0 && list.Custom.Count == 0) return;
-        fixes.Children.Add(Ui.Setting("Your own fixes", list.Custom.Count == 0 ? "A name, and the script that is run for it. Phones that were paired with the code can run it, too." : string.Join(", ", list.Custom.Select(c => c.Name)),
-            list.Custom.Count == 0 ? Ui.Button("Add a fix", () => CustomFixDialog.Edit(this, Session, list, null, Take)) : Ui.Button("Your fixes", () => CustomFixDialog.Open(this, Session, list, Take))));
+        fixes.Children.Add(Ui.Setting("Custom fixes", list.Custom.Count == 0 ? "A name, and the script that is run for it. Phones that were paired with the code can run it, too." : string.Join(", ", list.Custom.Select(c => c.Name)),
+            list.Custom.Count == 0 ? Ui.Button("Add a fix", () => CustomFixDialog.Edit(this, Session, list, null, Take)) : Ui.Button("Custom fixes", () => CustomFixDialog.Open(this, Session, list, Take))));
     }
 
     async Task Launch(string? path)
@@ -146,7 +173,8 @@ public sealed class Settings : Page
                 update.Text = $"Installing {newVersion}…";
                 await Restarting(() => Session.Client.Do(HttpMethod.Post, "/v1/update", Json.Default.Installed));
                 update.Text = $"Updated to {newVersion}. Open this window again to see what is new in it.";
-                (newVersion, check.Content) = (null, "Check for updates");
+                newVersion = null;
+                Ui.Say(check, "Check for updates");
                 return;
             }
             update.Text = "Asking GitHub…";
@@ -155,7 +183,8 @@ public sealed class Settings : Page
             else
             {
                 update.Text = $"Version {r.Latest} is out.";
-                (newVersion, check.Content) = (r.Latest, "Install and restart");
+                newVersion = r.Latest;
+                Ui.Say(check, "Install and restart");
             }
         }
         catch
@@ -177,6 +206,11 @@ public sealed class Settings : Page
 
     public override void Refresh()
     {
-        if (update.Text == "" && Session.Status is { } s) update.Text = "You have version " + s.Agent.Version + ".";
+        if (Session.Status is not { } s) return;
+        if (update.Text == "") update.Text = "You have version " + s.Agent.Version + ".";
+        if (string.IsNullOrEmpty(s.Update) || newVersion is not null || !check.IsEnabled) return;
+        update.Text = $"Version {s.Update} is out.";
+        newVersion = s.Update;
+        Ui.Say(check, "Install and restart");
     }
 }

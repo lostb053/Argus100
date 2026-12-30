@@ -13,9 +13,22 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
+import java.security.cert.CertificateExpiredException
+import java.security.cert.CertificateNotYetValidException
+import java.security.cert.X509Certificate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.X509TrustManager
 
 /** Reads a service's extra details into [out]. */
 private typealias Fetcher = (base: String, key: String, out: MutableList<Pair<String, String>>) -> Unit
@@ -31,7 +44,15 @@ data class ServiceStatus(
     val error: String? = null,
     /** It could not be seen from the network the phone is on, which says nothing about how it is. See [Away]. */
     val hidden: Boolean = false,
-)
+    /** What is wrong with its certificate, such as "has expired". It is up all the same. */
+    val certificate: String? = null,
+) {
+    /** Something answered, even if only to say that it is broken. */
+    val answered: Boolean get() = online || httpCode != null
+
+    /** It is an agent that is up, but doesn't tell this phone anything. */
+    val stranger: Boolean get() = online && details.any { it.second == Eyes.STRANGER }
+}
 
 object StatusChecker {
     private const val VERSION = "version"
@@ -42,13 +63,65 @@ object StatusChecker {
     private const val SERIES = "series"
     private const val ERROR = "error"
     private const val SPEED = "speed"
+    private const val SERVER_ERROR = 500
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .addNetworkInterceptor(KeyGuard)
+        .addNetworkInterceptor(KeyRoad)
         .build()
+
+    /**
+     * For a service whose certificate isn't trusted, only to see whether it answers. It never sends a key, and nothing
+     * that comes back is used but the status code.
+     */
+    private val lax: OkHttpClient by lazy {
+        @android.annotation.SuppressLint("CustomX509TrustManager")
+        val anyone = object : X509TrustManager {
+            @android.annotation.SuppressLint("TrustAllX509TrustManager")
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            @android.annotation.SuppressLint("TrustAllX509TrustManager")
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(anyone), null) }
+        client.newBuilder().sslSocketFactory(tls.socketFactory, anyone).hostnameVerifier { _, _ -> true }.build()
+    }
+
+    /** Why [e] says that a certificate isn't trusted, or null when it is about something else. */
+    internal fun distrust(e: Throwable): String? {
+        val causes = generateSequence(e) { it.cause }.take(8).toList()
+        return when {
+            causes.any { it is SSLPeerUnverifiedException } -> "is for another name"
+            causes.any { it is CertificateExpiredException } -> "has expired"
+            causes.any { it is CertificateNotYetValidException } -> "isn't valid yet"
+            causes.any { it is CertificateException || it is CertPathValidatorException } -> "isn't from anyone this phone trusts"
+            else -> null
+        }
+    }
+
+    /** Said of a service whose machine is there, but where nothing listens on its port. */
+    internal const val REFUSED = "connection refused"
+
+    /** Why there was no answer, in the words that the agent uses where it can be. */
+    internal fun silence(e: Throwable): String =
+        words(e) ?: if (e is IllegalArgumentException) "its address can't be used" else "the connection broke off"
+
+    /** What went wrong with the connection, or null when [e] is about something else. */
+    internal fun words(e: Throwable): String? {
+        val causes = generateSequence(e) { it.cause }.take(8).toList()
+        return when {
+            causes.any { it is OtherAgentException } -> "this is another agent than the one you paired"
+            causes.any { it is UnknownHostException } -> "its name can't be looked up"
+            causes.any { it is SocketTimeoutException } -> "no answer in time"
+            causes.any { it is SSLException } -> distrust(e)?.let { "its certificate $it" } ?: "no secure connection"
+            causes.any { it is ConnectException && it.message.orEmpty().contains("refused", true) } -> REFUSED
+            causes.any { it is ConnectException || it is NoRouteToHostException } -> "no connection"
+            else -> null
+        }
+    }
 
     fun baseUrl(service: Service, address: String): String {
         val host = Resolver.stripHost(address).let { if (it.contains(":")) "[$it]" else it }
@@ -58,34 +131,64 @@ object StatusChecker {
 
     /** [address] skips the per-service probe when the caller already picked the host's address. */
     suspend fun check(service: Service, host: Host?, ssid: String?, withDetails: Boolean = true, address: Address? = null): ServiceStatus = withContext(Dispatchers.IO) {
-        if (host == null) return@withContext ServiceStatus(false, error = "No host set")
+        if (host == null) return@withContext ServiceStatus(false, error = "No machine set")
         val addr = address ?: Resolver.pick(host, service.port, ssid).first
-        if (addr == null) return@withContext ServiceStatus(false, error = "Host has no addresses")
+        if (addr == null) return@withContext ServiceStatus(false, error = "Its machine has no addresses")
         val base = baseUrl(service, addr.address)
-        val start = System.nanoTime()
-        try {
-            client.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
+        fun look(with: OkHttpClient, certificate: String?): ServiceStatus {
+            val start = System.nanoTime()
+            return with.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
                 val ms = (System.nanoTime() - start) / 1_000_000
-                val details = if (withDetails) detailsOrWhy(service, base) else emptyList()
-                ServiceStatus(true, r.code, ms, base, addr.label.ifBlank { addr.address }, details)
+                val trouble = trouble(service, r.code)
+                val details = if (withDetails && trouble == null && certificate == null) detailsOrWhy(service, base) else emptyList()
+                ServiceStatus(trouble == null, r.code, ms, base, addr.label.ifBlank { addr.address }, details, trouble, certificate = certificate)
             }
+        }
+        try {
+            val pin = if (service.type == ServiceType.AGENT) Pin.split(service.apiKey).second else null
+            if (pin != null) look(Pin.client(pin, client), null)
+            else try { look(client, null) } catch (e: SSLException) { look(lax, distrust(e) ?: throw e) }
         } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
-            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = e.javaClass.simpleName.removeSuffix("Exception").ifBlank { "Error" })
+            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = silence(e))
         }
     }
 
+    /**
+     * Why an answer doesn't count as being up, or null when it does. A proxy still answers for a service that has crashed.
+     * Anything below 500, such as asking for a login, shows that it runs.
+     */
+    internal fun trouble(service: Service, code: Int): String? = if (code >= SERVER_ERROR && !service.anyAnswer) "error $code" else null
+
     /** With [patience], in seconds, it waits longer than usual for the answer. */
     internal fun post(url: String, body: String, headers: Map<String, String> = emptyMap(), patience: Long? = null): Pair<Int, String?> {
-        val b = Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
-        headers.forEach { (k, v) -> b.header(k, v) }
-        val c = if (patience == null) client else client.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
-        c.newCall(b.build()).execute().use { r -> return r.code to r.body.string() }
+        val (b, with) = request(url, headers)
+        val c = if (patience == null) with else with.newBuilder().readTimeout(patience, TimeUnit.SECONDS).build()
+        c.newCall(b.post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { r -> return r.code to r.body.string() }
     }
 
     internal fun get(url: String, headers: Map<String, String> = emptyMap()): String? {
-        val b = Request.Builder().url(url)
-        headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body.string() else null }
+        val (b, with) = request(url, headers)
+        with.newCall(b.build()).execute().use { r -> return if (r.isSuccessful) r.body.string() else null }
+    }
+
+    /** For DELETE requests, whose answer says nothing of interest. */
+    internal fun delete(url: String, headers: Map<String, String>) {
+        val (b, with) = request(url, headers)
+        with.newCall(b.delete().build()).execute().close()
+    }
+
+    /** For PUT requests, whose answer says nothing of interest. */
+    internal fun put(url: String, body: String, headers: Map<String, String>) {
+        val (b, with) = request(url, headers)
+        with.newCall(b.put(body.toRequestBody("application/json".toMediaType())).build()).execute().close()
+    }
+
+    /** With a [Pin.HEADER], what is sent goes encrypted to the one agent that it is for, whatever the [url] says. */
+    private fun request(url: String, headers: Map<String, String>): Pair<Request.Builder, OkHttpClient> {
+        val pin = headers[Pin.HEADER]
+        val b = Request.Builder().url(if (pin == null) url else url.replaceFirst("http://", "https://"))
+        (headers - Pin.HEADER).forEach { (k, v) -> b.header(k, v) }
+        return b to if (pin == null) client else Pin.client(pin, client)
     }
 
     private fun detailsOrWhy(s: Service, base: String): List<Pair<String, String>> = try {
@@ -237,7 +340,7 @@ object StatusChecker {
     private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
         if (key.isEmpty()) { out += "token" to "not set"; return }
         val hosts = Agent.fetch(base, key)?.hosts
-        if (hosts == null) out += STATUS to "wrong token?" else out += Agent.summary(hosts)
+        if (hosts == null) out += STATUS to Eyes.STRANGER else out += Agent.summary(hosts)
     }
 
     private fun authHeader(userPass: String): Map<String, String> =

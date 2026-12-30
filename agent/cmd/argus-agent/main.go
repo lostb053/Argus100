@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -26,11 +27,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/access"
+	"github.com/lostb053/Argus100/agent/internal/alert"
 	"github.com/lostb053/Argus100/agent/internal/api"
 	"github.com/lostb053/Argus100/agent/internal/backup"
+	"github.com/lostb053/Argus100/agent/internal/calm"
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/config"
 	"github.com/lostb053/Argus100/agent/internal/data"
+	"github.com/lostb053/Argus100/agent/internal/doors"
 	"github.com/lostb053/Argus100/agent/internal/drivereader"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
@@ -39,6 +44,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/licences"
 	"github.com/lostb053/Argus100/agent/internal/poller"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
+	"github.com/lostb053/Argus100/agent/internal/roll"
 	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/tray"
 	"github.com/lostb053/Argus100/agent/internal/trend"
@@ -109,6 +115,9 @@ func main() {
 		return
 	}
 	path := resolveConfig(*cfgPath, *trayMode)
+	if p, err := filepath.Abs(path); err == nil { // it is shown, and Windows starts it from elsewhere
+		path = p
+	}
 	if flag.NArg() > 0 {
 		if err := runCommand(path, flag.Args()); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, "argus-agent:", err)
@@ -180,6 +189,13 @@ type agent struct {
 	// services is empty until serve opens them.
 	services atomic.Pointer[api.Services]
 	docker   dockerSwitches
+	// roll may be nil.
+	roll *roll.Book
+	// latest is a version that is out and newer, and lookNow asks for a look.
+	latest  atomic.Pointer[string]
+	lookNow chan struct{}
+	// dbErr is why db is nil.
+	dbErr error
 	// canAutostart is set for the tray app.
 	canAutostart bool
 	// restart gets a value when the agent should start again.
@@ -200,7 +216,7 @@ func newAgent(cfgPath string, log *slog.Logger, use purpose) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &agent{cfg: cfg, cfgPath: cfgPath, dataDir: dataDir(cfg, cfgPath), log: log, docker: dockerSwitches{}, restart: make(chan struct{}, 1)}
+	a := &agent{cfg: cfg, cfgPath: cfgPath, dataDir: dataDir(cfg, cfgPath), log: log, docker: dockerSwitches{}, restart: make(chan struct{}, 1), lookNow: make(chan struct{}, 1)}
 	if err := a.open(use); err != nil {
 		return nil, err
 	}
@@ -210,7 +226,17 @@ func newAgent(cfgPath string, log *slog.Logger, use purpose) (*agent, error) {
 	}
 	a.poller = poller.New(a.targets, cfg.Interval, cfg.Timeout, log)
 	if use == serving && a.db != nil {
-		a.poller.OnRead(trend.New(a.db, log).Look)
+		ahead := trend.New(a.db, log)
+		if a.roll, err = roll.Open(a.db, log); err != nil {
+			log.Error("what the machines had before is not known", "err", err)
+			a.roll = nil
+		}
+		a.poller.OnRead(func(snaps []collect.Snapshot) {
+			ahead.Look(snaps)
+			if a.roll != nil {
+				a.roll.Look(snaps)
+			}
+		})
 	}
 	return a, nil
 }
@@ -245,8 +271,22 @@ func (a *agent) open(use purpose) error {
 	}
 	if a.db, err = data.Open(a.dataDir); err != nil {
 		a.log.Error("no services and no history", "folder", a.dataDir, "err", err)
+		a.dbErr = err
+		return nil
+	}
+	if err := a.db.ApplyRenames(a.machineNames()); err != nil {
+		a.log.Error("a renamed machine has lost its history", "err", err)
 	}
 	return nil
+}
+
+// machineNames returns those in the config.
+func (a *agent) machineNames() []string {
+	names := make([]string, len(a.cfg.Hosts))
+	for i, h := range a.cfg.Hosts {
+		names[i] = h.Name
+	}
+	return names
 }
 
 func (a *agent) close() {
@@ -274,8 +314,12 @@ func (a *agent) saved(name string) []byte {
 // returns errRestart after an update.
 func (a *agent) serve(ctx context.Context) error {
 	defer a.close()
-	svc := a.openServices()
+	svc, err := a.openServices()
+	if err != nil {
+		return err
+	}
 	defer a.services.Store(nil)
+	defer svc.Access.Flush()
 	var logs api.Logs
 	remember := func(context.Context) {}
 	if a.db != nil {
@@ -284,34 +328,27 @@ func (a *agent) serve(ctx context.Context) error {
 		remember = func(ctx context.Context) { a.remember(ctx, past, svc) }
 	}
 	srv := &http.Server{
-		Handler:           api.Handler(a.poller, logs, svc, a.cfg.Token, version, time.Now()),
+		ErrorLog:          slog.NewLogLogger(a.log.Handler(), slog.LevelDebug), // such as scanners that hang up
+		Handler:           api.Handler(a.poller, logs, svc, version, time.Now()),
+		ConnContext:       access.Connected,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second, // with the body, so that a slow one can't hold a connection open
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	var listeners []net.Listener
-	for _, addr := range a.cfg.Listen {
-		l, err := net.Listen("tcp", addr)
-		if err != nil {
-			for _, open := range listeners {
-				_ = open.Close()
-			}
-			return fmt.Errorf("listen %s: %w", addr, err)
-		}
-		listeners = append(listeners, l)
-	}
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	errc := make(chan error, len(listeners))
-	for _, l := range listeners {
+	errc := make(chan error, len(a.cfg.Listen))
+	err = a.listen(ctx, func(l net.Listener) {
 		a.log.Info("listening", "addr", l.Addr().String(), "version", version)
 		go func() {
-			if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := srv.Serve(svc.Access.Listener(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- err
 			}
 		}()
+	})
+	if err != nil {
+		return err
 	}
 	pollDone := make(chan struct{})
 	go func() {
@@ -326,12 +363,20 @@ func (a *agent) serve(ctx context.Context) error {
 		if svc.Fixes != nil {
 			wg.Go(func() { svc.Fixes.Run(ctx) })
 		}
+		if svc.Doors != nil {
+			wg.Go(func() { svc.Doors.Run(ctx) })
+		}
+		if svc.Alerts != nil {
+			wg.Go(func() { svc.Alerts.Run(ctx) })
+		}
+		if svc.Updates.Check != nil {
+			wg.Go(func() { a.lookForNews(ctx, svc.Updates.Check) })
+		}
 		wg.Go(func() { remember(ctx) })
 		a.poller.Run(ctx)
 		wg.Wait()
 	}()
 
-	var err error
 	select {
 	case <-ctx.Done():
 		a.log.Info("shutting down")
@@ -412,22 +457,30 @@ func (a *agent) openReliability() api.ReliabilitySource {
 }
 
 // openServices opens the list of services and starts their checks.
-func (a *agent) openServices() api.Services {
-	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates(), Setup: a.setup()}
+func (a *agent) openServices() (api.Services, error) {
+	svc := api.Services{Listen: a.cfg.Listen, Drives: api.DriveReader{State: drivereader.Now, Set: a.setDriveReader}, Updates: a.updates(), Setup: a.setup(), News: a.news}
 	for _, h := range a.cfg.Hosts {
 		if h.SSH != nil {
-			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User, Key: func() ([]byte, error) {
-				return collect.ReadSSHKey(h.SSH.Key, a.saved(data.SecretMachineKey+h.Name))
-			}})
+			svc.Logins = append(svc.Logins, services.Login{Name: h.Name, Address: h.SSH.Address, User: h.SSH.User})
 		}
 	}
+	defer func() { a.services.Store(&svc) }()
+	var err error
+	if svc.Access, err = access.Open(a.db, a.cfg.Token, a.log); err != nil {
+		return svc, fmt.Errorf("who may read the agent: %w", err)
+	}
+	broken := func(what string, err error) {
+		a.log.Error(what, "err", err)
+		svc.Broken = append(svc.Broken, what+": "+err.Error())
+	}
 	if a.db == nil {
-		return svc
+		svc.Broken = append(svc.Broken, fmt.Sprintf("can't open its data, so it doesn't look after services, logins or backups and sends no alerts: %v", a.dbErr))
+		return svc, nil
 	}
 	store, err := services.OpenStore(a.db)
 	if err != nil {
-		a.log.Error("no services", "err", err)
-		return svc
+		broken("can't read its list of services, so it doesn't look after them and sends no alerts", err)
+		return svc, nil
 	}
 	a.loadDocker(store.Docker())
 	svc.Docker = api.Docker{
@@ -435,15 +488,67 @@ func (a *agent) openServices() api.Services {
 		Set:   func(ctx context.Context, host string, on bool) error { return a.setDocker(ctx, store, host, on) },
 	}
 	svc.Backups = api.Backups{Write: a.writeBackup, Restore: a.stageRestore, Restart: a.requestRestart}
-	svc.Store, svc.Monitor = store, services.NewMonitor(store, a.db, a.log)
+	svc.Store, svc.Monitor, svc.Roll = store, services.NewMonitor(store, a.db, a.log), a.roll
+	if svc.Calm, err = calm.New(a.db, a.places(), svc.Monitor.Now); err != nil {
+		broken("can't tell what is paused", err)
+	}
 	if svc.Guard, err = guard.New(a.db, a.folders(), a.log); err != nil {
-		a.log.Error("no checks of logins and backups", "err", err)
+		broken("doesn't look after logins and backups", err)
 	}
 	if svc.Fixes, err = fix.New(a.db, a.startable(), svc.Monitor, a.poller.Snapshots, a.log); err != nil {
-		a.log.Error("no fixes", "err", err)
+		broken("can't start anything again", err)
+	} else {
+		svc.Fixes.Paused = svc.Calm.Paused
+		if a.roll != nil {
+			svc.Fixes.Stopped = a.roll.Stopped
+		}
 	}
-	a.services.Store(&svc)
-	return svc
+	if svc.Doors, err = doors.Open(a.db, a.doors(), phones(store, svc.Access), func(id string, machines []string) {
+		if err := svc.Access.SetKeyed(id, machines); err != nil && !errors.Is(err, access.ErrUnknown) {
+			a.log.Error("noting which machines let a phone in", "err", err)
+		}
+	}, a.log); err != nil {
+		broken("can't let phones in on machines over SSH", err)
+	} else {
+		svc.Access.Removed = func(access.Login) { svc.Doors.Changed() }
+	}
+	seen := svc // what is looked at, which doesn't include the alerts themselves
+	if svc.Alerts, err = alert.New(a.db, cmp.Or(hostname(), "this computer"), a.cfg.Interval, func() alert.Scene { return a.scene(seen) }, a.log); err != nil {
+		broken("sends no alerts", err)
+	}
+	return svc, nil
+}
+
+// scene is what alerts are sent about.
+func (a *agent) scene(svc api.Services) alert.Scene {
+	s := eyes.Scene{Snaps: a.poller.Snapshots()}
+	svc.Look(&s)
+	return alert.Scene{
+		Problems: svc.AllProblems(s.Snaps), Doubtful: svc.Calm.Doubtful(s.Snaps),
+		Eyes: eyes.Look(s.Snaps, s.Services, s.Checks), Machines: a.machines(),
+	}
+}
+
+func hostname() string {
+	name, _ := os.Hostname()
+	return name
+}
+
+// places returns every machine and where it is.
+func (a *agent) places() []calm.Place {
+	var out []calm.Place
+	for _, h := range a.cfg.Hosts {
+		p := calm.Place{Name: h.Name, Local: h.Mode == config.ModeLocal}
+		if h.SSH != nil {
+			p.Address, _, _ = net.SplitHostPort(h.SSH.Address)
+		} else if h.Agent != nil {
+			if u, err := url.Parse(h.Agent.URL); err == nil {
+				p.Address = u.Hostname()
+			}
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // folders returns the machines whose folders can be looked into.
@@ -452,6 +557,33 @@ func (a *agent) folders() []guard.Machine {
 	for _, t := range a.targets {
 		if f := t.Folders(); f != nil {
 			out = append(out, guard.Machine{Name: t.Name, Local: t.Local(), Folders: f})
+		}
+	}
+	return out
+}
+
+// phones returns those that may log in over SSH, each with its own key.
+func phones(store *services.Store, who *access.Keeper) func() []doors.Phone {
+	return func() []doors.Phone {
+		var out []doors.Phone
+		if !store.Sharing() {
+			return nil
+		}
+		for _, l := range who.List() {
+			if l.Kind == access.Phone && l.Key != "" {
+				out = append(out, doors.Phone{ID: l.ID, Name: l.Name, Key: l.Key})
+			}
+		}
+		return out
+	}
+}
+
+// doors returns the machines that the agent logs in to over SSH.
+func (a *agent) doors() []doors.Machine {
+	var out []doors.Machine
+	for _, t := range a.targets {
+		if k := t.Keys(); k != nil {
+			out = append(out, doors.Machine{Name: t.Name, Keys: k})
 		}
 	}
 	return out
@@ -531,12 +663,12 @@ func (a *agent) setDriveReader(on bool) error {
 	return nil
 }
 
-// serviceProblems lists what is wrong with the services and checks, for the tray.
-func (a *agent) serviceProblems() []health.Problem {
+// now returns the services, or none before they are opened.
+func (a *agent) now() api.Services {
 	if s := a.services.Load(); s != nil {
-		return s.Problems()
+		return *s
 	}
-	return nil
+	return api.Services{}
 }
 
 // updates offers updating from the page.
@@ -547,7 +679,11 @@ func (a *agent) updates() api.Updates {
 		return api.Updates{}
 	}
 	u.CleanUp()
-	return api.Updates{Check: u.Check, Changelog: u.Changelog, Install: u.Apply, Restart: a.requestRestart}
+	out := api.Updates{Check: u.Check, Changelog: u.Changelog, Install: u.Apply, Restart: a.requestRestart}
+	if a.db != nil {
+		out.Daily, out.SetDaily = a.daily, a.setDaily
+	}
+	return out
 }
 
 func updateProgram() error {
@@ -645,7 +781,7 @@ const logName = "argus-agent.log"
 func fileLog(dir string) (log *slog.Logger, path string, done func()) {
 	path, done = filepath.Join(dir, logName), func() {}
 	var out io.Writer = os.Stderr
-	if f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil { //nolint:gosec // a fixed name in the config's folder
+	if f, err := openLog(path, maxLog); err == nil {
 		out, done = f, func() { _ = f.Close() }
 	}
 	log = slog.New(slog.NewTextHandler(out, nil))
@@ -698,7 +834,9 @@ func runTray(cfgPath string, background bool) error {
 		LogFile:   logPath,
 		HostNames: a.machines(),
 		Snapshots: a.poller.Snapshots,
-		Services:  a.serviceProblems,
+		Problems:  func(s []collect.Snapshot) []health.Problem { return a.now().AllProblems(s) },
+		Level:     func(s []collect.Snapshot) health.Level { return a.now().Level(s) },
+		Worth:     func(s []collect.Snapshot) []string { return a.now().WorthALook(s) },
 		Serve: func(ctx context.Context) error {
 			err := a.serve(ctx)
 			if errors.Is(err, errRestart) {

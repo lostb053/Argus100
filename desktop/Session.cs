@@ -25,7 +25,7 @@ public sealed class Session(AgentClient client) : IDisposable
         get
         {
             if (Lost is not null || Status is null) return "unknown";
-            return Levels.Worst(Status.Hosts.Select(h => h.Level).Concat(Status.Problems.Select(p => p.Level)));
+            return Levels.Worst(Status.Hosts.Where(h => Status.Paused?.Exists(p => p.Key == "machine:" + h.Name) != true).Select(h => h.Level).Concat(Status.Problems.Select(p => p.Level)));
         }
     }
 

@@ -10,6 +10,7 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -20,12 +21,15 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import android.widget.Toast
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import com.lostb053.argus.net.Pin
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -50,6 +54,9 @@ data class SslRequest(val url: String, val error: String, val handler: SslErrorH
 private const val DESKTOP_JS = """(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280');})();"""
 
 object BrowserTabs {
+    /** The fingerprints of the agents that were paired, whose own certificates need no question. */
+    @Volatile var agents: Set<String> = emptySet()
+
     /** Switch a tab between mobile and desktop rendering, then reload it. */
     fun setDesktop(tab: WebTab, on: Boolean) {
         tab.desktop.value = on
@@ -99,10 +106,9 @@ object BrowserTabs {
         return t
     }
 
-    /** Open [url] in an existing tab already showing that site, or a new tab. */
-    fun openUrl(ctx: Context, url: String): WebTab {
-        val host = url.toUri().let { "${it.host}:${it.port}" }
-        val existing = tabs.firstOrNull { !it.isEmpty && it.url.value.toUri().let { u -> "${u.host}:${u.port}" } == host }
+    /** Opens [url] in the tab that already shows it, or a new one. [all] are the addresses of all services, see [shows]. */
+    fun openUrl(ctx: Context, url: String, all: List<String> = emptyList()): WebTab {
+        val existing = tabs.firstOrNull { !it.isEmpty && shows(it.url.value, url, all) }
         if (existing != null) { active.value = existing.id; persist(ctx); return existing }
         val empty = current()?.takeIf { it.isEmpty }
         if (empty != null) { load(ctx, empty, url); return empty }
@@ -181,6 +187,10 @@ object BrowserTabs {
                 auth.value = AuthRequest(host, handler)
             }
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && error.certificate.x509Certificate?.let { Pin.of(it) in agents } == true) {
+                    handler.proceed() // the page of an agent that this phone was paired with
+                    return
+                }
                 ssl.value = SslRequest(error.url, when (error.primaryError) {
                     SslError.SSL_UNTRUSTED -> "certificate isn't trusted (self-signed?)"
                     SslError.SSL_EXPIRED -> "certificate expired"
@@ -213,6 +223,17 @@ object BrowserTabs {
         tab.webView = wv
         if (tab.url.value.isNotBlank()) wv.loadUrl(tab.url.value)
         return wv
+    }
+
+    /** Closes all tabs and forgets every login, cookie and page. */
+    fun erase(ctx: Context) {
+        tabs.toList().forEach { close(ctx, it.id) }
+        prefs(ctx).edit(commit = true) { clear() }
+        CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+        WebStorage.getInstance().deleteAllData()
+        @Suppress("DEPRECATION") // passwords for pages that the browser itself asks for
+        WebViewDatabase.getInstance(ctx).clearHttpAuthUsernamePassword()
+        WebView(ctx).apply { clearCache(true); destroy() }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("browser", Context.MODE_PRIVATE)

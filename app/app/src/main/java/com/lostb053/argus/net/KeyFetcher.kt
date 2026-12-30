@@ -43,7 +43,7 @@ object KeyFetcher {
 
     private fun client(jar: Jar) = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(true).addNetworkInterceptor(KeyGuard).cookieJar(jar).build()
+        .followRedirects(true).addNetworkInterceptor(KeyGuard).addNetworkInterceptor(KeyRoad).cookieJar(jar).build()
 
     private fun OkHttpClient.text(req: Request): Pair<Int, String> =
         newCall(req).execute().use { r -> r.code to (r.body.string()) }
@@ -65,7 +65,7 @@ object KeyFetcher {
             if (key == null) Result(s, null, if (user.isBlank()) "needs a login" else (lastNote.get() ?: "login didn't work"))
             else Result(s, key, "key saved")
         } catch (e: Exception) {
-            Result(s, null, e.message?.take(80) ?: e.javaClass.simpleName)
+            Result(s, null, StatusChecker.words(e) ?: e.message?.take(80) ?: e.javaClass.simpleName)
         }
     }
 

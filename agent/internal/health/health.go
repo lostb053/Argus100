@@ -55,6 +55,11 @@ type Problem struct {
 	Text  string `json:"text"`
 	// Fix is what the agent can do about it, if anything; see package fix.
 	Fix string `json:"fix,omitempty"`
+	// Dismiss means that it can be dismissed: it is about what was there before,
+	// and may be meant to be that way now.
+	Dismiss bool `json:"dismiss,omitempty"`
+	// Covers are the keys of the problems that this one is the reason for.
+	Covers []string `json:"covers,omitempty"`
 }
 
 // Problems lists hosts that are not reporting, memory or disks at CritPercent
@@ -69,17 +74,26 @@ func Problems(snaps []collect.Snapshot) []Problem {
 			add("down", Down, "not reporting")
 			continue
 		}
-		if s.Memory != nil && s.Memory.UsedPercent >= CritPercent {
+		if MemoryLevel(s) == Crit {
 			add("mem", Crit, "memory %.0f%%", s.Memory.UsedPercent)
 		}
 		for _, d := range s.Disks {
 			switch l, why := DiskLevel(d); {
+			case l == Crit && slices.Contains(s.Risen, d.Mount):
 			case l == Crit:
 				add("disk:"+d.Mount, l, "%s %s", d.Mount, why)
 			case fillsSoon(d):
 				// Its own key, so that being full is news again.
 				add("disk:"+d.Mount+":soon", l, "%s %s", d.Mount, why)
 			}
+		}
+		for _, n := range s.Notes {
+			about := n.Text
+			if n.Name != "" {
+				about = n.Name + " " + n.Text
+			}
+			add(n.Key, NoteLevel(n), "%s", about)
+			out[len(out)-1].Dismiss = true
 		}
 		for _, u := range s.Units {
 			if l, why := UnitLevel(u); l > OK {
@@ -93,6 +107,46 @@ func Problems(snaps []collect.Snapshot) []Problem {
 		}
 	}
 	return out
+}
+
+// WorthALook names what is getting full but is no problem yet: it is the reason
+// why the level of a machine without problems isn't OK.
+func WorthALook(snaps []collect.Snapshot) []string {
+	out := []string{}
+	for _, s := range snaps {
+		if !s.OK {
+			continue
+		}
+		if MemoryLevel(s) == Warn {
+			out = append(out, fmt.Sprintf("%s memory: %.0f%% full", s.Name, s.Memory.UsedPercent))
+		}
+		for _, d := range s.Disks {
+			l, why := DiskLevel(d)
+			if l == Warn && !fillsSoon(d) || l == Crit && slices.Contains(s.Risen, d.Mount) {
+				out = append(out, fmt.Sprintf("%s disk %s: %s", s.Name, d.Mount, why))
+			}
+		}
+	}
+	return out
+}
+
+// Shares of the time from which something counts as well, and as only partly so.
+const (
+	ShareWell   = 0.995
+	SharePartly = 0.9
+)
+
+// ShareLevel judges the share of the time that something was up, from 0 to 1.
+func ShareLevel(up *float64) Level {
+	switch {
+	case up == nil:
+		return Unknown
+	case *up >= ShareWell:
+		return OK
+	case *up >= SharePartly:
+		return Warn
+	}
+	return Crit
 }
 
 // SoonDays is how close a disk must be to full, at the rate it grows, to be a
@@ -130,6 +184,19 @@ func in(days float64) string {
 	return fmt.Sprintf("in about %.0f %ss", n, unit)
 }
 
+// MemoryLevel judges how much memory is used. It takes two looks for that to be
+// a problem: it may only be so for a moment.
+func MemoryLevel(s collect.Snapshot) Level {
+	if s.Memory == nil {
+		return Unknown
+	}
+	l := PercentLevel(s.Memory.UsedPercent)
+	if l == Crit && slices.Contains(s.Risen, collect.RisenMemory) {
+		return Warn
+	}
+	return l
+}
+
 // PercentLevel judges how much of something is used.
 func PercentLevel(p float64) Level {
 	switch {
@@ -154,6 +221,14 @@ func UnitLevel(u collect.Unit) (Level, string) {
 		return Warn, "is " + u.State
 	}
 	return OK, ""
+}
+
+// NoteLevel judges what is missing or stopped.
+func NoteLevel(n collect.Note) Level {
+	if n.Serious {
+		return Crit
+	}
+	return Warn
 }
 
 // DriveName is what people call it.
@@ -208,11 +283,17 @@ func HostLevel(s collect.Snapshot) Level {
 	}
 	worst := OK
 	if s.Memory != nil {
-		worst = PercentLevel(s.Memory.UsedPercent)
+		worst = MemoryLevel(s)
 	}
 	for _, d := range s.Disks {
 		l, _ := DiskLevel(d)
+		if l == Crit && slices.Contains(s.Risen, d.Mount) {
+			l = Warn
+		}
 		worst = max(worst, l)
+	}
+	for _, n := range s.Notes {
+		worst = max(worst, NoteLevel(n))
 	}
 	for _, u := range s.Units {
 		l, _ := UnitLevel(u)

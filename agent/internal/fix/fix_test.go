@@ -80,7 +80,9 @@ func (*home) Allow(_ context.Context, names []string) (string, error) {
 func (h *home) latest() []collect.Snapshot { h.mu.Lock(); defer h.mu.Unlock(); return h.snaps }
 
 func (h *home) set(id string, up bool) {
-	h.list.Services = slices.Clone(h.list.Services)
+	list := *h.list // the one before may still be read
+	list.Services = slices.Clone(list.Services)
+	h.list = &list
 	for i := range h.list.Services {
 		if s := &h.list.Services[i]; s.ID == id {
 			s.Status = &services.Status{Online: up, Down: !up}

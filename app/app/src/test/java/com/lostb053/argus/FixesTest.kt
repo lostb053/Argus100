@@ -59,7 +59,7 @@ class FixesTest {
     @Test fun needsThePairingCode() {
         val agent = sampleConfig().services.last().copy(pairing = "")
         val outcome = Fixes.ask("http://127.0.0.1:1", agent, THEIR_SONARR)
-        assertTrue(outcome.text, !outcome.well && "Scan the code" in outcome.text)
+        assertTrue(outcome.text, !outcome.well && "Scan a new code" in outcome.text)
     }
 
     private fun key(name: String) = "service:$name"
@@ -90,9 +90,9 @@ class FixesTest {
 
     @Test fun namesTheButtonsOfAnAlert() {
         val (start, restart) = fix(SONARR) to fix("web", Way.RESTART)
-        assertEquals(listOf("Start again" to start), FixWorker.labels(listOf(start)))
+        assertEquals(listOf("Restart" to start), FixWorker.labels(listOf(start)))
         assertEquals(listOf("Restart" to restart), FixWorker.labels(listOf(restart)))
-        assertEquals(listOf("Start Sonarr" to start, "Restart web" to restart), FixWorker.labels(listOf(start, restart)))
+        assertEquals(listOf("Restart Sonarr" to start, "Restart web" to restart), FixWorker.labels(listOf(start, restart)))
     }
 
     @Test fun listsWhatSomebodyWrote() {

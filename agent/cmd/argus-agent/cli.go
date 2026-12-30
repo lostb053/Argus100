@@ -29,30 +29,48 @@ import (
 const usage = `Usage: argus-agent [-config FILE] COMMAND
 
 See how things are
-  status                              hosts, problems and services
+  status                              machines, problems and services
   services [-json]                    services with their uptime
-  hosts                               hosts and their addresses, the first one tried first
+  hosts                               machines and their addresses, the first one tried first
   checks                              logins and backups that are looked after
 
 Change them
-  service add NAME -type TYPE -host HOST [-port N] [-scheme https] [-path /x] [-key]
+  service add NAME -type TYPE -host MACHINE [-port N] [-scheme https] [-path /x] [-key]
   service edit NAME [-name NEW] [-type ..] [-host ..] [-port ..] [-scheme ..] [-path ..] [-key] [-no-key]
+          [-server-errors up|down]    what an answer such as 502 counts as; down at first
   service remove NAME
   host add NAME ADDRESS[=LABEL]...
   host rename NAME NEW
   host remove NAME
-  address add HOST ADDRESS[=LABEL] [-priority N]
-  address move HOST ADDRESS PRIORITY  1 is tried first
-  address remove HOST ADDRESS
+  address add MACHINE ADDRESS[=LABEL] [-priority N]
+  address move MACHINE ADDRESS PRIORITY  1 is tried first
+  address remove MACHINE ADDRESS
   find [-add]                         look for services at their usual ports
   types                               the kinds of service
 
 Look after what goes wrong without a sound
   check login NAME ADDRESS            tell when it no longer asks for a login
-  check backup NAME FOLDER [-host HOST] [-every hour|day|week|month|HOURS]
+  check backup NAME FOLDER [-host MACHINE] [-every hour|day|week|month|HOURS]
                                       tell when no new file came for too long
   check now [NAME]...                 look right now
   check remove NAME
+
+Keep it quiet for a while
+  pause NAME [30m|2h]                 leave a service or a machine alone, for an hour if
+                                      not said otherwise: no alerts, no automatic start
+  resume NAME                         look after it again
+  pause                               what is paused
+  dismiss [KEY]...                    forget what is missing or stopped on purpose, or
+                                      show what there is
+
+Hear about it, without the app. All of this is off until you set it up
+  alerts                              where alerts go
+  alerts ntfy on [-topic TOPIC] [-server ADDRESS] [-token]
+                                      through ntfy; subscribe to the topic in its app
+  alerts telegram on [-chat NUMBER]   through a bot of yours; write to it first
+  alerts webhook on [-token]          to an address, such as one of Discord or Slack;
+                                      -token asks for a new address
+  alerts ntfy|telegram|webhook off|test
 
 Get things going again
   fixes                               what the agent can start again, and how
@@ -60,33 +78,53 @@ Get things going again
   fixes find                          find out again how everything runs
   fixes allow [NAME]                  have Windows ask you whether the agent may do
                                       what it can't yet
-  fixes add NAME FILE [-host HOST]    add a fix of your own: the script in FILE, or - to
-                                      type it. PowerShell on Windows, the shell elsewhere
+  fixes add NAME FILE [-host MACHINE] add a custom fix: the script in FILE, or - to type
+                                      it. PowerShell on Windows, the shell elsewhere
   fixes remove NAME
   fix NAME [start|stop|restart]       start it again, now, or do just that; or run a
-                                      fix of your own
-  fix NAME fix [TEXT]                 run the service's own fix, by its name if it has
-                                      several
+                                      custom fix
+  fix NAME fix [TEXT]                 run a custom fix of the service, by its name if
+                                      it has several
   runs NAME                           how a service runs, and what else it could be
   runs NAME auto|program FILE|service NAME|container NAME [-options "..."] [-own]
                                       say so yourself
   runs NAME [-by-itself restart|fix|off] [-log FILE]... [-no-logs]
                                       what to do by itself when it stops: start it
-                                      again, or run its own fix, with -fix-name if it
+                                      again, or run a custom fix, with -fix-name if it
                                       has several; where its logs are
-  runs NAME -fix FILE -fix-name TEXT  add a fix of its own, or change the one with that
+  runs NAME -fix FILE -fix-name TEXT  add a custom fix, or change the one with that
                                       name: the script in FILE, or - to type it
   runs NAME -no-fix [-fix-name TEXT]  remove it
   log NAME [LOG]                      the end of its log
   compose                             the Compose files that are known
-  compose FILE [-host HOST] [-use]    what a Compose file says about the services,
+  compose FILE [-host MACHINE] [-use] what a Compose file says about the services,
                                       and take that over
 
 Keys and phones
-  keys fetch [-user NAME] [-all]      read API keys from the services
+  keys fetch [-user NAME] [-all] [SERVICE...]
+                                      read API keys from the services, or only these
   keys share on|off                   let paired phones read the keys
-  pair [ADDRESS]...                   show the code to scan in Argus
-  docker [HOST on|off]                list a host's containers
+  pair [ADDRESS]...                   show the code to scan in Argus, good for one phone
+                                      and ten minutes
+  docker [MACHINE on|off]             list a machine's containers
+
+Who has access
+  access                              phones, browsers and other agents, when they were
+                                      last here, and from where
+  access rename NAME NEW
+  access remove NAME                  it is out at once
+  access browser                      a code to sign in another browser with, which may
+                                      then change things too
+  access agent NAME                   a token for another agent, or a script, that reads
+                                      this one
+  access old on|off                   whether what was paired up to version 1.6 still
+                                      gets in, with the token they all share
+  access http [ADDRESS|RANGE]...      who may connect without encryption, such as
+                                      192.168.1.20 or 192.168.1.20-29. This decides who
+                                      gets in, but hides nothing from others in the Wi-Fi
+  access http none                    nobody but this computer
+  access certificate [CERT KEY|own]   the files of a certificate of yours for browsers,
+                                      such as from mkcert, or the agent's own again
 
 Look after the agent
   backup FILE.zip                     save everything
@@ -124,6 +162,7 @@ func runCommand(cfgPath string, args []string) error {
 		"address": (*cli).address, "find": (*cli).find, "types": (*cli).types, "keys": (*cli).keys, "pair": (*cli).pair, "docker": (*cli).docker,
 		"backup": (*cli).backup, "restore": (*cli).restore, "checks": (*cli).checks, "check": (*cli).check,
 		"fixes": (*cli).fixes, "fix": (*cli).fix, "runs": (*cli).runs, "log": (*cli).log, "compose": (*cli).compose,
+		"alerts": (*cli).alerts, "access": (*cli).access, "pause": (*cli).pause, "resume": (*cli).resume, "dismiss": (*cli).dismiss,
 	}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown command %q; %w", args[0], errUsage)
@@ -187,7 +226,7 @@ func (c *cli) status(_ []string) error {
 	if err != nil {
 		return err
 	}
-	rows := [][]string{{"HOST", "STATE", "CPU", "RAM", "FULLEST DISK", "UP"}}
+	rows := [][]string{{"MACHINE", "STATE", "CPU", "RAM", "FULLEST DISK", "UP"}}
 	for _, h := range st.Hosts {
 		row := []string{h.Name, h.Level.String(), "-", "-", "-", "-"}
 		if h.CPU != nil {
@@ -229,6 +268,15 @@ func (c *cli) status(_ []string) error {
 	if len(st.Problems) == 0 {
 		c.say("No problems.")
 	}
+	for _, w := range st.Worth {
+		c.say("Worth a look: %s", w)
+	}
+	for _, p := range st.Paused {
+		c.say("%s is paused until %s.", p.Name, p.Until.Local().Format("15:04"))
+	}
+	if st.Update != "" {
+		c.say("Version %s is out: argus-agent update", st.Update)
+	}
 	return nil
 }
 
@@ -247,7 +295,7 @@ func (c *cli) services(args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(l.Services)
 	}
-	rows := [][]string{{"SERVICE", "STATE", "HOST", "ADDRESS", "KEY", "24H", "30D"}}
+	rows := [][]string{{"SERVICE", "STATE", "MACHINE", "ADDRESS", "KEY", "24H", "30D"}}
 	for _, s := range l.Services {
 		state, key, day, month := "checking", "", "-", "-"
 		if s.Status != nil {
@@ -280,7 +328,7 @@ func (c *cli) hosts(_ []string) error {
 	if err != nil {
 		return err
 	}
-	rows := [][]string{{"HOST", "PRIORITY", "ADDRESS", "LABEL"}}
+	rows := [][]string{{"MACHINE", "PRIORITY", "ADDRESS", "LABEL"}}
 	for _, h := range l.Hosts {
 		name := h.Name
 		for i, a := range h.Addresses {
@@ -312,6 +360,7 @@ func (c *cli) service(args []string) error {
 	name, kind, host := fs.String("name", "", ""), fs.String("type", "", ""), fs.String("host", "", "")
 	scheme, path, port := fs.String("scheme", "", ""), fs.String("path", "", ""), fs.Int("port", 0, "")
 	askKey, noKey := fs.Bool("key", false, ""), fs.Bool("no-key", false, "")
+	errorsAre := fs.String("server-errors", "", "")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -362,7 +411,14 @@ func (c *cli) service(args []string) error {
 		}
 		s.Host = h.ID
 	}
-	body := map[string]any{"name": s.Name, "type": s.Type, "host": s.Host, "scheme": s.Scheme, "port": s.Port, "path": s.Path, "keepKey": s.KeepKey}
+	body := map[string]any{"name": s.Name, "type": s.Type, "host": s.Host, "scheme": s.Scheme, "port": s.Port, "path": s.Path, "keepKey": s.KeepKey, "anyAnswer": s.AnyAnswer}
+	switch *errorsAre {
+	case "":
+	case "up", "down":
+		body["anyAnswer"] = *errorsAre == "up"
+	default:
+		return fmt.Errorf("say up or down after -server-errors, not %q", *errorsAre)
+	}
 	switch {
 	case *noKey:
 		body["apiKey"] = ""
@@ -492,7 +548,7 @@ func (c *cli) find(args []string) error {
 		c.say("Nothing new was found.")
 		return nil
 	}
-	rows := [][]string{{"NAME", "TYPE", "HOST", "PORT"}}
+	rows := [][]string{{"NAME", "TYPE", "MACHINE", "PORT"}}
 	for _, s := range found.Services {
 		rows = append(rows, []string{s.Name, s.Type, l.hostName(s.Host), strconv.Itoa(s.Port)})
 		if *add {
@@ -540,8 +596,17 @@ func (c *cli) keys(args []string) error {
 	}
 	fs := options("keys")
 	user, all := fs.String("user", "", ""), fs.Bool("all", false, "")
-	if _, err := parse(fs, args); err != nil {
+	names, err := parse(fs, args)
+	if err != nil {
 		return err
+	}
+	var only []string
+	for _, n := range names {
+		id, err := c.serviceID(n)
+		if err != nil {
+			return err
+		}
+		only = append(only, id)
 	}
 	password := ""
 	if *user != "" {
@@ -550,7 +615,7 @@ func (c *cli) keys(args []string) error {
 		}
 	}
 	var res struct{ Results []services.KeyResult }
-	if err := c.c.do("POST", "/v1/keys/fetch", map[string]any{"user": *user, "password": password, "onlyMissing": !*all}, &res); err != nil {
+	if err := c.c.do("POST", "/v1/keys/fetch", map[string]any{"user": *user, "password": password, "onlyMissing": !*all && only == nil, "services": only}, &res); err != nil {
 		return err
 	}
 	if len(res.Results) == 0 {
@@ -587,7 +652,7 @@ func (c *cli) docker(args []string) error {
 	default:
 		return errUsage
 	}
-	rows := [][]string{{"HOST", "CONTAINERS"}}
+	rows := [][]string{{"MACHINE", "CONTAINERS"}}
 	for _, h := range state.Hosts {
 		text := "off"
 		if h.On {
@@ -611,7 +676,10 @@ func (c *cli) pair(args []string) error {
 			return errors.New("the agent only listens on this computer; add its LAN address to listen in " + c.cfgPath)
 		}
 	}
-	var code struct{ Link string }
+	var code struct {
+		Link  string
+		Until time.Time
+	}
 	if err := c.c.do("POST", "/v1/pairing", map[string]any{"addresses": args}, &code); err != nil {
 		return err
 	}
@@ -619,7 +687,7 @@ func (c *cli) pair(args []string) error {
 	if err != nil {
 		return err
 	}
-	c.say("%s\nIn Argus: Settings, Scan agent code. Anyone who scans this can read the agent.\nIt covers %s.", art, strings.Join(args, ", "))
+	c.say("%s\nIn Argus: Settings, Scan agent code. It lets one phone in, until %s.\nIt covers %s.", art, code.Until.Local().Format("15:04"), strings.Join(args, ", "))
 	return nil
 }
 

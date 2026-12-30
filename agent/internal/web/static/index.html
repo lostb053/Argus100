@@ -3,43 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>Argus Agent</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 <script src="/services.js" defer></script>
+<script src="/access.js" defer></script>
+<script src="/watch.js" defer></script>
+<script src="/machines.js" defer></script>
+<script src="/past.js" defer></script>
 </head>
 <body>
 <header class="top">
   <div class="top-row">
     <h1 class="title"><img class="logo" src="/icon.svg" alt="" width="28" height="28">Argus Agent</h1>
-    <button id="forget" class="ghost" type="button" hidden>Forget token</button>
+    <button id="forget" class="ghost" type="button" hidden>Sign out</button>
   </div>
   <div class="badges" id="badges" aria-live="polite"></div>
   <ul class="problems" id="problems"></ul>
   <nav id="tabs" class="tabs" aria-label="Sections" hidden>
     <a href="#overview">Overview</a>
     <a href="#services">Services</a>
+    <a href="#checks" class="manage">Checks</a>
     <a href="#reliability">Reliability</a>
+    <a href="#access" class="manage">Access</a>
     <a href="#settings">Settings</a>
   </nav>
 </header>
 
 <main>
   <section id="login" class="panel login" hidden>
-    <h2>Enter the agent's token</h2>
-    <p class="muted">It is the <code>token</code> in the agent's <code>config.yaml</code>, or the <code>ARGUS_AGENT_TOKEN</code> variable. It is kept in this browser only.</p>
+    <h2>Sign in</h2>
+    <p class="muted">With a code: on the agent's own computer open Access and choose "Sign in another browser", or run <code>argus-agent access browser</code>. The agent's <code>token</code> from its <code>config.yaml</code> works too, and lets this browser look but not change anything.</p>
     <form id="login-form">
-      <label for="token" class="sr-only">Token</label>
-      <input id="token" type="password" autocomplete="current-password" placeholder="Token" required minlength="16">
-      <button type="submit" class="primary">Show status</button>
+      <label for="token" class="sr-only">Code or token</label>
+      <input id="token" type="password" autocomplete="off" placeholder="Code or token" required>
+      <button type="submit" class="primary">Sign in</button>
     </form>
     <p id="login-error" class="error" role="alert"></p>
   </section>
 
+  <section id="past-section" data-view="overview" hidden>
+    <div class="section-title"><span class="marker"></span><h2>Looking back</h2><span id="past-at" class="count" aria-live="polite"></span></div>
+    <div class="panel past">
+      <div class="past-row">
+        <button id="past-play" class="ghost" type="button">Play</button>
+        <button id="past-now" class="ghost" type="button" hidden>Back to now</button>
+        <span class="spacer"></span>
+        <label for="past-range" class="sr-only">How far back</label>
+        <select id="past-range"><option value="24">Day</option><option value="168">Week</option><option value="720">Month</option></select>
+      </div>
+      <div id="wave" class="wave" aria-hidden="true"></div>
+      <div id="marks" class="marks" aria-hidden="true"></div>
+      <input id="knob" type="range" min="0" max="1" value="1" aria-label="Look back">
+      <div class="past-row muted small"><span id="past-from"></span><span class="spacer"></span><span>Now</span></div>
+    </div>
+    <article id="was" class="panel" hidden></article>
+    <details class="panel happenings"><summary>What happened <span id="happening-count" class="count"></span></summary>
+      <div id="happenings"></div>
+      <button id="happenings-more" class="ghost" type="button" hidden></button>
+    </details>
+  </section>
+
   <section id="hosts-section" data-view="overview" hidden>
-    <div class="section-title"><span class="marker"></span><h2>Hosts</h2><span id="host-count" class="count"></span></div>
+    <div class="section-title"><span class="marker"></span><h2>Machines</h2><span id="host-count" class="count"></span></div>
+    <div class="toolbar manage"><button id="add-machine" class="ghost" type="button" hidden>Add a machine</button></div>
     <div id="hosts" class="grid"></div>
   </section>
 
@@ -55,23 +84,61 @@
       <button id="add-service" class="primary" type="button">Add service</button>
       <button id="discover" class="ghost" type="button">Find services</button>
       <button id="fetch-keys" class="ghost" type="button">Fetch API keys</button>
+      <button id="compose" class="ghost" type="button">Fill in from a Compose file</button>
     </div>
     <div id="services"></div>
   </section>
 
+  <section id="checks-section" data-view="checks" hidden>
+    <div class="manage">
+      <div class="section-title"><span class="marker"></span><h2>Checks</h2><span id="check-count" class="count"></span></div>
+      <p class="muted">For what goes wrong without a sound.</p>
+      <div class="toolbar"><button id="add-check" class="primary" type="button">Add a check</button></div>
+      <div id="checks" class="grid"></div>
+    </div>
+  </section>
+
+  <section id="access-section" data-view="access" hidden>
+    <div class="manage">
+      <div class="section-title"><span class="marker"></span><h2>Who has access</h2><span id="login-count" class="count"></span></div>
+      <div class="toolbar">
+        <button id="access-pair" class="primary" type="button">Pair a phone</button>
+        <button id="access-browser" class="ghost" type="button">Sign in another browser</button>
+        <button id="access-agent" class="ghost" type="button">Token for another agent</button>
+      </div>
+      <div id="logins" class="grid wide"></div>
+      <div class="section-title"><span class="marker"></span><h2>Connections</h2></div>
+      <div class="grid wide">
+        <article id="networks-card" class="panel setting" hidden>
+          <h3>Networks</h3>
+          <p>Where other devices can reach the agent.</p>
+          <div id="networks" class="list"></div>
+          <button id="networks-edit" class="ghost" type="button">Choose</button>
+        </article>
+        <article class="panel setting">
+          <h3>Allowed without encryption</h3>
+          <p>Everyone else needs HTTPS. The Argus app always uses it.</p>
+          <div id="plain" class="list"></div>
+          <button id="plain-edit" class="ghost" type="button">Change</button>
+        </article>
+        <article class="panel setting">
+          <h3>Certificate</h3>
+          <p id="certificate"></p>
+          <p>Fingerprint of the agent's own: <code id="fingerprint"></code></p>
+          <button id="certificate-edit" class="ghost" type="button">Use your own</button>
+        </article>
+      </div>
+    </div>
+  </section>
+
   <section id="settings-section" data-view="settings" hidden>
-    <p id="read-only" class="panel note" hidden>You are viewing this from another device. To change services, keys or pairing, open this page on the agent's own computer.</p>
+    <p id="read-only" class="panel note" hidden>This browser may look, but not change anything. To change things from here, sign out and sign in again with a code from the agent's own computer.</p>
     <div class="manage">
       <div class="section-title"><span class="marker"></span><h2>Argus app</h2></div>
       <div class="grid wide">
         <article class="panel setting">
-          <h3>Pair a phone</h3>
-          <p>Shows a QR code to scan in Argus under Settings. Argus then takes over the services below from this one agent.</p>
-          <button id="pair" class="primary" type="button">Show pairing code</button>
-        </article>
-        <article class="panel setting">
-          <h3 id="share-title">Share keys</h3>
-          <p>Paired phones can read the API keys stored here, and the SSH keys this agent logs in with. They travel encrypted with a secret that only the pairing code holds.</p>
+          <h3 id="share-title">Share keys and SSH logins</h3>
+          <p>Paired phones can read the API keys stored here, encrypted for each phone. They can also log in over SSH to the machines this agent logs in to, each with a key of its own that is taken off again when you remove the phone.</p>
           <label class="switch"><input id="share" type="checkbox" role="switch" aria-labelledby="share-title"><span id="share-state">Off</span></label>
         </article>
         <article id="drive-reader-card" class="panel setting" hidden>
@@ -81,12 +148,23 @@
         </article>
         <article id="docker-card" class="panel setting" hidden>
           <h3>Docker containers</h3>
-          <p>List a host's containers here and in Argus, with their state, ports, CPU and memory. Off until you ask for it.</p>
+          <p>List a machine's containers here and in Argus, with their state, ports, CPU and memory. Off until you ask for it.</p>
           <div id="docker-hosts"></div>
+        </article>
+        <article id="fixes-card" class="panel setting" hidden>
+          <h3 id="fixes-title">Restart what stopped</h3>
+          <p>Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service. <span id="fixes-text"></span></p>
+          <label class="switch"><input id="fixes-on" type="checkbox" role="switch" aria-labelledby="fixes-title"><span id="fixes-state">Off</span></label>
+          <div class="row below"><button id="fixes-can" class="ghost" type="button">What it can start</button><button id="fixes-custom" class="ghost" type="button">Custom fixes</button></div>
+        </article>
+        <article class="panel setting">
+          <h3>Alerts</h3>
+          <p>Optional. The agent can write to you when something breaks and when it is well again, wherever you are. The app on your phone looks by itself and needs none of this.</p>
+          <div id="alerts"></div>
         </article>
         <article class="panel setting">
           <h3>Import from Argus</h3>
-          <p>In Argus, choose Settings, Export backup, and open that file here. Hosts, services and keys are copied. SSH logins are not.</p>
+          <p>In the Argus app, choose Settings, Export backup, and open that file here. Machines, services and keys are copied. SSH logins are not.</p>
           <button id="import" class="ghost" type="button">Import a backup</button>
         </article>
         <article class="panel setting">
@@ -96,13 +174,14 @@
         </article>
         <article class="panel setting">
           <h3>Updates</h3>
-          <p id="update-text">Looks on GitHub for a newer version. Nothing is checked or installed unless you ask.</p>
+          <p id="update-text">Looks on GitHub for a newer version. Nothing is installed unless you ask.</p>
           <button id="update" class="ghost" type="button">Check for updates</button>
+          <label id="daily-row" class="switch" hidden><input id="daily" type="checkbox" role="switch">Look once a day by itself</label>
         </article>
       </div>
     </div>
-    <div class="section-title"><span class="marker"></span><h2>Service hosts</h2><span id="service-host-count" class="count"></span></div>
-    <div class="toolbar manage"><button id="add-host" class="ghost" type="button">Add host</button></div>
+    <div class="section-title"><span class="marker"></span><h2>Where services run</h2><span id="service-host-count" class="count"></span></div>
+    <div class="toolbar manage"><button id="add-host" class="ghost" type="button">Add machine</button></div>
     <div id="service-hosts" class="grid"></div>
   </section>
 </main>

@@ -52,11 +52,12 @@ func TestNewest(t *testing.T) {
 	put(t, filepath.Join(dir, "2026-01", "old.zip"), "x", 50*time.Hour)
 	put(t, filepath.Join(dir, "2026-02", "the newest one.zip"), "x", 5*time.Hour)
 	put(t, filepath.Join(dir, "2026-02", "failed.zip"), "", time.Minute)
+	put(t, filepath.Join(dir, "2026-02", "from the future.zip"), "x", -90*24*time.Hour)
 	put(t, filepath.Join(dir, "zz.txt"), "x", 80*time.Hour)
 	for name, newest := range lookers(t) {
 		t.Run(name, func(t *testing.T) {
 			f, err := newest(dir, time.Now())
-			if err != nil || f == nil || f.Name != "the newest one.zip" {
+			if err != nil || f == nil || f.Name != "the newest one.zip" || f.Size != 1 {
 				t.Fatalf("got %v, %v", f, err)
 			}
 			if age := time.Since(f.Modified); age < 5*time.Hour-time.Minute || age > 5*time.Hour+time.Minute {
@@ -102,11 +103,11 @@ func TestParseNewest(t *testing.T) {
 		err  string
 	}{
 		// The other machine's clock is an hour behind.
-		{"now 1996400\nexit 0\n1996300 /srv/backup/a b.tar\n\n", "a b.tar", 100 * time.Second, ""},
-		{"now 1996400\nexit 1\n1996300 /srv/backup/a.tar\nfind: '/srv/backup/lost+found': Permission denied\n", "a.tar", 100 * time.Second, ""},
+		{"now 1996400\nexit 0\n1996300 7 /srv/backup/a b.tar\n\n", "a b.tar", 100 * time.Second, ""},
+		{"now 1996400\nexit 1\n1996300 7 /srv/backup/a.tar\nfind: '/srv/backup/lost+found': Permission denied\n", "a.tar", 100 * time.Second, ""},
 		{"now 1996400\nexit 1\n\nfind: '/root/backup': Permission denied\n", "", 0, ErrDenied.Error()},
 		{"now 1996400\nexit 1\n\nfind: unrecognized: -exec\n", "", 0, "find: unrecognized: -exec"},
-		{"now 1996400\nexit 124\n1996300 /srv/backup/a.tar\n\n", "a.tar", 100 * time.Second, ErrTooMany.Error()},
+		{"now 1996400\nexit 124\n1996300 7 /srv/backup/a.tar\n\n", "a.tar", 100 * time.Second, ErrTooMany.Error()},
 		{"now 1996400\nexit missing\n", "", 0, ErrNoFolder.Error()},
 		{"now 1996400\nexit 0\n\n\n", "", 0, ""},
 		{"", "", 0, `unexpected answer ""`},

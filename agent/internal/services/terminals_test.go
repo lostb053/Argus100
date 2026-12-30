@@ -1,7 +1,6 @@
 package services
 
 import (
-	"os"
 	"reflect"
 	"testing"
 )
@@ -30,16 +29,5 @@ func TestTerminals(t *testing.T) {
 	}
 	if _, none := Terminals(nil, nil); none == nil {
 		t.Error("no logins should give an empty list, not null")
-	}
-}
-
-func TestLoginKeys(t *testing.T) {
-	got := loginKeys([]Login{
-		{Name: "none"},
-		{Name: "ok", Key: func() ([]byte, error) { return []byte("PRIVATE"), nil }},
-		{Name: "gone", Key: func() ([]byte, error) { return nil, os.ErrNotExist }},
-	})
-	if want := map[string]string{"ssh:ssh-2": "PRIVATE"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v", got)
 	}
 }

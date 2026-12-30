@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/config"
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/sealed"
 )
@@ -288,8 +289,7 @@ func moveAway(path, folder string) error {
 	return err
 }
 
-// replaceConfig keeps a copy of the old config. It writes into the same file,
-// which keeps its owner and mode.
+// replaceConfig keeps a copy of the old config.
 func replaceConfig(from, to, previous string) error {
 	fresh, err := os.ReadFile(from) //nolint:gosec // written by Stage
 	if err != nil {
@@ -302,7 +302,7 @@ func replaceConfig(from, to, previous string) error {
 	if err := os.WriteFile(filepath.Join(previous, configFile), old, 0o600); err != nil { //nolint:gosec // in the data folder
 		return err
 	}
-	if err := os.WriteFile(to, fresh, 0o600); err != nil { //nolint:gosec // the agent's own config
+	if err := config.Save(to, fresh); err != nil {
 		return err
 	}
 	return os.Remove(from)

@@ -24,7 +24,6 @@ import com.lostb053.argus.net.Outcome
 import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.Way
 import com.lostb053.argus.net.WifiInfo
-import com.lostb053.argus.ui.startText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,7 +58,7 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
 
     /** That it is back has been said, so the next round doesn't say it again. */
     private fun forget(store: Store, fix: Fix) {
-        store.saveHealth(store.lastHealth() - fix.id)
+        store.saveProblems(store.lastProblems() - fix.id)
         val catalog = AgentServices.fromCache(store.agentCache)[fix.agent] ?: return
         val mine = AgentServices.twins(store.load(), catalog).filterValues { "${Eye.SERVICE}:$it" == fix.key }.keys
         if (mine.isNotEmpty()) store.saveStates(store.lastStates() + mine.associateWith { true })
@@ -100,7 +99,7 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
 
         /** What the buttons for these say: which one is meant goes without saying when there is only one. */
         fun labels(fixes: List<Fix>): List<Pair<String, Fix>> = fixes.map { f ->
-            (if (fixes.size == 1) startText(f.way) else (if (f.way == Way.RESTART) "Restart " else "Start ") + f.name) to f
+            (if (fixes.size == 1) "Restart" else "Restart ${f.name}") to f
         }
 
         private fun starting(ctx: Context, fix: Fix) = AlertWorker.builder(ctx, "Starting ${fix.name}…", "This can take a minute.")

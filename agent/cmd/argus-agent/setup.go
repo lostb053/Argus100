@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/lostb053/Argus100/agent/internal/api"
@@ -27,7 +26,7 @@ func (a *agent) setup() api.Setup {
 }
 
 func (a *agent) setupState() (api.State, error) {
-	st := api.State{Listen: a.cfg.Listen, Network: reachable(a.cfg.Listen), Config: a.cfgPath, Data: a.dataDir, Machines: []api.Machine{}}
+	st := api.State{Listen: a.cfg.Listen, Network: reachable(a.cfg.Listen), Networks: a.networks(), Config: a.cfgPath, Data: a.dataDir, Machines: []api.Machine{}}
 	if f, err := os.OpenFile(a.cfgPath, os.O_WRONLY, 0); err == nil {
 		st.Writable = f.Close() == nil
 	}
@@ -60,18 +59,6 @@ func reachable(listen []string) bool {
 	})
 }
 
-func (a *agent) setNetwork(on bool) error {
-	port := strconv.Itoa(config.DefaultPort)
-	if _, p, err := net.SplitHostPort(a.cfg.Listen[0]); err == nil {
-		port = p
-	}
-	host := "127.0.0.1"
-	if on {
-		host = "0.0.0.0"
-	}
-	return a.editConfig(func(raw []byte) ([]byte, error) { return config.SetListen(raw, []string{net.JoinHostPort(host, port)}) })
-}
-
 func (a *agent) setAutostart(on bool) error {
 	if !a.canAutostart {
 		return errors.New("only the tray app starts at sign-in")
@@ -89,7 +76,7 @@ func (a *agent) editConfig(edit func(raw []byte) ([]byte, error)) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(a.cfgPath, changed, 0o600); err != nil {
+	if err := config.Save(a.cfgPath, changed); err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return fmt.Errorf("the agent may not change %s; edit it as root and restart the agent", a.cfgPath)
 		}
@@ -169,7 +156,23 @@ func (a *agent) putMachine(m api.MachineChange) error {
 			return err
 		}
 	}
-	return a.editConfig(func(raw []byte) ([]byte, error) { return config.PutHost(raw, h) })
+	to := strings.TrimSpace(m.Rename)
+	if to == "" || to == m.Name {
+		return a.editConfig(func(raw []byte) ([]byte, error) { return config.PutHost(raw, h) })
+	}
+	if a.machine(to) != nil {
+		return fmt.Errorf("there is a machine called %s already", to)
+	}
+	if err := a.db.Planned(data.Rename{From: m.Name, To: to}); err != nil {
+		return err
+	}
+	return a.editConfig(func(raw []byte) ([]byte, error) {
+		raw, err := config.PutHost(raw, h)
+		if err != nil {
+			return nil, err
+		}
+		return config.RenameHost(raw, m.Name, to)
+	})
 }
 
 func defaultKnownHosts() string {

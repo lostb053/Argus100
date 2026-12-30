@@ -35,9 +35,10 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** The dashboard's "Checks" section: a title with how many are fine, then a card for each. */
-internal fun LazyGridScope.checkSection(checks: List<Check>, title: @Composable (String, String) -> Unit, onOpen: (Check) -> Unit) {
+internal fun LazyGridScope.checkSection(checks: List<Check>, folded: Boolean, title: @Composable (String) -> Unit, onOpen: (Check) -> Unit) {
     if (checks.isEmpty()) return
-    item(span = { GridItemSpan(maxLineSpan) }, key = "checks") { title("Checks", "${checks.count { it.level == Level.OK }}/${checks.size}") }
+    item(span = { GridItemSpan(maxLineSpan) }, key = "checks") { title("${checks.count { it.level == Level.OK }}/${checks.size}") }
+    if (folded) return
     items(checks, key = { it.key }) { c -> CheckCard(c) { onOpen(c) } }
 }
 

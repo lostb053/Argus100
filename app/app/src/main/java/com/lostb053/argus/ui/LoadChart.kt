@@ -42,10 +42,6 @@ import kotlin.math.abs
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
-// The app's sky blue and sea green, moved apart: as thin lines the originals look too much alike.
-private val CpuColor = Color(0xFF3987E5)
-private val RamColor = Color(0xFF22B08F)
-
 /** CPU and memory over the last day, from 0 to 100 percent. Tap it to read one moment. */
 @Composable
 internal fun LoadChart(h: LoadHistory, modifier: Modifier = Modifier) {
@@ -54,8 +50,8 @@ internal fun LoadChart(h: LoadHistory, modifier: Modifier = Modifier) {
     val summary = "Last 24 hours: CPU ${h.points.map { it.cpu }.average().toInt()} percent, RAM ${h.points.map { it.memory }.average().toInt()} percent on average"
     Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = summary }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Key(CpuColor, "CPU", picked?.cpu)
-            Key(RamColor, "RAM", picked?.memory)
+            Key(Tok.Cpu, "CPU", picked?.cpu)
+            Key(Tok.Ram, "RAM", picked?.memory)
             Spacer(Modifier.weight(1f))
             Text(
                 picked?.let { clock.format(Instant.ofEpochSecond(it.at).atZone(ZoneId.systemDefault())) } ?: "last 24 hours",
@@ -70,12 +66,12 @@ internal fun LoadChart(h: LoadHistory, modifier: Modifier = Modifier) {
             },
         ) {
             listOf(0f, 0.5f, 1f).forEach { y -> drawLine(Tok.Hairline, Offset(0f, size.height * y), Offset(size.width, size.height * y), 1.dp.toPx()) }
-            line(h, RamColor) { it.memory }
-            line(h, CpuColor) { it.cpu }
+            line(h, Tok.Ram) { it.memory }
+            line(h, Tok.Cpu) { it.cpu }
             picked?.let { p ->
                 val at = x(h, p)
                 drawLine(Tok.InkTertiary, Offset(at, 0f), Offset(at, size.height), 1.dp.toPx())
-                listOf(p.memory to RamColor, p.cpu to CpuColor).forEach { (v, color) ->
+                listOf(p.memory to Tok.Ram, p.cpu to Tok.Cpu).forEach { (v, color) ->
                     drawCircle(Tok.Surface1, 6.dp.toPx(), Offset(at, y(v)))
                     drawCircle(color, 4.dp.toPx(), Offset(at, y(v)))
                 }

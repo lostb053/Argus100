@@ -99,7 +99,9 @@ function hostCard(h) {
       el("span", { class: "host-name" }, h.name),
       routeBadges(h),
       el("span", { class: "spacer" }),
-      info.uptimeSec ? el("span", { class: "uptime" }, `up ${uptime(info.uptimeSec)}`) : null),
+      info.uptimeSec ? el("span", { class: "uptime" }, `up ${uptime(info.uptimeSec)}`) : null,
+      pauseButton(`machine:${h.name}`, h.name),
+      catalog.canManage && setup ? button("Edit", "ghost small", () => machineDialog(h.name), `Edit ${h.name}`) : null),
     sub ? el("p", { class: "sub" }, sub) : null,
     meters.length ? el("div", { class: "meters" }, meters) : null,
     driveList(h),
@@ -144,23 +146,20 @@ function unitList(h) {
   return box;
 }
 
-function driveState(d) {
-  if (d.passed === undefined) return "";
-  if (!d.passed) return "down";
-  return d.pending || d.uncorrectable || d.wearPercent >= CRIT ? "warn" : "ok";
-}
+// The agent's word for how something is, as the class that colours it.
+const levelClass = (l) => ({ ok: "ok", warn: "warn", crit: "down", down: "down" }[l] || "");
 
 function driveFacts(d) {
   if (d.error) return d.error;
-  const count = (n, text) => (n ? `${n} ${text}` : null);
+  const some = (n, text) => (n ? `${n} ${text}` : null);
   return [
     d.passed === undefined ? null : d.passed ? "passed" : "FAILING",
     d.tempC ? `${d.tempC} °C` : null,
     d.wearPercent === undefined ? null : `${d.wearPercent}% worn`,
     d.powerOnHours ? `${uptime(d.powerOnHours * 3600)} on` : null,
-    count(d.pending, "unreadable sectors"),
-    count(d.uncorrectable, "uncorrectable errors"),
-    count(d.reallocated, "replaced sectors"),
+    some(d.pending, "unreadable sectors"),
+    some(d.uncorrectable, "uncorrectable errors"),
+    some(d.reallocated, "replaced sectors"),
     d.asleep ? "asleep" : null,
   ].filter(Boolean).join(" · ");
 }
@@ -170,7 +169,7 @@ function driveList(h) {
   if (!drives.length && !h.drivesError) return null;
   return el("div", { class: "drives" },
     el("h3", {}, "Drive health"),
-    drives.map((d) => el("div", { class: `drive ${driveState(d)}` },
+    drives.map((d) => el("div", { class: `drive ${levelClass(d.level)}` },
       el("span", { class: "dot" }),
       el("div", {},
         el("div", { class: "drive-name" }, d.model || d.device, d.type ? el("span", { class: "muted" }, ` ${d.type}`) : null),
@@ -179,9 +178,9 @@ function driveList(h) {
 }
 
 const KIND_TEXT = {
-  unreachable: "host or network unreachable",
+  unreachable: "machine or network unreachable",
   refused: "port refused",
-  hostkey: "host key changed",
+  hostkey: "SSH host key changed",
   auth: "key or token not accepted",
   handshake: "SSH setup failed",
   dropped: "connection dropped",
@@ -192,10 +191,6 @@ const KIND_TEXT = {
 
 function duration(sec) {
   return sec < 60 ? `${sec}s` : uptime(sec);
-}
-
-function successLevel(pct) {
-  return pct >= 99.5 ? "" : pct >= 95 ? "warn" : "crit";
 }
 
 // Rows of [label, value of each window]; rows that are zero everywhere are left out.
@@ -213,7 +208,7 @@ function reliabilityTable(windows, ssh) {
     el("thead", {}, el("tr", {}, el("td", {}), windows.map((w) => el("th", { scope: "col" }, w.name)))),
     el("tbody", {},
       el("tr", {}, el("th", { scope: "row" }, "Success"),
-        windows.map((w) => el("td", { class: `big ${w.polls ? successLevel(w.successPercent) : ""}` }, w.polls ? `${w.successPercent}%` : "–"))),
+        windows.map((w) => el("td", { class: `big ${levelClass(w.level)}` }, w.polls ? `${w.successPercent}%` : "–"))),
       rows.map(([label, , show]) => el("tr", {}, el("th", { scope: "row" }, label), windows.map((w) => el("td", {}, String(show(w))))))));
 }
 
@@ -272,6 +267,74 @@ function showView() {
   }
 }
 
+// What is left alone for now, as in the status.
+let paused = [];
+
+function renderProblems(problems) {
+  const list = $("#problems");
+  // The buttons stay as they are unless something changed, to keep the focus.
+  const now = JSON.stringify([problems, paused, catalog.canManage, [...restarts]]);
+  if (list.dataset.shown === now) return;
+  list.dataset.shown = now;
+  list.replaceChildren(
+    ...problems.map((p) => el("li", { class: p.level }, el("span", {}, p.text),
+      restartButton(p),
+      p.dismiss && catalog.canManage ? button("Dismiss", "ghost small", () => change("/v1/dismiss", { key: p.key }), `Dismiss: ${p.text}`) : null)),
+    ...paused.map((p) => el("li", { class: "muted" }, el("span", {}, `${p.name} is paused until ${clock(p.until)}`),
+      catalog.canManage ? button("Resume", "ghost small", () => change("/v1/pauses", { key: p.key, minutes: 0 }), `Resume ${p.name}`) : null)));
+}
+
+// What the agent was asked to restart, and how that went.
+const restarts = new Map();
+
+function restartButton(p) {
+  const said = restarts.get(p.key);
+  if (p.fix === "busy" || said === "") return el("span", { class: "muted" }, "Restarting…");
+  return [said ? el("span", { class: "muted" }, said) : null,
+    p.fix && catalog.canManage ? button(said ? "Try again" : "Restart", "ghost small", () => void restart(p), `Restart: ${p.text}`) : null];
+}
+
+async function restart(p) {
+  restarts.set(p.key, "");
+  void load();
+  try {
+    await api("POST", "/v1/fix", { key: p.key });
+    restarts.delete(p.key);
+  } catch (e) { restarts.set(p.key, e.message); }
+  await load();
+}
+
+function clock(time) {
+  return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+async function change(path, body) {
+  try { await api("POST", path, body); } catch (e) { alert(e.message); }
+  await load();
+}
+
+function pauseButton(key, name) {
+  if (!catalog.canManage || paused.some((p) => p.key === key)) return null;
+  return button("Pause", "ghost small", () => pauseDialog(key, name), `Pause ${name}`);
+}
+
+function pauseDialog(key, name) {
+  const minutes = select([["60", "One hour"], ["240", "4 hours"], ["480", "8 hours"], ["1440", "24 hours"]], "60");
+  openDialog({
+    title: `Pause ${name}`,
+    content: [el("p", { class: "hint" }, "For when you work on it. Argus says nothing about it and starts nothing again until then."), field("For", minutes)],
+    save: "Pause",
+    onSave: async () => {
+      await api("POST", "/v1/pauses", { key, minutes: Number(minutes.value) });
+      void load();
+    },
+  });
+}
+
+function count(n, one, many) {
+  return n === 1 ? `1 ${one}` : `${n} ${many || `${one}s`}`;
+}
+
 function badge(text, cls) {
   return el("span", { class: `badge ${cls || ""}` }, text);
 }
@@ -280,13 +343,17 @@ function render(status) {
   const hosts = status.hosts || [];
   const problems = status.problems.length;
   const healthy = hosts.filter((h) => hostState(h) === "ok").length;
-  $("#badges").replaceChildren(
+  const worth = status.worth || [];
+  $("#badges").replaceChildren(...[
     hosts.length === 0 ? badge("Collecting…") :
-      problems === 0 ? badge(`All ${hosts.length} healthy`, healthy === hosts.length ? "ok" : "warn") :
-        badge(`${problems} issue${problems === 1 ? "" : "s"} · ${healthy}/${hosts.length} healthy`, "bad"),
+      problems ? badge(`${count(problems, "thing needs", "things need")} attention`, "bad") :
+        worth.length ? worth.map((w) => badge(w, "warn")) :
+          badge(`All is well on ${count(hosts.length, "machine")}`, healthy === hosts.length ? "ok" : ""),
     badge(`v${status.agent.version}`),
-    badge(`updated ${new Date().toLocaleTimeString()}`));
-  $("#problems").replaceChildren(...status.problems.map((p) => el("li", { class: p.level }, p.text)));
+    status.update ? badge(`${status.update} is out`, "sky") : "",
+    badge(`updated ${new Date().toLocaleTimeString()}`)].flat());
+  paused = status.paused || [];
+  renderProblems(status.problems);
   $("#host-count").textContent = `${healthy}/${hosts.length}`;
   $("#hosts").replaceChildren(...hosts.map(hostCard));
   $("#login").hidden = true;
@@ -304,6 +371,7 @@ function showLogin(message) {
   $("#forget").hidden = true;
   $("#badges").replaceChildren();
   $("#problems").replaceChildren();
+  delete $("#problems").dataset.shown;
   $("#login-error").textContent = message || "";
   $("#token").focus();
 }
@@ -319,6 +387,23 @@ function initialToken() {
   return localStorage.getItem(STORE_KEY);
 }
 
+// enter signs in and starts. Without a connection it starts too, and says so.
+async function enter(typed) {
+  try {
+    token = await signIn(typed);
+    localStorage.setItem(STORE_KEY, token);
+  } catch (e) {
+    if (!(e instanceof TypeError)) { // the agent answered, and said no
+      localStorage.removeItem(STORE_KEY);
+      token = null;
+      showLogin(e.message);
+      return;
+    }
+    token = typed;
+  }
+  start();
+}
+
 async function load() {
   if (!token) { showLogin(); return; }
   try {
@@ -326,7 +411,7 @@ async function load() {
     if (r.status === 401) {
       localStorage.removeItem(STORE_KEY);
       token = null;
-      showLogin("That token was refused.");
+      showLogin("This browser was signed out. Its access was removed, or the token changed.");
       return;
     }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -344,7 +429,7 @@ function stop() {
 function start() {
   stop();
   // load() reports its own errors, so its promise is deliberately not awaited.
-  const refresh = () => { void load(); void loadServices(); };
+  const refresh = () => { void load(); void loadServices(); void loadPast(); };
   refresh();
   timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
   void loadReliability();
@@ -352,21 +437,21 @@ function start() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  token = initialToken();
   $("#login-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    token = $("#token").value.trim();
-    localStorage.setItem(STORE_KEY, token);
+    const typed = $("#token").value.trim();
     $("#token").value = "";
-    start();
+    void enter(typed);
   });
-  $("#forget").addEventListener("click", () => {
+  $("#forget").addEventListener("click", async () => {
+    stop();
+    await signOut();
     localStorage.removeItem(STORE_KEY);
     token = null;
-    stop();
     showLogin();
   });
   window.addEventListener("hashchange", showView);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && token) void load(); });
-  start();
+  const saved = initialToken();
+  if (saved) void enter(saved); else showLogin();
 });

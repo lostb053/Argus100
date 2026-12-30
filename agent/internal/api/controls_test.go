@@ -61,7 +61,7 @@ func TestControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(staticSource{}, Logs{}, Services{Store: st, Monitor: m, Fixes: f}, token, "1", time.Unix(0, 0))
+	h := opened(t, staticSource{}, Logs{}, Services{Store: st, Access: keeper(t, db), Monitor: m, Fixes: f}, "1", time.Unix(0, 0))
 	step := func(method, path, body, from string, want int, contains string) string {
 		t.Helper()
 		rec := call(h, method, path, body, from, token)

@@ -91,6 +91,13 @@ public static class Ui
         return b;
     }
 
+    /// <summary>Has a button without an icon say something else.</summary>
+    public static void Say(Button b, string text)
+    {
+        b.Content = text;
+        AutomationProperties.SetName(b, text);
+    }
+
     public static Button IconButton(string icon, string name, Action action)
     {
         var b = Button("", action, "icon");

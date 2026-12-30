@@ -3,6 +3,7 @@ package com.lostb053.argus.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
@@ -12,8 +13,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -29,33 +36,71 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lostb053.argus.R
 
-/** Colours, sizes and type used throughout. The agent's page uses the same ones. */
+/** One look of the app: a colour for each use. Every text colour has a contrast of 4.5 to 1 or more on the cards. */
+internal class Look(
+    val canvas: Color, val surface1: Color, val surface2: Color, val surface3: Color,
+    val surface4: Color, val hairline: Color, val hairlineStrong: Color, val ink: Color,
+    val inkMuted: Color, val inkSubtle: Color, val inkTertiary: Color, val primary: Color,
+    val primaryHover: Color, val primaryTint: Color, val onPrimary: Color, val sky: Color,
+    val onSky: Color, val skyTint: Color, val success: Color, val danger: Color,
+    val onDanger: Color, val warning: Color, val cpu: Color, val ram: Color,
+)
+
+private val Dark = Look(
+    canvas = Color(0xFF0A0F14), surface1 = Color(0xFF111920), surface2 = Color(0xFF16212A), surface3 = Color(0xFF1C2934),
+    surface4 = Color(0xFF22313D), hairline = Color(0xFF1F2C36), hairlineStrong = Color(0xFF2C3D4A), ink = Color(0xFFF2F6F8),
+    inkMuted = Color(0xFFC9D5DD), inkSubtle = Color(0xFF93A3AF), inkTertiary = Color(0xFF7D8E9B), primary = Color(0xFF2EC4A0),
+    primaryHover = Color(0xFF5FDDBE), primaryTint = Color(0xFF0F2E2A), onPrimary = Color(0xFF00201A), sky = Color(0xFF4FC3F7),
+    onSky = Color(0xFF00121C), skyTint = Color(0xFF0E2633), success = Color(0xFF2EC4A0), danger = Color(0xFFF2545B),
+    onDanger = Color(0xFFFFFFFF), warning = Color(0xFFF5B841), cpu = Color(0xFF3987E5), ram = Color(0xFF22B08F),
+)
+
+private val Light = Look(
+    canvas = Color(0xFFF3F6F8), surface1 = Color(0xFFFFFFFF), surface2 = Color(0xFFEDF2F5), surface3 = Color(0xFFDFE7EC),
+    surface4 = Color(0xFFD3DDE4), hairline = Color(0xFFDCE4EA), hairlineStrong = Color(0xFFC2CED7), ink = Color(0xFF101A21),
+    inkMuted = Color(0xFF33444F), inkSubtle = Color(0xFF4D5E6A), inkTertiary = Color(0xFF596A76), primary = Color(0xFF0A7560),
+    primaryHover = Color(0xFF075A4A), primaryTint = Color(0xFFDDF3ED), onPrimary = Color(0xFFFFFFFF), sky = Color(0xFF0A6A9C),
+    onSky = Color(0xFFFFFFFF), skyTint = Color(0xFFDCEEF9), success = Color(0xFF0A7560), danger = Color(0xFFC22B38),
+    onDanger = Color(0xFFFFFFFF), warning = Color(0xFF8A5600), cpu = Color(0xFF2F6FD0), ram = Color(0xFF0F7F66),
+)
+
+/**
+ * The colours in use, dark or light as the phone is. Read them where something is drawn and don't keep them: they
+ * change with the phone. The agent's page and its window use the same ones.
+ */
 object Tok {
-    // Argus palette: nzb360-style deep blue-slate surfaces, sea green + sky blue accents.
-    val Canvas = Color(0xFF0A0F14)
-    val Surface1 = Color(0xFF111920)
-    val Surface2 = Color(0xFF16212A)
-    val Surface3 = Color(0xFF1C2934)
-    val Surface4 = Color(0xFF22313D)
-    val Hairline = Color(0xFF1F2C36)
-    val HairlineStrong = Color(0xFF2C3D4A)
-    val Ink = Color(0xFFF2F6F8)
-    val InkMuted = Color(0xFFC9D5DD)
-    val InkSubtle = Color(0xFF8798A5)
-    val InkTertiary = Color(0xFF5C6D79)
-    val Primary = Color(0xFF2EC4A0)      // sea green
-    val PrimaryHover = Color(0xFF5FDDBE)
-    val PrimaryTint = Color(0xFF0F2E2A)
-    val Sky = Color(0xFF4FC3F7)          // sky blue
-    val SkyTint = Color(0xFF0E2633)
-    val Success = Color(0xFF2EC4A0)
-    val Danger = Color(0xFFF2545B)
-    val Warning = Color(0xFFF5B841)
+    internal var look by mutableStateOf(Dark)
+
+    val Canvas: Color get() = look.canvas
+    val Surface1: Color get() = look.surface1
+    val Surface2: Color get() = look.surface2
+    val Surface3: Color get() = look.surface3
+    val Surface4: Color get() = look.surface4
+    val Hairline: Color get() = look.hairline
+    val HairlineStrong: Color get() = look.hairlineStrong
+    val Ink: Color get() = look.ink
+    val InkMuted: Color get() = look.inkMuted
+    val InkSubtle: Color get() = look.inkSubtle
+    val InkTertiary: Color get() = look.inkTertiary
+    val Primary: Color get() = look.primary
+    val PrimaryHover: Color get() = look.primaryHover
+    val PrimaryTint: Color get() = look.primaryTint
+    val OnPrimary: Color get() = look.onPrimary
+    val Sky: Color get() = look.sky
+    val OnSky: Color get() = look.onSky
+    val SkyTint: Color get() = look.skyTint
+    val Success: Color get() = look.success
+    val Danger: Color get() = look.danger
+    val OnDanger: Color get() = look.onDanger
+    val Warning: Color get() = look.warning
+    // Sky blue and sea green, moved apart: as thin lines the originals look too much alike.
+    val Cpu: Color get() = look.cpu
+    val Ram: Color get() = look.ram
 }
 
-val Online = Tok.Success
-val Offline = Tok.Danger
-val Unknown = Tok.InkTertiary
+val Online: Color get() = Tok.Success
+val Offline: Color get() = Tok.Danger
+val Unknown: Color get() = Tok.InkTertiary
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
@@ -81,10 +126,10 @@ private val AppTypography = Typography(
     labelSmall = t(11, 400, 1.3f, 0f),
 )
 
-private val AppScheme = darkColorScheme(
-    primary = Tok.Primary, onPrimary = Color(0xFF00201A),
+private fun scheme(base: ColorScheme) = base.copy(
+    primary = Tok.Primary, onPrimary = Tok.OnPrimary,
     primaryContainer = Tok.PrimaryTint, onPrimaryContainer = Tok.PrimaryHover,
-    secondary = Tok.Sky, onSecondary = Color(0xFF00121C),
+    secondary = Tok.Sky, onSecondary = Tok.OnSky,
     secondaryContainer = Tok.Surface3, onSecondaryContainer = Tok.Ink,
     tertiary = Tok.Sky, tertiaryContainer = Tok.SkyTint, onTertiaryContainer = Tok.Sky,
     background = Tok.Canvas, onBackground = Tok.Ink,
@@ -94,7 +139,7 @@ private val AppScheme = darkColorScheme(
     surfaceContainer = Tok.Surface1, surfaceContainerHigh = Tok.Surface2, surfaceContainerHighest = Tok.Surface3,
     surfaceBright = Tok.Surface3, surfaceDim = Tok.Canvas, surfaceTint = Color.Transparent,
     outline = Tok.HairlineStrong, outlineVariant = Tok.Hairline,
-    error = Tok.Danger, onError = Color.White,
+    error = Tok.Danger, onError = Tok.OnDanger,
     inverseSurface = Tok.Ink, inverseOnSurface = Tok.Canvas, scrim = Color.Black,
 )
 
@@ -104,11 +149,13 @@ private val AppShapes = Shapes(
 )
 
 @Composable
-fun ArgusTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AppScheme, typography = AppTypography, shapes = AppShapes, content = content)
+fun ArgusTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val look = if (dark) Dark else Light
+    if (Tok.look !== look) Tok.look = look // before anything reads it
+    MaterialTheme(colorScheme = remember(look) { scheme(if (dark) darkColorScheme() else lightColorScheme()) }, typography = AppTypography, shapes = AppShapes, content = content)
 }
 
-/** Charcoal panel with a hairline border: the app's card. */
+/** Panel with a hairline border: the app's card. */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,

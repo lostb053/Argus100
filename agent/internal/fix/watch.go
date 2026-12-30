@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
@@ -28,7 +30,7 @@ const (
 
 // watched is how it goes with a service that starts again by itself.
 type watched struct {
-	// armed means that it was well since the agent runs, and nobody stopped it.
+	// armed means that it was well once, and nobody stopped it since.
 	armed bool
 	// handled is when someone last did something about it. What was seen before
 	// that counts no longer.
@@ -65,11 +67,47 @@ func (f *Fixer) watch(ctx context.Context) {
 			w = &watched{}
 			f.watched[s.ID] = w
 		}
+		if f.Paused(s.ID) {
+			continue
+		}
 		if w.see(*s.Status, f.now()) && !f.busy["service:"+s.ID] {
 			w.trying = true
 			go f.again(ctx, s.ID, s.Name, w, c.AutoFix)
 		}
 	}
+	f.saveArmed()
+}
+
+// comesBack is how long things have to start on their own, after the whole
+// computer did.
+const comesBack = 2 * time.Minute
+
+// loadArmed remembers what was well before the agent started.
+func (f *Fixer) loadArmed() error {
+	err := data.Setting(f.db, data.SettingArmed, &f.armed)
+	for _, id := range f.armed {
+		f.watched[id] = &watched{armed: true, next: f.now().Add(comesBack)}
+	}
+	return err
+}
+
+// saveArmed saves that, if it changed. Call it with f.mu held.
+func (f *Fixer) saveArmed() {
+	now := []string{}
+	for id, w := range f.watched {
+		if w.armed {
+			now = append(now, id)
+		}
+	}
+	slices.Sort(now)
+	if slices.Equal(now, f.armed) {
+		return
+	}
+	if err := data.SetSetting(f.db, data.SettingArmed, now); err != nil {
+		f.log.Error("remembering what was well", "err", err)
+		return
+	}
+	f.armed = now
 }
 
 // see takes in how a service is doing, and reports whether it is time to start
@@ -170,4 +208,5 @@ func (f *Fixer) byHand(j *job, err error) {
 			*w = watched{armed: j.what != collect.DoStop && err == nil, handled: f.now(), trying: w.trying}
 		}
 	}
+	f.saveArmed()
 }

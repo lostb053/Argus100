@@ -2,6 +2,7 @@ package com.lostb053.argus.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.lostb053.argus.ssh.PhoneKey
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -48,6 +49,16 @@ class Store(private val context: Context) {
         get() = vault["alerts"].toBoolean()
         set(v) { vault["alerts"] = v.toString() }
 
+    /** Whether the app asks for a fingerprint or the PIN when it opens. */
+    var locked: Boolean
+        get() = vault["locked"].toBoolean()
+        set(v) { vault["locked"] = v.toString() }
+
+    /** The size of the text in the terminal. */
+    var termSize: Float
+        get() = vault["term_size"]?.toFloatOrNull() ?: 12f
+        set(v) { vault["term_size"] = v.toString() }
+
     /** Whether to look for a new version once a day. */
     var updateCheck: Boolean
         get() = vault["update_check"].toBoolean()
@@ -79,12 +90,29 @@ class Store(private val context: Context) {
         vault["last_states"] = JSONObject(states as Map<*, *>).toString()
     }
 
-    /** Host health problems already notified (see Agent.problems), so each is announced once. */
-    fun lastHealth(): Set<String> = vault.getSet("last_health")
-
-    fun saveHealth(keys: Set<String>) {
-        vault.setSet("last_health", keys)
+    /** What was wrong at the last look and has been said, by its key and in words. See Rounds. */
+    fun lastProblems(): Map<String, String> {
+        // Up to version 1.6 only the keys were kept.
+        val raw = vault[KEY_PROBLEMS] ?: return vault.getSet(KEY_HEALTH).associateWith { it.substringAfter('/') }
+        return try {
+            val o = JSONObject(raw); o.keys().asSequence().associateWith { o.getString(it) }
+        } catch (e: JSONException) {
+            android.util.Log.w("Argus", "last problems are unreadable", e)
+            emptyMap() // then they are said once more
+        }
     }
+
+    fun saveProblems(said: Map<String, String>) {
+        vault[KEY_PROBLEMS] = JSONObject(said as Map<*, *>).toString()
+        vault.remove(KEY_HEALTH)
+    }
+
+    /** What to be silent about, and until when in epoch milliseconds. By a service's ID, or "host:" and a host's. */
+    var pauses: Map<String, Long>
+        get() = try {
+            val o = JSONObject(vault[KEY_PAUSES] ?: "{}"); o.keys().asSequence().associateWith { o.getLong(it) }
+        } catch (_: JSONException) { emptyMap() } // then nothing is paused
+        set(v) { vault[KEY_PAUSES] = JSONObject(v as Map<*, *>).toString() }
 
     /** What the agents last reported (see AgentServices.toCache). It holds API keys, so it is only kept in encrypted storage. */
     var agentCache: String?
@@ -95,6 +123,23 @@ class Store(private val context: Context) {
     var eyesCache: String?
         get() = encrypted?.get("eyes_cache")
         set(v) { encrypted?.set("eyes_cache", v) }
+
+    /** The SSH key that this phone made for itself, or null where it can't be kept safe. It is in no backup. */
+    @Synchronized
+    fun phoneKey(): PhoneKey? {
+        val safe = encrypted ?: return null
+        return safe[KEY_PHONE]?.let(::PhoneKey) ?: PhoneKey.make().also { safe[KEY_PHONE] = it.private }
+    }
+
+    /** Terminals, by ID, whose servers let the phone in with that key. */
+    var keyed: Set<String>
+        get() = vault.getSet(KEY_KEYED)
+        set(v) = vault.setSet(KEY_KEYED, v)
+
+    /** Terminals for which it was offered and not wanted. */
+    var unkeyed: Set<String>
+        get() = vault.getSet(KEY_UNKEYED)
+        set(v) = vault.setSet(KEY_UNKEYED, v)
 
     /** Networks the services were reached from without a VPN. */
     val homes: Set<String> get() = vault.getSet(KEY_HOMES)
@@ -109,7 +154,24 @@ class Store(private val context: Context) {
         get() = vault[KEY_VPN_WORKED].toBoolean()
         set(v) { vault[KEY_VPN_WORKED] = v.toString() }
 
-    fun forgetNetworks() = vault.remove(KEY_HOMES, KEY_VPN_WORKED)
+    /** Removes everything, also what earlier versions left. */
+    fun erase() {
+        vault.clear()
+        plain.edit(commit = true) { clear() }
+        if (hasOldStore()) context.deleteSharedPreferences(OLD_STORE)
+    }
+
+    /** Networks that keys may travel over without HTTPS, because somebody has said that they are theirs. */
+    var keyHomes: Set<String>
+        get() = vault.getSet(KEY_KEY_HOMES)
+        set(v) = vault.setSet(KEY_KEY_HOMES, v)
+
+    /** Networks of which somebody has said that they are not. */
+    var keyStrangers: Set<String>
+        get() = vault.getSet(KEY_KEY_STRANGERS)
+        set(v) = vault.setSet(KEY_KEY_STRANGERS, v)
+
+    fun forgetNetworks() = vault.remove(KEY_HOMES, KEY_VPN_WORKED, KEY_KEY_HOMES, KEY_KEY_STRANGERS)
 
     fun save(config: Config) {
         vault[KEY_CONFIG] = config.toJson(includeSecrets = isEncrypted).toString()
@@ -122,6 +184,14 @@ class Store(private val context: Context) {
     private companion object {
         const val KEY_CONFIG = "config"
         const val KEY_HOMES = "homes"
+        const val KEY_HEALTH = "last_health"
+        const val KEY_PROBLEMS = "last_problems"
+        const val KEY_PAUSES = "pauses"
+        const val KEY_KEY_HOMES = "key_homes"
+        const val KEY_KEY_STRANGERS = "key_strangers"
+        const val KEY_PHONE = "phone_key"
+        const val KEY_KEYED = "keyed"
+        const val KEY_UNKEYED = "unkeyed"
         const val KEY_VPN_WORKED = "vpn_worked"
         const val OLD_STORE = "argus_secure"
 

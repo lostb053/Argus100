@@ -20,7 +20,9 @@ type Options struct {
 	LogFile   string
 	HostNames []string
 	Snapshots func() []collect.Snapshot
-	Services  func() []health.Problem
+	Problems  func([]collect.Snapshot) []health.Problem
+	Level     func([]collect.Snapshot) health.Level
+	Worth     func([]collect.Snapshot) []string
 	Serve     func(ctx context.Context) error
 	Check     func() error
 	Open      func()

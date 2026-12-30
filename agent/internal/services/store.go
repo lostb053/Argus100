@@ -21,7 +21,7 @@ const secretBytes = 32
 type list struct {
 	Hosts    []Host
 	Services []Service
-	// ShareKeys lets paired Argus apps read the API keys.
+	// ShareKeys lets paired Argus apps read the API keys, and log in over SSH.
 	ShareKeys bool
 	// Docker names the hosts whose containers are listed.
 	Docker []string
@@ -55,7 +55,9 @@ func OpenStore(db *data.DB) (*Store, error) {
 
 func load(db *data.DB) (list, error) {
 	var d list
-	err := errors.Join(data.Setting(db, data.SettingShareKeys, &d.ShareKeys), data.Setting(db, data.SettingDocker, &d.Docker))
+	var anyAnswer []string
+	err := errors.Join(data.Setting(db, data.SettingShareKeys, &d.ShareKeys), data.Setting(db, data.SettingDocker, &d.Docker),
+		data.Setting(db, data.SettingAnyAnswer, &anyAnswer))
 	if err != nil {
 		return d, err
 	}
@@ -92,7 +94,7 @@ func load(db *data.DB) (list, error) {
 		if err != nil && !errors.Is(err, data.ErrNoSecret) {
 			return d, fmt.Errorf("key of %s: %w", v.Name, err)
 		}
-		v.APIKey = string(key)
+		v.APIKey, v.AnyAnswer = string(key), slices.Contains(anyAnswer, v.ID)
 		d.Services = append(d.Services, v)
 	}
 	return d, rows.Err()
@@ -126,13 +128,18 @@ func (s *Store) save(d list) error {
 			return err
 		}
 	}
+	anyAnswer := []string{}
 	for i, v := range d.Services {
+		if v.AnyAnswer {
+			anyAnswer = append(anyAnswer, v.ID)
+		}
 		if _, err := tx.Exec(`INSERT INTO services (id, position, name, type, host, scheme, port, path, keep_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			v.ID, i, v.Name, v.Type, v.Host, v.Scheme, v.Port, v.Path, v.KeepKey); err != nil {
 			return err
 		}
 	}
-	err = errors.Join(data.SetSetting(tx, data.SettingShareKeys, d.ShareKeys), data.SetSetting(tx, data.SettingDocker, d.Docker))
+	err = errors.Join(data.SetSetting(tx, data.SettingShareKeys, d.ShareKeys), data.SetSetting(tx, data.SettingDocker, d.Docker),
+		data.SetSetting(tx, data.SettingAnyAnswer, anyAnswer))
 	if err != nil {
 		return err
 	}
@@ -234,7 +241,7 @@ func (s *Store) PutService(v Service, keepOldKey bool) error {
 	}
 	return s.change(func(d *list) error {
 		if !slices.ContainsFunc(d.Hosts, func(h Host) bool { return h.ID == v.Host }) {
-			return errors.New("choose a host")
+			return errors.New("choose a machine")
 		}
 		same := func(x Service) bool { return x.ID == v.ID }
 		if i := slices.IndexFunc(d.Services, same); i >= 0 && keepOldKey {
@@ -306,13 +313,16 @@ func (s *Store) Import(hosts []Host, services []Service) error {
 				return fmt.Errorf("service %q: %w", v.Name, err)
 			}
 			if !slices.ContainsFunc(d.Hosts, func(h Host) bool { return h.ID == v.Host }) {
-				return fmt.Errorf("service %q: its host is missing", v.Name)
+				return fmt.Errorf("service %q: its machine is missing", v.Name)
 			}
 			d.Services = upsert(d.Services, v, func(x Service) bool { return x.ID == v.ID })
 		}
 		return nil
 	})
 }
+
+// Sharing is whether phones get the API keys and may log in over SSH.
+func (s *Store) Sharing() bool { return s.snapshot().ShareKeys }
 
 // SetSharing switches the sharing of API keys on or off.
 func (s *Store) SetSharing(on bool) error {

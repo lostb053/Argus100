@@ -31,6 +31,7 @@ public sealed class Overview : Page
     readonly List<(Problem What, int At)> staying = []; // what was just started again says for a moment how it went
     readonly Keyed<Problem, ProblemRow> problemRows;
     readonly Keyed<Machine, MachineCard> machineCards;
+    readonly StackPanel pauses = new() { Spacing = 8 };
     readonly StackPanel page;
     readonly Border welcome;
 
@@ -38,11 +39,12 @@ public sealed class Overview : Page
     DateTime readAt;
     int range;
     bool looking; // back
+    List<Pause> paused = [];
     (long At, DateTime When) last;
 
     public Overview(Session session, MainWindow window) : base(session)
     {
-        problemRows = new(problems, p => p.Key, p => new ProblemRow(p, p => Go(this, window, p), r => _ = Start(r)), (v, p) => v.Show(p, Session.Status!.Problems.Contains(p)));
+        problemRows = new(problems, p => p.Key, p => new ProblemRow(p, p => Go(this, window, p), r => _ = Start(r), r => _ = Dismiss(r)), (v, p) => v.Show(p, Session.Status!.Problems.Contains(p)));
         var machines = new Tiles { MinTile = 380 };
         machineCards = new(machines, m => m.Name, m => new MachineCard(m.Name, () => window.OpenMachine(m.Name)), (v, m) => v.Show(m, past?.History));
         welcome = Welcome(window);
@@ -94,7 +96,7 @@ public sealed class Overview : Page
 
         var hero = Ui.Card(Ui.Column(14, Ui.Fill(new Tiles { MinTile = 380, Gap = 24, RowGap = 16 }, tail, words), timeline));
         hero.Padding = new Thickness(18, 14, 18, 8);
-        page = Ui.Column(14, hero, problems, welcome, list, machines);
+        page = Ui.Column(14, hero, problems, pauses, welcome, list, machines);
         Show(page);
         KeyDown += (_, e) =>
         {
@@ -121,7 +123,7 @@ public sealed class Overview : Page
     // Shown until there is more than this computer.
     static Border Welcome(MainWindow window) => Ui.Card(Ui.Column(12,
         Ui.Label("Make it yours", "heading"),
-        Ui.Label("Argus Agent is watching this computer. Add your servers over SSH, the services you host, and your phone.", "muted", wrap: true),
+        Ui.Label("Argus Agent is watching this computer. Add your servers over SSH, the services you run, and your phone.", "muted", wrap: true),
         Ui.Row(8,
             Ui.Button("Add a machine", () => ((Machines)window.Open("Machines")).Add(), "primary", Icons.Add),
             Ui.Button("Add a service", () => ((Services)window.Open("Services")).Edit(null), icon: Icons.Services),
@@ -138,11 +140,12 @@ public sealed class Overview : Page
             welcome.IsVisible = false;
             return;
         }
-        // Amber starts at 80%, problems and alerts only at 90%.
+        // Amber starts at 80%, problems and alerts only at 90%. Then the reason stands below.
         headline.Text = s.Problems.Count == 0 ? Session.Level is "warn" or "crit" ? "Worth a look" : "All is well" : Text.Count(s.Problems.Count, "thing needs", "things need") + " your attention";
         var up = c.Services.Count(x => x.Status is { Down: false });
         about.Text = string.Join("  ·  ", new[]
         {
+            s.Problems.Count == 0 && s.Worth is { Count: > 0 } worth ? string.Join(", ", worth) : null,
             Text.Count(s.Hosts.Count(h => h.Ok), "machine") + " reporting",
             c.Services.Count > 0 ? $"{up} of {Text.Count(c.Services.Count, "service")} up" : null,
             s.Hosts.Count > 0 ? "checked " + Text.Ago(s.Hosts.Max(h => h.CollectedAt), DateTimeOffset.Now) : null,
@@ -156,8 +159,37 @@ public sealed class Overview : Page
         problems.IsVisible = now.Count > 0;
         problemRows.Show(now);
         tail.Wake(s.Problems.Find(p => p.Fix == "busy")?.Key ?? staying.Find(x => problemRows.Views[x.What.Key].Asked).What?.Key);
+        Show(s.Paused ?? []);
         machineCards.Show(s.Hosts);
         welcome.IsVisible = s.Hosts.Count < 2 && c.Services.Count == 0;
+    }
+
+    // What is left alone for now, so that nobody forgets it.
+    void Show(List<Pause> now)
+    {
+        pauses.IsVisible = now.Count > 0;
+        if (now.SequenceEqual(paused)) return;
+        paused = now;
+        pauses.Children.Clear();
+        foreach (var p in now)
+        {
+            var resume = Ui.Button("Resume", () => _ = PauseDialog.Resume(this, Session, p.Key), "small");
+            AutomationProperties.SetName(resume, "Resume " + p.Name);
+            var line = Ui.Card(Ui.Spread(Ui.Label($"{p.Name} is paused until {Text.Clock(p.Until.ToLocalTime(), 1)}", "muted"), resume));
+            line.Padding = new Thickness(14, 6);
+            pauses.Children.Add(line);
+        }
+    }
+
+    // It is meant to be like that.
+    async Task Dismiss(ProblemRow row)
+    {
+        try
+        {
+            await Session.Client.Do(HttpMethod.Post, "/v1/dismiss", new DismissThis(row.Problem.Key), Json.Default.DismissThis);
+            await Session.Refresh();
+        }
+        catch (Exception e) when (Sheet.Expected(e)) { row.Regret(Sheet.Explain(e)); }
     }
 
     // Has the agent start it again. The row says how that goes.
@@ -238,7 +270,7 @@ public sealed class Overview : Page
         counts.IsVisible = !back;
         if (back)
         {
-            problems.IsVisible = welcome.IsVisible = false;
+            problems.IsVisible = pauses.IsVisible = welcome.IsVisible = false;
             tail.Wake(null);
         }
         // On one line, so that nothing moves while time goes by.
@@ -418,7 +450,7 @@ sealed class ProblemRow : Card
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.Red);
     readonly Pulse pulse = new();
     readonly TextBlock text = Ui.Label("", "", Palette.Ink), host = Ui.Label("", "muted"), why = Ui.Label("", "small", Palette.InkMuted, wrap: true), going = Ui.Label("Starting…", "muted small");
-    readonly Button start;
+    readonly Button start, dismiss;
     string? said;
 
     public Problem Problem { get; private set; }
@@ -426,18 +458,21 @@ sealed class ProblemRow : Card
     /// <summary>Whether it is being started because of a click here.</summary>
     public bool Asked { get; private set; }
 
-    public ProblemRow(Problem p, Action<Problem> open, Action<ProblemRow> startIt)
+    public ProblemRow(Problem p, Action<Problem> open, Action<ProblemRow> startIt, Action<ProblemRow> dismissIt)
     {
         Problem = p;
         (Padding, MinHeight) = (new Thickness(14, 6), 46);
         Ui.Clickable(this, p.Text, () => open(Problem));
         start = Ui.Button("", () => startIt(this), "small");
         start.Tapped += (_, e) => e.Handled = true; // not a tap on the row
+        dismiss = Ui.Button("Dismiss", () => dismissIt(this), "small");
+        dismiss.Tapped += (_, e) => e.Handled = true;
+        ToolTip.SetTip(dismiss, "It is meant to be like that");
         why.IsVisible = false;
         var words = Ui.Column(1, Ui.Row(12, text, host), why);
         words.VerticalAlignment = VerticalAlignment.Center;
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12 };
-        var end = Ui.Row(12, pulse, going, start);
+        var end = Ui.Row(12, pulse, going, dismiss, start);
         end.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(words, 1);
         Grid.SetColumn(end, 2);
@@ -491,8 +526,9 @@ sealed class ProblemRow : Card
         dot.Fill = Palette.ForLevel(well ? "ok" : p.Level);
         pulse.Show(p.Level, well ? Beat.Well : waking ? Beat.Waking : Beat.None);
         going.IsVisible = waking;
+        dismiss.IsVisible = !well && !waking && p.Dismiss;
         start.IsVisible = !well && !waking && p.Fix is "start" or "restart";
-        var name = why.IsVisible ? "Try again" : p.Fix == "start" ? "Start again" : "Restart";
+        var name = why.IsVisible ? "Try again" : "Restart";
         start.Content = name;
         AutomationProperties.SetName(start, name);
     }

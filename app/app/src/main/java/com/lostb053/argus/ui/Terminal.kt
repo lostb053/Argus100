@@ -56,6 +56,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -98,18 +111,16 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
     val ctx = LocalContext.current
     val tab = tabs.firstOrNull { it.id == activeId } ?: tabs.firstOrNull()
     val session = tab?.session
-    var fontSize by remember { mutableFloatStateOf(12f) }
+    val fontSize by vm.termSize
+    var picking by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var snippetsOpen by remember { mutableStateOf(false) }
     var stripOpen by remember { mutableStateOf(true) }
     var picker by remember { mutableStateOf(false) }
-    var askPassword by remember { mutableStateOf<com.lostb053.argus.data.SshTarget?>(null) }
+    var offerKey by remember { mutableStateOf(false) }
     var inputView by remember { mutableStateOf<TermInputView?>(null) }
 
-    fun open(t: com.lostb053.argus.data.SshTarget) {
-        if (t.savePassword && t.password.isNotEmpty() || t.privateKey.isNotBlank() && t.password.isEmpty() && t.savePassword) vm.openTerminal(t, t.password, t.savePassword)
-        else askPassword = t
-    }
+    val open = vm::openTerminal
 
     Scaffold(
         topBar = {
@@ -126,9 +137,12 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                         TextButton(onClick = { snippetsOpen = true }) { Text("Snippets") }
                         DropdownMenu(expanded = snippetsOpen, onDismissRequest = { snippetsOpen = false }) {
                             cfg.snippets.forEach { cmd ->
-                                DropdownMenuItem(text = { Text(cmd, fontFamily = TermFont) }, onClick = {
-                                    snippetsOpen = false; session.send(cmd + "\r")
-                                })
+                                DropdownMenuItem(
+                                    text = { Text(cmd, fontFamily = TermFont) }, onClick = { snippetsOpen = false; session.send(cmd) },
+                                    trailingIcon = {
+                                        TextButton(onClick = { snippetsOpen = false; session.send(cmd + "\r") }, modifier = Modifier.semantics { contentDescription = "Run $cmd" }) { Text("Run") }
+                                    },
+                                )
                             }
                             if (cfg.snippets.isEmpty()) DropdownMenuItem(text = { Text("Add snippets in Settings") }, onClick = { snippetsOpen = false })
                         }
@@ -142,18 +156,22 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.let { session.paste(it) }
                             })
+                            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; picking = true })
                             DropdownMenuItem(text = { Text("Copy all output") }, onClick = {
                                 menu = false
                                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(secretClip("terminal", session.transcript()))
                                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
                             })
+                            if (session.way.collectAsState().value.let { it != null && it != SshSession.Way.PHONE }) {
+                                DropdownMenuItem(text = { Text("Use this phone's key") }, onClick = { menu = false; offerKey = true })
+                            }
                             DropdownMenuItem(text = { Text("Reconnect") }, onClick = {
                                 menu = false
                                 tab.let { tb -> cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t -> Sessions.close(ctx, tb.id); open(t) } }
                             })
                         }
-                        DropdownMenuItem(text = { Text("Larger text") }, onClick = { fontSize = (fontSize + 1).coerceAtMost(24f) })
-                        DropdownMenuItem(text = { Text("Smaller text") }, onClick = { fontSize = (fontSize - 1).coerceAtLeast(7f) })
+                        DropdownMenuItem(text = { Text("Larger text") }, onClick = { vm.resizeTerm(1) })
+                        DropdownMenuItem(text = { Text("Smaller text") }, onClick = { vm.resizeTerm(-1) })
                     }
                 },
             )
@@ -191,12 +209,13 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                         },
                         modifier = Modifier.size(1.dp),
                     )
-                    key(tab.id) { TerminalCanvas(session, fontSize, onTap = { inputView?.showKeyboard() }) }
+                    key(tab.id) { TerminalCanvas(session, fontSize, onTap = { inputView?.showKeyboard() }, onHold = { picking = true }) }
                 }
                 ExtraKeys(session)
             }
         }
     }
+    if (picking && session != null) PickText(session, fontSize) { picking = false }
     if (picker) {
         AlertDialog(
             onDismissRequest = { picker = false },
@@ -214,11 +233,60 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
             confirmButton = { TextButton(onClick = { picker = false }) { Text("Cancel") } },
         )
     }
-    askPassword?.let { t ->
-        PasswordDialog(t, onDismiss = { askPassword = null }) { pw, rem -> askPassword = null; vm.openTerminal(t, pw, rem) }
+    if (session != null) {
+        val target = cfg.ssh.firstOrNull { it.id == tab.targetId }
+        if (session.wantsPassword.collectAsState().value && target != null) {
+            PasswordDialog(target, onDismiss = session::giveUp) { pw, remember -> vm.answerPassword(session, target.id, pw, remember) }
+        }
+        val way by session.way.collectAsState()
+        val state by session.state.collectAsState()
+        LaunchedEffect(session, way, state) {
+            if (state == SshSession.State.CONNECTED && way == SshSession.Way.PASSWORD && !session.offered && vm.offersKey(tab.targetId)) { session.offered = true; offerKey = true }
+        }
+        if (offerKey) PhoneKeyDialog(vm, session, tab.title, onDismiss = { offerKey = false }, onNo = { offerKey = false; vm.declineKey(tab.targetId) })
     }
     NewKeyDialog(session, tab?.title.orEmpty())
     LaunchedEffect(inputView, tab?.id) { if (tab != null) inputView?.showKeyboard() }
+}
+
+/** Offers to have the server let this phone in with a key of its own, so that no password is needed any more. */
+@Composable
+private fun PhoneKeyDialog(vm: MainViewModel, session: SshSession, name: String, onDismiss: () -> Unit, onNo: () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var trouble by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (trouble == null) "Log in without a password?" else "That didn't work") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val why = trouble
+                if (why == null) {
+                    Text("This phone has an SSH key of its own, which never leaves it. Argus can add its public half to the keys that $name lets in as this user. The terminal then opens without a password.")
+                    if (busy) Text("Adding it…", color = Tok.Sky)
+                } else {
+                    Text("$name said: $why")
+                    Text("You can add the key by hand. This line belongs into ~/.ssh/authorized_keys there:")
+                    Text(vm.phoneKeyLine(), fontFamily = TermFont, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            if (trouble == null) TextButton(enabled = !busy, onClick = {
+                busy = true
+                vm.addPhoneKey(session) { why ->
+                    busy = false
+                    trouble = why
+                    if (why == null) { onDismiss(); Toast.makeText(ctx, "$name now knows this phone", Toast.LENGTH_SHORT).show() }
+                }
+            }) { Text("Add the key") }
+            else TextButton(onClick = {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SSH key", vm.phoneKeyLine()))
+                onDismiss()
+            }) { Text("Copy the line") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = if (trouble == null) onNo else onDismiss) { Text(if (trouble == null) "No" else "Close") } },
+    )
 }
 
 /** Shows the key of a server that isn't known yet. Until a person agrees to it, no password or key is sent. */
@@ -243,10 +311,36 @@ private fun NewKeyDialog(session: SshSession?, name: String) {
     )
 }
 
-/** Text that may hold secrets: Android 13 and later doesn't show it when it is copied. */
-private fun secretClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
+/** The output as text that parts can be selected of, starting at its end. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickText(session: SshSession, fontSize: Float, onDismiss: () -> Unit) {
+    val lines = remember(session) { session.transcript().trimEnd().lines() } // it stays as it is while somebody selects
+    val list = rememberLazyListState(maxOf(0, lines.lastIndex))
+    val clipboard = LocalClipboard.current
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Tok.Surface1) {
+        Text("Hold a word, then drag the ends", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        CompositionLocalProvider(LocalClipboard provides remember(clipboard) { Discreet(clipboard) }) {
+            SelectionContainer {
+                LazyColumn(Modifier.fillMaxHeight(0.92f).fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding(), state = list) {
+                    items(lines) { Text(it, fontFamily = TermFont, fontSize = fontSize.sp, lineHeight = (fontSize * 1.25f).sp, color = Tok.Ink) }
+                }
+            }
+        }
+    }
+}
+
+/** Marks everything that is copied as [secretClip] does. */
+private class Discreet(private val real: Clipboard) : Clipboard by real {
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) = real.setClipEntry(clipEntry?.apply { clipData.discreet() })
+}
+
+private fun ClipData.discreet(): ClipData = apply {
     description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
 }
+
+/** Text that may hold secrets: Android 13 and later doesn't show it when it is copied. */
+private fun secretClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).discreet()
 
 /** Sticky modifiers from the extra-keys row. */
 private object Mods { var ctrl = mutableStateOf(false); var alt = mutableStateOf(false) }
@@ -340,7 +434,7 @@ private fun ExtraKeys(s: SshSession) {
 }
 
 @Composable
-private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit) {
+private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit, onHold: () -> Unit) {
     // Coalesce screen updates to at most one redraw per frame, however fast output arrives.
     var version by remember(s) { mutableLongStateOf(s.version.value) }
     LaunchedEffect(s) {
@@ -358,7 +452,7 @@ private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit) 
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(bg).padding(horizontal = 4.dp)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { onHold() }, onTap = { onTap() }) }
             .pointerInput(cell) {
                 detectVerticalDragGestures(onDragEnd = { dragAcc = 0f }) { _, dy ->
                     dragAcc += dy

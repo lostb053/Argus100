@@ -24,11 +24,13 @@ const (
 // Names of secrets.
 const (
 	SecretPairing    = "pairing"
+	SecretTLSKey     = "tls-key"
 	SecretService    = "service:"      // and the service's ID: its API key
 	SecretMachineKey = "machine-key:"  // and a host's name in the config: its SSH private key
 	SecretHostKey    = "machine-host:" // likewise: its line in known_hosts
 	SecretWays       = "ways"          // how things run, for starting them again
 	SecretChoices    = "choices"       // what people set about that; there may be passwords in the options of a program
+	SecretAlerts     = "alerts"        // where alerts go, with the tokens for that
 	SecretCustom     = "custom-fixes"  // the fixes that people wrote; there may be passwords in a script
 )
 

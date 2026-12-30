@@ -53,7 +53,7 @@ public sealed class Reliability : Page
     Border Route(RouteReport r)
     {
         var w = r.Windows[Math.Min(window, r.Windows.Count - 1)];
-        var good = w.SuccessPercent >= 99.9 ? Palette.Green : w.SuccessPercent >= 98 ? Palette.Amber : Palette.Red;
+        var good = Palette.ForLevel(w.Level ?? "unknown");
         var facts = new Tiles { MinTile = 130, Gap = 18 };
         void Fact(string value, string label, Avalonia.Media.IBrush? colour = null) => facts.Children.Add(Ui.Column(0, Ui.Label(value, "big", colour), Ui.Label(label, "muted small")));
         Fact(w.Polls == 0 ? "–" : Text.Share(w.SuccessPercent / 100), "polls that worked", w.Polls == 0 ? null : good);

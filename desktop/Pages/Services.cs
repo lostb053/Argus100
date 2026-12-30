@@ -28,12 +28,12 @@ public sealed class Services : Page
         hostTiles = new Tiles { MinTile = 290, Reordered = v => Try(() => Order(v, null)) };
         hosts = new(hostTiles, h => h.Id, h => new HostCard(() => EditHost(h.Id)), (v, h) => v.Show(h));
         hostsPart = Ui.Column(12,
-            Ui.Spread(Ui.Column(2, Ui.Label("Where they run", "heading"), Ui.Label("The first address that answers is used.", "muted small")), Ui.Button("Add a host", () => EditHost(null), icon: Icons.Add)), hostTiles);
+            Ui.Spread(Ui.Column(2, Ui.Label("Where they run", "heading"), Ui.Label("The first address that answers is used.", "muted small")), Ui.Button("Add a machine", () => EditHost(null), icon: Icons.Add)), hostTiles);
 
         var more = Ui.Button("More", () => { });
         more.Flyout = new MenuFlyout
         {
-            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch missing API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
+            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
         };
         Show(Ui.Column(18, Header("Services", search, more, Ui.Button("Add a service", () => Edit(null), "primary", Icons.Add)), nothing, tiles, hostsPart));
     }
@@ -68,7 +68,7 @@ public sealed class Services : Page
         hosts.Show(c.Hosts);
         search.IsVisible = c.Services.Count > 6;
         nothing.IsVisible = list.Count == 0;
-        nothing.Text = c.Services.Count == 0 ? "Nothing here yet. Add the services you host, or let the agent find them, and see at a glance whether they are up." : $"No service matches “{want}”.";
+        nothing.Text = c.Services.Count == 0 ? "Nothing here yet. Add the services you run, or let the agent find them, and see at a glance whether they are up." : $"No service matches “{want}”.";
         hostsPart.IsVisible = c.Hosts.Count > 0;
     }
 }
@@ -108,14 +108,14 @@ sealed class ServiceCard : Card
         name.Text = s.Name;
         var host = session.Catalog?.Hosts.Find(h => h.Id == s.Host);
         sub.Text = $"{session.TypeOf(s.Type).Label}  ·  {host?.Name}";
-        bar.Show(s.Uptime?.Buckets ?? []);
-        bar.IsVisible = s.Uptime is { Buckets.Count: > 0 };
+        bar.Show(s.Uptime?.Levels ?? []);
+        bar.IsVisible = s.Uptime is { Levels.Count: > 0 };
         day.Text = Text.Share(s.Uptime?.Day) + " last day";
         ToolTip.SetTip(day, $"{Text.Share(s.Uptime?.Week)} last week, {Text.Share(s.Uptime?.Month)} last month");
         time.Text = s.Status switch { null => "not checked yet", { Online: true } st => $"{st.LatencyMs} ms" + (string.IsNullOrEmpty(st.Via) ? "" : "  ·  " + st.Via), { } st => Text.Sentence(st.Error ?? "Down") };
         time.Foreground = s.Status is { Online: false } ? Palette.Red : Palette.InkSubtle;
         time.MaxWidth = 120;
-        ToolTip.SetTip(time, s.Status?.Error);
+        ToolTip.SetTip(time, s.Status is { Certificate.Length: > 0 } odd ? $"Its certificate {odd.Certificate}" : s.Status?.Error);
         url = Address(s, host);
         open.IsVisible = url.Length > 0;
         AutomationProperties.SetName(this, s.Name);
@@ -131,7 +131,7 @@ sealed class HostCard : Card
 
     public HostCard(Action edit)
     {
-        Ui.Clickable(this, "Host", edit);
+        Ui.Clickable(this, "Machine", edit);
         Child = Ui.Column(10, name, addresses);
     }
 

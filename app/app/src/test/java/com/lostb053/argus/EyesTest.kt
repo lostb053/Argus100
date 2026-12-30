@@ -7,7 +7,9 @@ import com.lostb053.argus.net.Level
 import com.lostb053.argus.net.Report
 import com.lostb053.argus.net.ServiceStatus
 import com.lostb053.argus.ui.headline
+import com.lostb053.argus.ui.named
 import com.lostb053.argus.ui.subline
+import com.lostb053.argus.ui.tally
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +41,16 @@ class EyesTest {
         assertEquals(listOf("up", "down: Connect", "can't be seen from here"), eyes.take(3).map { it.note })
     }
 
+    @Test fun saysWhenAnAgentNoLongerKnowsThisPhone() {
+        val cfg = sampleConfig()
+        val status = cfg.services.associate { it.id to ServiceStatus(true) } + ("agent" to ServiceStatus(true, details = listOf("status" to Eyes.STRANGER)))
+        val eyes = Eyes.all(cfg, status, emptyList())
+        assertEquals(listOf(Level.WARN to Eyes.STRANGER), eyes.filter { it.trouble }.map { it.level to it.note })
+        assertEquals("1 thing needs your attention" to "all ${eyes.size} services up", headline(eyes) to subline(eyes))
+        val rest = eyes.map { if (it.trouble) it else it.copy(level = Level.CRIT) }
+        assertEquals("it does answer", "${eyes.size} things need your attention", headline(rest))
+    }
+
     @Test fun startsWithWhatWasWatchedBefore() {
         val cached = Eyes.fromCache(Eyes.toCache(mapOf("a" to Report(emptyList(), Eyes.parse(body))))).getValue("a").eyes
         assertEquals(Eyes.parse(body).map { it.key to it.title }, cached.map { it.key to it.title })
@@ -46,6 +58,9 @@ class EyesTest {
         assertTrue(Eyes.fromCache("nonsense").isEmpty())
         assertTrue(Eyes.fromCache(null).isEmpty())
     }
+
+    @Test fun leavesNothingWithoutAName() =
+        assertEquals(listOf("NAS", "10.0.0.2", "Machine"), listOf(named(" NAS ", "10.0.0.2", "Machine"), named(" ", "10.0.0.2", "Machine"), named("", "", "Machine")))
 
     @Test fun saysItInWords() {
         fun service(l: Level, note: String = "") = Eye("service:$l$note", Eye.SERVICE, "s", "", l, note)
@@ -58,6 +73,9 @@ class EyesTest {
         assertEquals("1 thing needs your attention", headline(fine + machine.copy(key = "b", kind = Eye.BACKUP, level = Level.WARN)))
         assertEquals("Looking around…", headline(bad + service(Level.UNKNOWN, Eyes.CHECKING)))
         assertEquals("Nothing answers", headline(listOf(service(Level.CRIT), service(Level.CRIT, "2"), machine.copy(level = Level.UNKNOWN))))
+        assertEquals("1 machine · all 2 services up · 1 out of sight", subline(fine + service(Level.UNKNOWN, Eyes.HIDDEN)))
+        assertEquals("1 machine · 1 out of sight", subline(listOf(machine, service(Level.UNKNOWN, Eyes.HIDDEN))))
+        assertEquals(listOf("1 machine", "1 disk", "2 machines, disks"), listOf(listOf(machine), listOf(machine.copy(kind = "disk")), listOf(machine, machine)).map { tally(it, "machines, disks") })
         assertEquals("Your VPN is off", headline(fine, Away.VPN_OFF))
     }
 }

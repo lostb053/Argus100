@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,9 @@ type Check struct {
 	Hours int    `json:"hours,omitempty"`
 	// Newest is a file from the last time the folder was looked into.
 	Newest *collect.File `json:"newest,omitempty"`
+	// Whole is the last one that was as big as its kind should be. It shows when
+	// a later one is cut short.
+	Whole *collect.File `json:"whole,omitempty"`
 }
 
 // maxHours is about a year.
@@ -163,7 +167,7 @@ func (w *Watch) Put(ctx context.Context, c Check) error {
 		if err != nil && found == nil {
 			return fmt.Errorf("%s: %w", c.Path, err)
 		}
-		c.Newest = found
+		c.Newest, c.Whole = found, nil // this is how big they are now
 		f = c.judgeFile(found, err, w.now())
 	}
 	w.mu.Lock()
@@ -195,6 +199,8 @@ func refuse(r reply, err error) error {
 		return fmt.Errorf("there is no answer: %s", short(err))
 	case r.by != "":
 		return nil
+	case r.code == http.StatusForbidden:
+		return errors.New("it refuses visitors with HTTP 403, so it can't be told whether it asks for a login. Take an address that shows its login, or answers with HTTP 401")
 	case r.code/100 == 2:
 		return errors.New("nobody asks for a login there. If the page only shows its login once it has loaded, take an address that nobody gets to see without one, such as one that answers with HTTP 401")
 	}

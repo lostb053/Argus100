@@ -12,7 +12,7 @@ import (
 
 func TestDocker(t *testing.T) {
 	on := false
-	_, st := openStore(t)
+	db, st := openStore(t)
 	d := Docker{
 		Hosts: func() []DockerHost { return []DockerHost{{Name: "server", On: on}} },
 		Set: func(_ context.Context, host string, want bool) error {
@@ -23,7 +23,7 @@ func TestDocker(t *testing.T) {
 			return st.SetDocker(host, want)
 		},
 	}
-	h := Handler(staticSource{}, Logs{}, Services{Store: st, Docker: d}, token, "1", time.Unix(0, 0))
+	h := opened(t, staticSource{}, Logs{}, Services{Store: st, Access: keeper(t, db), Docker: d}, "1", time.Unix(0, 0))
 	if c := call(h, "PUT", "/v1/docker/server", `{"on":true}`, other, token).Code; c != http.StatusForbidden || on {
 		t.Errorf("from another machine = %d, on %v", c, on)
 	}

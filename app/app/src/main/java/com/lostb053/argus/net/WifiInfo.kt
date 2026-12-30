@@ -60,13 +60,32 @@ object WifiInfo {
             vpnWorked = store.vpnWorked || cfg.vpnTunnel.isNotBlank(), allowed = !onLocalNetwork(cm) || mayReachLocalNetwork(context))
     }
 
+    /** The network the phone is on, or null on mobile data. */
+    fun networkId(context: Context): String? = networkId(manager(context), currentSsid(context))
+
+    /** How something would travel to [ip] from here. [homes] and [strangers] are networks that somebody was asked about, by their IDs. */
+    fun road(context: Context, ip: InetAddress, homes: Set<String>, strangers: Set<String>): Road {
+        val cm = manager(context)
+        return when {
+            ip.isLoopbackAddress -> Road.TUNNEL
+            !Away.isPrivate(ip.hostAddress.orEmpty().substringBefore('%')) -> Road.OUTSIDE
+            // Android asks the VPN's routes first, also for what is on the same Wi-Fi.
+            vpns(cm).any { vpn -> cm.getLinkProperties(vpn)?.routes.orEmpty().any { it.matches(ip) } } -> Road.TUNNEL
+            else -> when (networkId(context)) {
+                null, in strangers -> Road.OUTSIDE
+                in homes -> Road.HOME
+                else -> Road.NEW
+            }
+        }
+    }
+
     /** An address at home that answered. */
     private fun homeAddress(cfg: Config, st: Map<String, ServiceStatus>): String? =
-        cfg.services.mapNotNull { st[it.id] }.filter { it.online }.mapNotNull { it.url }.firstOrNull(Away::isPrivate)
+        cfg.services.mapNotNull { st[it.id] }.filter { it.answered }.mapNotNull { it.url }.firstOrNull(Away::isPrivate)
 
     /** What tells the current network from others: the Wi-Fi's name if it can be read, or else its routers. Null on mobile data. */
     private fun networkId(cm: ConnectivityManager, ssid: String?): String? {
-        if (ssid != null) return "wifi $ssid"
+        if (ssid != null) return KeyRoad.WIFI + ssid
         val network = cm.activeNetwork
         if (!cm.has(network, NetworkCapabilities.TRANSPORT_WIFI) && !cm.has(network, NetworkCapabilities.TRANSPORT_ETHERNET)) return null
         val routers = cm.getLinkProperties(network)?.routes.orEmpty().filter { it.isDefaultRoute }.mapNotNull { it.gateway?.hostAddress?.substringBefore('%') }

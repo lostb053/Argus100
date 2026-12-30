@@ -7,19 +7,19 @@ import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import org.json.JSONObject
 
-/** A one-tap action shown on a service's detail sheet. */
-data class QuickAction(val label: String, val needsKey: Boolean = true, val run: (base: String, key: String) -> String)
+/** An action on a service's detail sheet. One that switches something off for good [asks] first, and says there what that means. */
+data class QuickAction(val label: String, val needsKey: Boolean = true, val asks: String? = null, val run: (base: String, key: String) -> String)
 
 object Actions {
     fun forService(s: Service): List<QuickAction> = when (s.type) {
         ServiceType.SABNZBD -> listOf(
-            QuickAction("Pause downloads") { b, k -> sab(b, k, "pause") },
+            QuickAction("Pause downloads", asks = "Nothing is downloaded until you resume it.") { b, k -> sab(b, k, "pause") },
             QuickAction("Resume downloads") { b, k -> sab(b, k, "resume") },
         )
         ServiceType.ADGUARD -> listOf(
             QuickAction("Pause 10 minutes") { b, k -> adguard(b, k, false, minutes = 10) },
             QuickAction("Protection on") { b, k -> adguard(b, k, true) },
-            QuickAction("Protection off") { b, k -> adguard(b, k, false) },
+            QuickAction("Protection off", asks = "AdGuard blocks nothing until you turn protection on again. To pause it, there is Pause 10 minutes.") { b, k -> adguard(b, k, false) },
         )
         ServiceType.SONARR -> listOf(
             QuickAction("Search missing episodes") { b, k -> arrCommand(b, k, "v3", "MissingEpisodeSearch") },
@@ -49,7 +49,7 @@ object Actions {
             },
         )
         ServiceType.ARIA2 -> listOf(
-            QuickAction("Pause all", needsKey = false) { b, k -> aria(b, k, "aria2.pauseAll") },
+            QuickAction("Pause all", needsKey = false, asks = "Nothing is downloaded until you resume it.") { b, k -> aria(b, k, "aria2.pauseAll") },
             QuickAction("Resume all", needsKey = false) { b, k -> aria(b, k, "aria2.unpauseAll") },
         )
         else -> emptyList()
@@ -60,7 +60,7 @@ object Actions {
         try {
             action.run(base, key.trim())
         } catch (e: Exception) { // No connection, or an answer that isn't what it should be: both are shown. skipcq: KT-W1009
-            "Failed: ${e.message ?: e.javaClass.simpleName}"
+            "Failed: ${StatusChecker.words(e) ?: e.message ?: e.javaClass.simpleName}"
         }
     }
 

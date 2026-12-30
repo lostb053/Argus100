@@ -1,9 +1,8 @@
 // Package pairing makes the QR code that sets up the Argus app: it carries the
-// agent's addresses, its token, and the secret that opens shared API keys.
+// agent's addresses, the fingerprint of its certificate, and a code that is good once.
 package pairing
 
 import (
-	"encoding/base64"
 	"net"
 	"net/netip"
 	"net/url"
@@ -24,17 +23,18 @@ type Offer struct {
 	Name      string
 	Port      int
 	Addresses []Address
-	Token     string
-	Secret    []byte
+	// Code is good once, for a login of its own.
+	Code string
+	// Fingerprint is that of the agent's certificate.
+	Fingerprint string
 }
 
 // Link encodes the offer, e.g.
-// argus-agent://pair?v=1&name=pc&port=7780&addr=192.168.1.10|LAN&token=...&secret=...
-// The secret is in base64url without padding. Addresses are in order of preference.
+// argus-agent://pair?v=2&name=pc&port=7780&addr=192.168.1.10|LAN&code=...&fp=...
+// Addresses are in order of preference.
 func (o Offer) Link() string {
 	q := url.Values{
-		"v": {"1"}, "name": {o.Name}, "port": {strconv.Itoa(o.Port)}, "token": {o.Token},
-		"secret": {base64.RawURLEncoding.EncodeToString(o.Secret)},
+		"v": {"2"}, "name": {o.Name}, "port": {strconv.Itoa(o.Port)}, "code": {o.Code}, "fp": {o.Fingerprint},
 	}
 	for _, a := range o.Addresses {
 		q.Add("addr", a.Address+"|"+a.Label)
@@ -52,6 +52,9 @@ func (o Offer) PNG() ([]byte, error) {
 	c.Scale = 6
 	return c.PNG(), nil
 }
+
+// shared are the addresses that VPNs such as Tailscale give out.
+var shared = net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 
 // virtual are parts of the names of network adapters no phone can reach.
 var virtual = []string{"vethernet", "docker", "br-", "veth", "virbr", "vmware", "virtualbox", "wsl", "hyper-v", "npcap", "loopback"}
@@ -96,7 +99,7 @@ func Addresses(listen []string) (found []Address, port int) {
 				continue
 			}
 			ip := n.IP.String()
-			if named[ip] || (all && n.IP.To4() != nil && n.IP.IsPrivate() && !isVirtual(i.Name)) {
+			if named[ip] || (all && n.IP.To4() != nil && (n.IP.IsPrivate() || shared.Contains(n.IP)) && !isVirtual(i.Name)) {
 				found = append(found, Address{Label: i.Name, Address: ip})
 				delete(named, ip)
 			}

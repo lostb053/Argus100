@@ -1,6 +1,7 @@
 package health
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
@@ -116,5 +117,29 @@ func TestUnits(t *testing.T) {
 	s.Units[0].Watched = true
 	if p := Problems([]collect.Snapshot{s}); len(p) != 2 || p[0].Text != "server old is not running (exited)" || HostLevel(s) != Crit {
 		t.Fatalf("problems = %+v, level %v", p, HostLevel(s))
+	}
+}
+
+func TestWorthALookNamesTheReason(t *testing.T) {
+	filling := snap("server", true, 85, 83, 50, 95)
+	filling.Risen = []string{filling.Disks[2].Mount}
+	got := WorthALook([]collect.Snapshot{snap("pc", true, 50, 40), filling, snap("off", false, 85, 85)})
+	if len(got) != 3 || !strings.HasPrefix(got[0], "server memory: 85%") || !strings.HasPrefix(got[1], "server disk ") {
+		t.Errorf("got %q", got)
+	}
+	if got := WorthALook(nil); got == nil || len(got) != 0 {
+		t.Errorf("got %#v, want an empty list for JSON", got)
+	}
+}
+
+func TestShareLevel(t *testing.T) {
+	share := func(v float64) *float64 { return &v }
+	for _, c := range []struct {
+		up   *float64
+		want Level
+	}{{nil, Unknown}, {share(1), OK}, {share(0.995), OK}, {share(0.99), Warn}, {share(0.9), Warn}, {share(0.89), Crit}} {
+		if got := ShareLevel(c.up); got != c.want {
+			t.Errorf("ShareLevel(%v) = %v, want %v", c.up, got, c.want)
+		}
 	}
 }

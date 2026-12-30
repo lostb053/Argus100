@@ -31,8 +31,11 @@ type Options struct {
 	HostNames []string
 	// Snapshots returns the latest host data.
 	Snapshots func() []collect.Snapshot
-	// Services returns the services that are down.
-	Services func() []health.Problem
+	// Problems returns everything that is wrong, and Level how bad that is.
+	Problems func([]collect.Snapshot) []health.Problem
+	Level    func([]collect.Snapshot) health.Level
+	// Worth names what is getting full but is no problem yet.
+	Worth func([]collect.Snapshot) []string
 	// Serve runs the agent until ctx is cancelled. ErrRestart restarts it.
 	Serve func(ctx context.Context) error
 	// Check reports whether the config on disk can be loaded. Restart is
@@ -104,16 +107,12 @@ func Run(o Options) error {
 			last := health.Level(-1)
 			for {
 				snaps := o.Snapshots()
-				down := o.Services()
-				lvl := health.Overall(snaps)
-				for _, p := range down {
-					lvl = max(lvl, p.Level)
-				}
+				lvl := o.Level(snaps)
 				if lvl != last {
 					systray.SetIcon(icons[lvl])
 					last = lvl
 				}
-				systray.SetTooltip(tooltip(append(health.Problems(snaps), down...), len(snaps), lvl))
+				systray.SetTooltip(tooltip(o.Problems(snaps), o.Worth(snaps), len(snaps), lvl))
 				byName := map[string]collect.Snapshot{}
 				for _, s := range snaps {
 					byName[s.Name] = s
@@ -206,12 +205,18 @@ func HostLine(s collect.Snapshot) string {
 	return strings.Join(parts, " · ")
 }
 
-func tooltip(problems []health.Problem, hosts int, lvl health.Level) string {
+func tooltip(problems []health.Problem, worth []string, machines int, lvl health.Level) string {
 	if lvl == health.Unknown {
 		return "Argus Agent: collecting…"
 	}
 	if len(problems) == 0 {
-		return fmt.Sprintf("Argus Agent: %d host(s) healthy", hosts)
+		if len(worth) > 0 {
+			return trim("Argus Agent: " + strings.Join(worth, ", "))
+		}
+		if machines == 1 {
+			return "Argus Agent: all is well"
+		}
+		return fmt.Sprintf("Argus Agent: all is well on %d machines", machines)
 	}
 	texts := make([]string, len(problems))
 	for i, p := range problems {

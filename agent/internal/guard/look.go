@@ -6,11 +6,16 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
+	"path"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
+	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
 const (
@@ -147,11 +152,19 @@ func (w *Watch) look(ctx context.Context, c Check) {
 	if s.level != was {
 		w.log.Info("check changed", "check", c.Name, "level", s.level, "note", s.note)
 	}
-	if newest == nil || c.Newest != nil && *newest == *c.Newest {
+	next := w.checks[i]
+	if newest != nil && (c.Newest == nil || *newest != *c.Newest) {
+		next.Newest = newest
+	}
+	if newest != nil && c.whole(newest, w.now()) && (c.Whole == nil || *newest != *c.Whole) {
+		next.Whole = newest
+	}
+	if next == w.checks[i] {
 		return
 	}
-	w.checks[i].Newest = newest
-	if err := w.save(w.checks); err != nil {
+	list := slices.Clone(w.checks)
+	list[i] = next
+	if err := w.save(list); err != nil {
 		w.log.Error("saving a check", "err", err)
 	}
 }
@@ -176,11 +189,14 @@ func (c Check) judgeReply(r reply, err error, now time.Time) finding {
 	case errors.Is(err, errBots):
 		bad.level, bad.note, bad.next = health.Unknown, "can't be checked: "+err.Error(), knockEvery
 	case errors.As(err, &cert):
-		bad.note = "has a certificate that " + distrust(cert)
+		bad.note = "has a certificate that " + services.Distrust(cert)
 	case err != nil:
 		bad.note, bad.lost = "is out of reach: "+short(err), true
 	case r.by == "" && r.code/100 == 2:
 		bad.level, bad.note = health.Crit, "is open to everyone, without a login"
+	case r.by == "" && r.code == http.StatusForbidden:
+		// A login may be behind it, or an address that is blocked, or a mistake.
+		bad.level, bad.note, bad.next = health.Unknown, "refuses visitors (HTTP 403), so it can't be told whether it asks for a login", knockEvery
 	case r.by == "":
 		bad.note, bad.lost = fmt.Sprintf("is out of reach: HTTP %d", r.code), true
 	case r.by != c.By:
@@ -219,6 +235,11 @@ func (c Check) judgeFile(f *collect.File, err error, now time.Time) finding {
 	age := max(now.Sub(f.Modified), 0)
 	late := finding{level: health.Warn, note: "has not changed for " + span(age), next: min(max(c.period()/24, 10*time.Minute), 24*time.Hour)}
 	switch {
+	case age <= c.late() && settled(f, now) && c.cutShort(f):
+		return finding{level: health.Warn, note: fmt.Sprintf("is much smaller than before: %s instead of %s. If that is right, save the check again",
+			bytes(f.Size), bytes(c.Whole.Size)), next: 10 * time.Minute}
+	case age <= c.late() && !settled(f, now):
+		return finding{level: health.OK, note: "up to date", next: stillGrows}
 	case age <= c.late():
 		return finding{level: health.OK, note: "up to date", next: max(c.late()-age, 10*time.Minute)}
 	case err != nil:
@@ -227,6 +248,45 @@ func (c Check) judgeFile(f *collect.File, err error, now time.Time) finding {
 		late.level = health.Crit
 	}
 	return late
+}
+
+// stillGrows is how long a file must be left alone to count as finished.
+const stillGrows = 10 * time.Minute
+
+func settled(f *collect.File, now time.Time) bool { return now.Sub(f.Modified) >= stillGrows }
+
+// cutShort reports whether a backup is much smaller than the last whole one of
+// the same kind. A folder may hold several kinds, such as full ones and changes.
+func (c Check) cutShort(f *collect.File) bool {
+	return c.Whole != nil && f.Size > 0 && f.Size < c.Whole.Size/4 && kind(f.Name) == kind(c.Whole.Name)
+}
+
+func (c Check) whole(f *collect.File, now time.Time) bool {
+	switch {
+	case f.Size == 0 || !settled(f, now) || c.cutShort(f):
+		return false
+	case c.Whole == nil || kind(f.Name) == kind(c.Whole.Name):
+		return true
+	}
+	return f.Size > c.Whole.Size // the big ones are those that matter
+}
+
+var digits = regexp.MustCompile(`[0-9]+`)
+
+// kind is what the names of backups of one kind have in common: all but the date
+// or the number.
+func kind(name string) string { return digits.ReplaceAllString(path.Base(name), "0") }
+
+func bytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	v, i := float64(n)/unit, 0
+	for ; v >= unit && i < 3; i++ {
+		v /= unit
+	}
+	return fmt.Sprintf("%.1f %cB", v, "KMGT"[i])
 }
 
 func (c Check) judgeNothing(err error) finding {

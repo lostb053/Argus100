@@ -102,7 +102,8 @@ func (s Services) registerControls(handle, local func(string, http.HandlerFunc),
 		if !readJSON(w, r, &in) {
 			return
 		}
-		if !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking("service:"+in.Service, "log:"+in.Log)) || !asked.use(in.Challenge) {
+		secret := s.Access.Secret(who(r).Login)
+		if !proven(in.Proof, secret, in.Challenge, asking("service:"+in.Service, "log:"+in.Log)) || !asked.use(in.Challenge) {
 			fail(w, http.StatusForbidden, "only a phone that was paired with the agent's code may read that; pair it again")
 			return
 		}
@@ -111,7 +112,7 @@ func (s Services) registerControls(handle, local func(string, http.HandlerFunc),
 			if err != nil {
 				return nil, err
 			}
-			return s.Store.SealLog(text)
+			return services.SealLog(secret, text)
 		})
 	})
 }
@@ -124,7 +125,7 @@ func (s Services) control(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		out := &controlled{Control: c, Actions: []services.Action{}}
-		if !fromThisMachine(r) {
+		if !who(r).manages() {
 			out.Control = c.ForPhones()
 			return out, nil // a phone asks the service itself
 		}

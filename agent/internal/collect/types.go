@@ -52,7 +52,39 @@ type Snapshot struct {
 	// read once a minute. UnitsError says why some are missing or old.
 	Units      []Unit `json:"units,omitempty"`
 	UnitsError string `json:"unitsError,omitempty"`
+
+	// Notes are about what was there before; see package roll.
+	Notes []Note `json:"notes,omitempty"`
+
+	// Missed means that the last look failed and the one before did not. All of
+	// this is then from before.
+	Missed bool `json:"missed,omitempty"`
+	// Risen are the mounts of the disks that became too full with the last look,
+	// and RisenMemory. It takes a second look for that to be a problem.
+	Risen []string `json:"-"`
 }
+
+// Kinds of notes.
+const (
+	NoteDisk  = "disk"
+	NoteDrive = "drive"
+	NoteUnit  = "unit"
+)
+
+// Note says that something is missing or stopped.
+type Note struct {
+	// Key is that of the problem, without the machine.
+	Key string `json:"key"`
+	// Kind and Name say what it is about, and are empty for the machine itself.
+	Kind string `json:"kind,omitempty"`
+	Name string `json:"name,omitempty"`
+	Text string `json:"text"`
+	// Serious means that it is as bad as a full disk.
+	Serious bool `json:"serious,omitempty"`
+}
+
+// RisenMemory stands for the memory in Snapshot.Risen. No mount is called that.
+const RisenMemory = "memory"
 
 // Route is the outcome of the latest poll over one route.
 type Route struct {

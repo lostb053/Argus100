@@ -17,6 +17,7 @@ sealed class ServicePanel : UserControl
     readonly TextBlock state = Ui.Label("", ""), about = Ui.Label("", "muted small"), uptime = Ui.Label("", "small", Palette.InkMuted);
     readonly UptimeBar bar = new();
     readonly WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8 };
+    readonly Button pause;
     readonly StackPanel actionsPart, runs = new() { Spacing = 12 };
     readonly TextBlock said = Ui.Label("", "small", wrap: true);
     readonly Pulse pulse = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -31,11 +32,12 @@ sealed class ServicePanel : UserControl
         AutomationProperties.SetLiveSetting(said, AutomationLiveSetting.Polite);
         actionsPart = Ui.Column(8, Ui.Label("Ask it to", "section"), actions);
         actionsPart.IsVisible = false;
+        pause = PauseDialog.Button(session, () => "service:" + id, () => Service?.Name ?? "it");
         var open = Ui.Button("Open", () => Ui.Browse(this, Url()), "primary", Icons.Out);
         AutomationProperties.SetName(open, "Open in the browser");
         open.IsVisible = Url().Length > 0;
         Content = Ui.Column(18,
-            Ui.Spread(Ui.Column(3, Ui.Row(9, dot, state), about), Ui.Button("Logs", () => LogDialog.Open(this, session, id), icon: Icons.Log), open),
+            Ui.Spread(Ui.Column(3, Ui.Row(9, dot, state), about), pause, Ui.Button("Logs", () => LogDialog.Open(this, session, id), icon: Icons.Log), open),
             Ui.Column(6, bar, uptime),
             actionsPart,
             Ui.Column(10, runs, pulse, said));
@@ -66,16 +68,18 @@ sealed class ServicePanel : UserControl
     void Dress()
     {
         if (Service is not { } s) return;
+        PauseDialog.Dress(pause, session, "service:" + id);
         dot.Fill = ServiceCard.Colour(s);
         state.Text = s.Status switch { null => "Not checked yet", { Online: true } => "Up", { Down: true } st => "Down: " + (st.Error ?? "no answer"), { } st => "Didn't answer just now: " + (st.Error ?? "no answer") };
         about.Text = string.Join("  ·  ", new[]
         {
             session.TypeOf(s.Type).Label, session.Catalog?.Hosts.Find(h => h.Id == s.Host)?.Name,
             s.Status is { Online: true } up ? $"{up.LatencyMs} ms" + (string.IsNullOrEmpty(up.Via) ? "" : " via " + up.Via) : null, s.Status is { HttpCode: > 0 } a ? "HTTP " + Text.Plain(a.HttpCode) : null,
+            s.Status is { Certificate.Length: > 0 } odd ? "its certificate " + odd.Certificate : null,
         }.Where(x => !string.IsNullOrEmpty(x)));
         ToolTip.SetTip(about, Url());
-        bar.Show(s.Uptime?.Buckets ?? []);
-        bar.IsVisible = s.Uptime is { Buckets.Count: > 0 };
+        bar.Show(s.Uptime?.Levels ?? []);
+        bar.IsVisible = s.Uptime is { Levels.Count: > 0 };
         uptime.Text = $"{Text.Share(s.Uptime?.Day)} last day  ·  {Text.Share(s.Uptime?.Week)} last week  ·  {Text.Share(s.Uptime?.Month)} last month";
     }
 
@@ -136,7 +140,7 @@ sealed class ServicePanel : UserControl
         void Write(OwnFix? old) => CustomFixDialog.Edit(this, session, Service!, c.Host, old, Show);
         var add = Ui.Button("Add a fix", () => Write(null), "small", Icons.Add);
         add.IsVisible = c.CanWrite;
-        var all = Ui.Column(12, Ui.Setting("Its own fixes", "Scripts that get this service going again.", add));
+        var all = Ui.Column(12, Ui.Setting("Custom fixes", "Scripts that get this service going again.", add));
         foreach (var fix in c.Fixes ?? [])
         {
             var run = Ui.Button("Run", () => AskToRun(fix), "small", Icons.Play);
@@ -163,7 +167,7 @@ sealed class ServicePanel : UserControl
     StackPanel ByItself(Controlled c)
     {
         List<(string Name, string Word)> ways = [("Nothing", "auto-off")];
-        if (c.CanAuto || c.Auto) ways.Add(("Start it again", "auto-on"));
+        if (c.CanAuto || c.Auto) ways.Add(("Restart it", "auto-on"));
         ways.AddRange((c.Fixes ?? []).Select(f => ("Run: " + f.Name, "auto-fix:" + f.Id)));
         var byFix = !string.IsNullOrEmpty(c.AutoFix);
         var now = byFix ? "auto-fix:" + c.AutoFix : c.Auto ? "auto-on" : "auto-off";

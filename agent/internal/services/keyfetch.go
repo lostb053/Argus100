@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,12 +28,13 @@ type KeyResult struct {
 // FetchKeys reads API keys straight out of the services: from their config
 // files on this machine, or from their web pages, first without logging in and
 // then with the given login. The login is not stored, except for AdGuard Home
-// and Navidrome, whose key it is.
-func (m *Monitor) FetchKeys(ctx context.Context, user, pass string, onlyMissing bool) ([]KeyResult, error) {
+// and Navidrome, whose key it is. Without a list of IDs in only, all of them
+// get to see it.
+func (m *Monitor) FetchKeys(ctx context.Context, user, pass string, onlyMissing bool, only []string) ([]KeyResult, error) {
 	d := m.store.snapshot()
 	var targets []Service
 	for _, s := range d.Services {
-		if t, _ := typeByID(s.Type); t.Fetch && (!onlyMissing || !UsableKey(s.APIKey)) {
+		if t, _ := typeByID(s.Type); t.Fetch && (!onlyMissing || !UsableKey(s.APIKey)) && (only == nil || slices.Contains(only, s.ID)) {
 			targets = append(targets, s)
 		}
 	}

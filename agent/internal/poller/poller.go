@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
+	"github.com/lostb053/Argus100/agent/internal/health"
 )
 
 // Target is one host to poll.
@@ -46,6 +47,16 @@ func (t Target) Starter() collect.Starter {
 	for _, c := range t.collectors() {
 		if s, ok := c.(collect.Starter); ok {
 			return s
+		}
+	}
+	return nil
+}
+
+// Keys returns a way to change which SSH keys the machine lets in, or nil.
+func (t Target) Keys() collect.KeyWriter {
+	for _, c := range t.collectors() {
+		if w, ok := c.(collect.KeyWriter); ok {
+			return w
 		}
 	}
 	return nil
@@ -326,6 +337,13 @@ func (p *Poller) store(name string, best outcome, all []outcome, start time.Time
 	defer p.mu.Unlock()
 	prev := p.latest[name]
 	next := best.snap
+	if best.err != nil && prev != nil && prev.OK && !prev.Missed {
+		// One look that failed says little, so it takes two.
+		once := *prev
+		once.Missed, once.Routes = true, p.routes(name, prev, all)
+		p.latest[name] = &once
+		return
+	}
 	if best.err != nil {
 		next = &collect.Snapshot{}
 		if prev != nil {
@@ -336,15 +354,37 @@ func (p *Poller) store(name string, best outcome, all []outcome, start time.Time
 		okAt := start
 		next.LastOKAt = &okAt
 		next.Error = ""
+		next.Risen = risen(prev, next)
 	}
 	next.Name = name
 	next.Source = best.source
-	next.OK = best.err == nil
+	next.OK, next.Missed = best.err == nil, false
 	next.CollectedAt = start
 	next.DurationMs = best.took.Milliseconds()
 	next.Routes = p.routes(name, prev, all)
 	p.latest[name] = next
 }
+
+// risen lists what became too full just now. Memory may be so for a moment.
+func risen(prev, next *collect.Snapshot) []string {
+	if prev == nil {
+		return nil
+	}
+	var out []string
+	if full(next.Memory) && !full(prev.Memory) {
+		out = append(out, collect.RisenMemory)
+	}
+	for _, d := range next.Disks {
+		if d.UsedPercent >= health.CritPercent && !slices.ContainsFunc(prev.Disks, func(o collect.Disk) bool {
+			return o.Mount == d.Mount && o.UsedPercent >= health.CritPercent
+		}) {
+			out = append(out, d.Mount)
+		}
+	}
+	return out
+}
+
+func full(m *collect.Memory) bool { return m != nil && m.UsedPercent >= health.CritPercent }
 
 // routes summarises every route of a host that has more than one, and logs the
 // ones that broke or recovered.

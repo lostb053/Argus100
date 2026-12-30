@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Xunit;
 
@@ -26,8 +27,11 @@ public sealed class AppTests
     // Where to save pictures of the pages, for the docs. Not set in normal runs.
     static readonly string? Pictures = Environment.GetEnvironmentVariable("ARGUS_PICTURES");
 
+    static bool Light { get; } = Environment.GetEnvironmentVariable("ARGUS_LIGHT") == "1";
+
     static async Task<MainWindow> Open(FakeAgent agent)
     {
+        Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Light : ThemeVariant.Dark;
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
         await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.3.0"));
@@ -44,6 +48,8 @@ public sealed class AppTests
         w.GetVisualDescendants().OfType<T>().LastOrDefault(c => AutomationProperties.GetName(c) == name && c.IsEffectivelyVisible) ?? throw new InvalidOperationException($"no {typeof(T).Name} called {name}");
 
     static void Click(MainWindow w, string name) => Named<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    static bool Has(MainWindow w, string button) => w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == button && b.IsEffectivelyVisible);
 
     static bool Says(MainWindow w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
 
@@ -66,6 +72,7 @@ public sealed class AppTests
         using var agent = new FakeAgent { Filling = filling };
         var w = await Open(agent);
         await Until(() => Says(w, headline));
+        Assert.Equal(filling, Says(w, "server disk /media: 83% full"));
         await Picture(w, filling ? "filling" : "fine");
     }
 
@@ -76,6 +83,7 @@ public sealed class AppTests
     [InlineData("Checks")]
     [InlineData("Reliability")]
     [InlineData("Phone")]
+    [InlineData("Access")]
     [InlineData("Settings")]
     public async Task Every_page_is_shown_without_scrolling(string name)
     {
@@ -87,6 +95,20 @@ public sealed class AppTests
         var scroll = (ScrollViewer)page.Content!;
         Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1, $"{scroll.Extent.Height} does not fit in {scroll.Viewport.Height}");
         await Picture(w, name.ToLowerInvariant());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_window_takes_the_colours_of_Windows()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Services");
+        var card = Palette.Surface1;
+        Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Dark : ThemeVariant.Light;
+        Assert.NotEqual(card, Palette.Surface1);
+        await Until(() => Says(w, "Jellyfin"));
+        Assert.All(w.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card") && !b.Classes.Contains("click")), b => Assert.Equal(Palette.Surface1, b.Background));
         w.Close();
     }
 
@@ -109,11 +131,11 @@ public sealed class AppTests
         var w = await Open(agent);
         await Until(() => Says(w, "2 things need your attention"));
         await Picture(w, "fix");
-        Click(w, "Start again");
+        Click(w, "Restart");
         await Until(() => Says(w, "Starting…"));
         await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fix"));
         Assert.Equal("service:s5", Body(agent, "POST /v1/fix").GetProperty("key").GetString());
-        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
         await Picture(w, "fix-going");
         going.SetResult();
         await Until(() => Says(w, "Navidrome answers again after 12 seconds"));
@@ -132,7 +154,7 @@ public sealed class AppTests
         var w = await Open(agent);
         await Until(() => Says(w, "Navidrome is down"));
         agent.Refuse = "Navidrome was started, but isn't well after a minute. Its own log may say why";
-        Click(w, "Start again");
+        Click(w, "Restart");
         await Until(() => Says(w, "Its own log may say why."));
         Assert.True(Says(w, "Navidrome is down"));
         await Picture(w, "fix-failed");
@@ -146,11 +168,11 @@ public sealed class AppTests
     {
         using var agent = new FakeAgent { Trouble = true };
         var w = await Open(agent);
-        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Start again"));
+        Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
         w.Open("Settings");
-        await Until(() => Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Restart what stopped"));
         Assert.False(Says(w, "What it can start"));
-        Named<ToggleSwitch>(w, "Start again what stopped").IsChecked = true;
+        Named<ToggleSwitch>(w, "Restart what stopped").IsChecked = true;
         await Until(() => Says(w, "5 of 7 things, and 1 more once you allow it"));
         await Picture(w, "fixes");
         Click(w, "Show");
@@ -162,8 +184,27 @@ public sealed class AppTests
         Click(w, "Look again");
         await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/fixes/find"));
         w.Open("Overview");
-        await Until(() => Named<Button>(w, "Start again") is not null);
+        await Until(() => Named<Button>(w, "Restart") is not null);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AlertsAreSetUpHere()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "it answered 404 Not Found"));
+        Click(w, "Set up ntfy");
+        await Until(() => Says(w, "Subscribe to it in the ntfy app"));
+        Click(w, "Send a test");
+        await Until(() => Says(w, "It should arrive in a moment"));
+        await Picture(w, "alerts");
+        Click(w, "Save");
+        await Until(() => Says(w, "To the topic argus-k3v9qx7m2p4w8r6t"));
+        var sent = Body(agent, "PUT /v1/alerts/ntfy");
+        Assert.True(sent.GetProperty("on").GetBoolean());
+        Assert.Equal("argus-k3v9qx7m2p4w8r6t", sent.GetProperty("topic").GetString());
     }
 
     [AvaloniaFact]
@@ -172,7 +213,7 @@ public sealed class AppTests
         using var agent = new FakeAgent { Mends = true };
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Your own fixes"));
+        await Until(() => Says(w, "Custom fixes"));
         Click(w, "Add a fix");
         await Until(() => Says(w, "What it runs"));
         Named<TextBox>(w, "Name").Text = "Clear the cache";
@@ -181,7 +222,7 @@ public sealed class AppTests
         await Picture(w, "fix-new");
         Click(w, "Save");
         await Until(() => Says(w, "Clear the cache"));
-        Click(w, "Your fixes");
+        Click(w, "Custom fixes");
         await Until(() => Says(w, "has not been run yet"));
         var (request, body) = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal));
         Assert.Equal("Clear the cache", body.GetProperty("name").GetString());
@@ -410,7 +451,7 @@ public sealed class AppTests
         w.Open("Services");
         await Task.Delay(300);
         Press(w, "Sonarr");
-        await Until(() => Says(w, "Its own fixes"));
+        await Until(() => Says(w, "Custom fixes"));
         Assert.Equal(2, Named<ComboBox>(w, "When it goes down").ItemCount);
         Click(w, "Add a fix");
         await Until(() => Says(w, "What it runs"));
@@ -839,7 +880,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
         Click(w, "Changelog");
         await Until(() => Says(w, "Logs you can read"));
         Assert.True(Says(w, "1.3.6") && Says(w, "New") && Says(w, "Installed") && Says(w, "22 December 2026"));
@@ -854,7 +895,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
         Click(w, "Privacy policy");
         await Until(() => Says(w, "What is sent, and where"));
         await Picture(w, "privacy");
@@ -867,10 +908,111 @@ public sealed class AppTests
         using var agent = new FakeAgent { NoGitHub = true };
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Start again what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
         Click(w, "Changelog");
         await Until(() => Says(w, "The agent answered 404"));
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task PauseAndResume()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.OpenMachine("server");
+        await Until(() => Has(w, "Pause"));
+        Click(w, "Pause");
+        await Until(() => Says(w, "Pause server"));
+        await Picture(w, "pause");
+        Click(w, "Pause");
+        await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/pauses"));
+        Assert.Equal(("machine:server", 60), (Body(agent, "POST /v1/pauses").GetProperty("key").GetString(), Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32()));
+        w.Open("Overview");
+        await Until(() => Says(w, "server is paused until"));
+        Click(w, "Resume server");
+        await Until(() => !Says(w, "server is paused until"));
+        Assert.Equal(0, Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32());
+    }
+
+    [AvaloniaFact]
+    public async Task WhoHasAccess()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.Open("Access");
+        await Until(() => Has(w, "Remove Old phone"));
+        Assert.True(Says(w, "2 of 4 connected") && Says(w, "Also used from 203.0.113.9") && Says(w, "with its own SSH key on server"));
+        await Picture(w, "access");
+        Click(w, "Remove Old phone");
+        await Until(() => Says(w, "Remove Old phone?"));
+        Click(w, "Remove");
+        await Until(() => !Has(w, "Remove Old phone"));
+        Assert.Contains(agent.Changes, c => c.Request == "DELETE /v1/access/l2");
+        Click(w, "Switch off the shared login");
+        await Until(() => Has(w, "Switch off"));
+        Click(w, "Switch off");
+        await Until(() => !Has(w, "Switch off the shared login"));
+        Assert.False(Body(agent, "PUT /v1/access/shared").GetProperty("on").GetBoolean());
+
+        Click(w, "Change addresses");
+        await Until(() => Says(w, "It hides nothing"));
+        Named<TextBox>(w, "One address or range per line").Text = "192.168.1.20-29\n10.0.0.4";
+        Click(w, "Save");
+        await Until(() => Says(w, "192.168.1.20-29"));
+        Assert.Equal(2, Body(agent, "PUT /v1/access/plain").GetProperty("addresses").GetArrayLength());
+
+        Click(w, "Sign in a browser");
+        await Until(() => Says(w, "K3V9-QX7M"));
+        await Picture(w, "access-code");
+        Click(w, "Close");
+        Click(w, "Choose networks");
+        await Until(() => Says(w, "The agent restarts to change it"));
+        Named<CheckBox>(w, "Listen on 10.0.0.2").IsChecked = true;
+        Click(w, "Save");
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/setup/network"));
+        Assert.Equal(2, Body(agent, "PUT /v1/setup/network").GetProperty("addresses").GetArrayLength());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DismissWhatIsMeantToBeGone()
+    {
+        using var agent = new FakeAgent { Gone = true };
+        var w = await Open(agent);
+        await Until(() => Says(w, "server /backup is gone"));
+        await Picture(w, "gone");
+        Click(w, "Dismiss");
+        await Until(() => !Says(w, "server /backup is gone"));
+        Assert.Equal("server:disk:/backup", Body(agent, "POST /v1/dismiss").GetProperty("key").GetString());
+    }
+
+    [AvaloniaFact]
+    public async Task DailyLookForUpdates()
+    {
+        using var agent = new FakeAgent { Update = "1.4.0" };
+        var w = await Open(agent);
+        w.Open("Settings");
+        await Until(() => Says(w, "Version 1.4.0 is out") && Says(w, "Look for updates once a day"));
+        Named<Button>(w, "Install and restart");
+        Named<ToggleSwitch>(w, "Look for updates once a day").IsChecked = true;
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/update/daily"));
+        Assert.True(Body(agent, "PUT /v1/update/daily").GetProperty("on").GetBoolean());
+    }
+
+    [AvaloniaFact]
+    public async Task RenameAMachine()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        w.OpenMachine("server");
+        await Until(() => Has(w, "Change this machine"));
+        Click(w, "Change this machine");
+        await Until(() => w.GetVisualDescendants().OfType<TextBox>().Any(t => t.Text == "server"));
+        w.GetVisualDescendants().OfType<TextBox>().First(t => t.Text == "server").Text = "box";
+        Click(w, "Save");
+        await Until(() => agent.Changes.Any(c => c.Request == "PUT /v1/machines/server"));
+        var sent = Body(agent, "PUT /v1/machines/server");
+        Assert.Equal(("server", "box"), (sent.GetProperty("name").GetString(), sent.GetProperty("rename").GetString()));
     }
 }
 

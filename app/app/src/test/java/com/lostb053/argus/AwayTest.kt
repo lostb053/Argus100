@@ -60,6 +60,8 @@ class AwayTest {
         val st = mapOf(MUSIC to down, AGENT to down, "site" to ServiceStatus(true))
         assertFalse(Away.answered(cfg, st))
         assertTrue(Away.answered(cfg, st + (AGENT to ServiceStatus(true))))
+        // A proxy that only says 502 is at home all the same.
+        assertTrue(Away.answered(cfg, st + (AGENT to ServiceStatus(false, httpCode = 502, error = "error 502"))))
         assertTrue("nothing at home to miss", Away.answered(cfg.copy(services = cfg.services.takeLast(1)), mapOf("site" to down)))
     }
 

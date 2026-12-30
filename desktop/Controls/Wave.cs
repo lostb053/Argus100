@@ -17,10 +17,15 @@ public sealed class Wave : Control
 {
     const double Middle = 26, Marks = 56, Words = 65, Side = 12;
 
-    static readonly Ink Fine = new(Palette.SkyColor, Palette.GreenColor), Warned = new(Eye.Blend(Palette.AmberColor, Colors.White, 0.25), Palette.AmberColor),
-        Bad = new(Eye.Blend(Palette.RedColor, Colors.White, 0.25), Palette.RedColor), Blind = new(Palette.GreyColor, Palette.GreyColor);
-    static readonly IPen Needle = new ImmutablePen(Palette.InkMuted, 1), Ghost = new ImmutablePen(Palette.HairlineStrong, 1), Edge = new ImmutablePen(Palette.Surface1, 2),
-        Focused = new ImmutablePen(Palette.Green, 1.5);
+    sealed class Paint
+    {
+        public readonly Ink Fine = new(Palette.SkyColor, Palette.GreenColor), Warned = new(Eye.Blend(Palette.AmberColor, Colors.White, 0.25), Palette.AmberColor),
+            Bad = new(Eye.Blend(Palette.RedColor, Colors.White, 0.25), Palette.RedColor), Blind = new(Palette.GreyColor, Palette.GreyColor);
+        public readonly IPen Needle = new ImmutablePen(Palette.InkMuted, 1), Ghost = new ImmutablePen(Palette.HairlineStrong, 1), Edge = new ImmutablePen(Palette.Surface1, 2),
+            Focused = new ImmutablePen(Palette.Green, 1.5);
+    }
+
+    static readonly PerLook<Paint> Paints = new(() => new Paint());
 
     readonly Frames frames;
     Rewind? past;
@@ -50,7 +55,7 @@ public sealed class Wave : Control
             startPoint: new RelativePoint(0.5, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0.5, 1, RelativeUnit.Relative));
     }
 
-    static Ink For(string level) => level switch { "warn" => Warned, "crit" or "down" => Bad, "unknown" => Blind, _ => Fine };
+    static Ink For(string level) => level switch { "warn" => Paints.Value.Warned, "crit" or "down" => Paints.Value.Bad, "unknown" => Paints.Value.Blind, _ => Paints.Value.Fine };
 
     public Wave()
     {
@@ -346,14 +351,14 @@ public sealed class Wave : Control
         var e = Nearest(share);
         var at = e?.At ?? past!.Start + (long)(share * past.Length);
         var x = X(Share(at));
-        c.DrawLine(Ghost, new(x, 2), new(x, Marks));
+        c.DrawLine(Paints.Value.Ghost, new(x, 2), new(x, Marks));
         var when = Text.Clock(DateTimeOffset.FromUnixTimeSeconds(at).ToLocalTime(), past!.Length / 86400.0);
         var text = Label(e is null ? when : $"{when}   {e.Title}: {e.Says}", Palette.Ink);
         text.MaxTextWidth = Math.Max(1, Bounds.Width - 16);
         text.MaxLineCount = 1;
         text.Trimming = TextTrimming.CharacterEllipsis;
         var box = new Rect(Math.Clamp(x - text.Width / 2 - 8, 0, Math.Max(0, Bounds.Width - text.Width - 16)), -text.Height - 12, text.Width + 16, text.Height + 8);
-        c.DrawRectangle(Palette.Surface3, Ghost, box, 6, 6);
+        c.DrawRectangle(Palette.Surface3, Paints.Value.Ghost, box, 6, 6);
         c.DrawText(text, new(box.X + 8, box.Y + 4));
     }
 
@@ -361,10 +366,10 @@ public sealed class Wave : Control
     void DrawKnob(DrawingContext c)
     {
         var at = Knob;
-        c.DrawLine(Needle, new(at.X, 0), new(at.X, Marks));
+        c.DrawLine(Paints.Value.Needle, new(at.X, 0), new(at.X, Marks));
         var r = held ? 11 : 9.5;
-        if (focused) c.DrawEllipse(null, Focused, at, r + 4, r + 4);
-        c.DrawEllipse(For(past!.Steps[Math.Min(past.Steps.Count - 1, (int)(knob * past.Steps.Count))].Level).Bright, Edge, at, r, r);
+        if (focused) c.DrawEllipse(null, Paints.Value.Focused, at, r + 4, r + 4);
+        c.DrawEllipse(For(past!.Steps[Math.Min(past.Steps.Count - 1, (int)(knob * past.Steps.Count))].Level).Bright, Paints.Value.Edge, at, r, r);
         c.DrawEllipse(Palette.Surface1, null, at, r * 0.6, r * 0.6);
         // It looks where it is going.
         var look = glide is { } g && g.From != g.To ? Math.Sign(g.To - g.From) * 1.6 : 0;

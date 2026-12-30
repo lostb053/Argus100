@@ -1,7 +1,7 @@
 package com.lostb053.argus.data
 
 /*
- * The order hosts, services and terminals are shown in. It is kept apart from the lists themselves, because what
+ * The order machines, services, terminals and the parts of the dashboard are shown in. It is kept apart from the lists themselves, because what
  * an agent brings is not in them. Anything the user has not arranged yet comes last, in its own order.
  */
 
@@ -9,8 +9,17 @@ val Host.orderKey: String get() = "h:$id"
 val Service.orderKey: String get() = "s:$id"
 val SshTarget.orderKey: String get() = "t:$id"
 
+/** The parts of the dashboard, in the order they come in at first. What is wrong always stands above them. */
+enum class Part(val title: String) {
+    NOW("Now"), SERVICES("Services"), TERMINALS("Terminals"), MACHINES("Machines"), CHECKS("Checks"), FIXES("Custom fixes");
+
+    val orderKey: String get() = "p:${name.lowercase()}"
+}
+
+fun Config.parts(): List<Part> = Part.entries.sortedBy { p -> order.indexOf(p.orderKey).takeIf { it >= 0 } ?: Int.MAX_VALUE }
+
 /** Every key in the order shown. */
-private fun Config.orderKeys(): List<String> = hosts.map { it.orderKey } + services.map { it.orderKey } + ssh.map { it.orderKey }
+private fun Config.orderKeys(): List<String> = parts().map { it.orderKey } + hosts.map { it.orderKey } + services.map { it.orderKey } + ssh.map { it.orderKey }
 
 /** This config with its lists sorted by [Config.order]. */
 fun Config.arranged(): Config {
@@ -20,9 +29,9 @@ fun Config.arranged(): Config {
     return copy(hosts = hosts.sortedBy { at(it.orderKey) }, services = services.sortedBy { at(it.orderKey) }, ssh = ssh.sortedBy { at(it.orderKey) })
 }
 
-/** What is arranged together: all hosts, all terminals, and the services of each host. */
+/** What is arranged together: the parts, all machines, all terminals, and the services of each machine. */
 private fun Config.orderGroups(): List<List<String>> =
-    listOf(hosts.map { it.orderKey }, ssh.map { it.orderKey }) + services.groupBy({ it.hostId }, { it.orderKey }).values
+    listOf(parts().map { it.orderKey }, hosts.map { it.orderKey }, ssh.map { it.orderKey }) + services.groupBy({ it.hostId }, { it.orderKey }).values
 
 /**
  * The order after [key] takes the place of [target], or null when the two don't belong together. Call it on the

@@ -124,12 +124,20 @@ type Fixer struct {
 	// and how those of services went, see ranKey.
 	custom    []Custom
 	customErr error
-	last      map[string]*Outcome
+	// chosenErr is the same for what people set for services.
+	chosenErr error
+	// armed are the services last saved as watched.armed, sorted.
+	armed []string
+	// Paused reports whether a service is to be left alone for now, and Stopped is
+	// told about a container that somebody stopped. Set both before Run.
+	Paused  func(id string) bool
+	Stopped func(host, name string)
+	last    map[string]*Outcome
 }
 
 // New returns a fixer. snaps are the latest snapshots of all machines.
 func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.Snapshot, log *slog.Logger) (*Fixer, error) {
-	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}, last: map[string]*Outcome{}}
+	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}, last: map[string]*Outcome{}, Paused: func(string) bool { return false }, Stopped: func(string, string) {}}
 	if err := data.Setting(db, data.SettingFixes, &f.on); err != nil {
 		return nil, err
 	}
@@ -144,7 +152,7 @@ func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.S
 	f.saved.fill()
 	f.loadChoices()
 	f.loadCustom()
-	return f, nil
+	return f, f.loadArmed()
 }
 
 func (s *saved) fill() {
@@ -907,6 +915,9 @@ func (f *Fixer) end(j *job, from string, err error) {
 		if err := eyes.Add(f.db, eyes.Event{At: j.began.Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
 			f.log.Error("remembering a fix", "err", err)
 		}
+	}
+	if j.what == collect.DoStop && err == nil && j.known.Way.Kind == collect.UnitDocker {
+		f.Stopped(j.known.Machine, j.known.Way.Name)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

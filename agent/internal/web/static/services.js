@@ -1,7 +1,7 @@
 "use strict";
 
 // The Services and Settings sections. Uses the helpers of app.js.
-/* global $, el, token, showView */
+/* global $, el, token, showView, levelClass, count */
 
 let catalog = { hosts: [], services: [], keysShared: false, canManage: false };
 let types = [];
@@ -27,8 +27,13 @@ async function loadServices() {
     if (catalog.canManage && !types.length) types = (await api("GET", "/v1/manage")).types;
     if (catalog.canManage && !askingDrives) renderDriveReader(await api("GET", "/v1/drive-reader"));
     if (catalog.canManage && !switchingDocker) renderDocker((await api("GET", "/v1/docker")).hosts);
+    if (catalog.canManage) void renderDaily();
+    if (catalog.canManage) renderAlerts((await api("GET", "/v1/alerts")).channels);
     renderServices();
     renderSettings();
+    void loadAccess();
+    void loadChecks();
+    void loadFixes();
   } catch (e) {
     $("#services").replaceChildren(el("p", { class: "muted" }, `Not available: ${e.message}`));
   }
@@ -43,11 +48,6 @@ function percent(v) {
   return v === 1 ? "100%" : `${(Math.floor(v * 1000) / 10).toFixed(1)}%`;
 }
 
-function bucketClass(v) {
-  if (v === null) return "";
-  return v >= 0.995 ? "ok" : v >= 0.9 ? "warn" : "down";
-}
-
 function serviceState(s) {
   if (!s.status) return "";
   return s.status.online ? "ok" : s.status.down ? "down" : "warn";
@@ -56,13 +56,14 @@ function serviceState(s) {
 function serviceFacts(s) {
   if (!s.status) return "checking…";
   if (!s.status.online) return s.status.error || "not answering";
-  return [`${s.status.latencyMs || 0} ms`, s.status.via, s.status.httpCode >= 500 ? `HTTP ${s.status.httpCode}` : null].filter(Boolean).join(" · ");
+  return [`${s.status.latencyMs || 0} ms`, s.status.via, s.status.httpCode >= 500 ? `HTTP ${s.status.httpCode}, counted as up` : null,
+    s.status.certificate ? `its certificate ${s.status.certificate}` : null].filter(Boolean).join(" · ");
 }
 
 function uptimeBar(u) {
   const label = `Uptime over the last 24 hours: ${percent(u.day)}`;
   return el("div", { class: "bar", role: "img", "aria-label": label, title: label },
-    u.buckets.map((v) => el("span", { class: bucketClass(v) })));
+    (u.levels || []).map((l) => el("span", { class: levelClass(l) })));
 }
 
 function serviceCard(s) {
@@ -74,11 +75,14 @@ function serviceCard(s) {
       el("span", { class: "host-name" }, s.name),
       s.hasKey ? el("span", { class: "badge" }, s.keepKey ? "key, not shared" : "key") : null,
       el("span", { class: "spacer" }),
-      catalog.canManage ? moveButtons("services", catalog.services.filter((x) => x.host === s.host), s) : null,
-      catalog.canManage ? button("Edit", "ghost small", () => serviceDialog(s), `Edit ${s.name}`) : null),
+      openLink(s),
+      catalog.canManage ? button("Details", "ghost small", () => void servicePanel(s), `Details of ${s.name}`) : null),
     el("p", { class: "sub mono" }, serviceFacts(s)),
     u ? uptimeBar(u) : null,
-    u ? el("dl", { class: "uptimes" }, [["24h", u.day], ["7d", u.week], ["30d", u.month]].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, percent(v))))) : null);
+    el("div", { class: "card-foot" }, u ? el("dl", { class: "uptimes" }, [["24h", u.day], ["7d", u.week], ["30d", u.month]].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, percent(v))))) : null,
+      el("span", { class: "spacer" }),
+      el("div", { class: "row" }, catalog.canManage ? moveButtons("services", catalog.services.filter((x) => x.host === s.host), s) : null,
+        pauseButton(`service:${s.id}`, s.name))));
 }
 
 function renderServices() {
@@ -92,10 +96,11 @@ function renderServices() {
     [el("div", { class: "panel empty" },
       el("h3", {}, "No services yet"),
       el("p", { class: "muted" }, catalog.canManage
-        ? "Import the ones you already have in Argus under Settings, or add a host there and let the agent find them."
+        ? "Import the ones you already have in Argus under Settings, or add a machine there and let the agent find them."
         : "Add them on the agent's own computer."))]));
   $("#fetch-keys").hidden = !list.some((s) => typeOf(s.type).fetch);
   $("#discover").hidden = !catalog.hosts.length;
+  $("#compose").hidden = !list.length;
 }
 
 function renderSettings() {
@@ -156,6 +161,19 @@ async function setDocker(host, box) {
   void loadServices();
 }
 
+// Not every agent can update itself, and then this one has no switch either.
+async function renderDaily() {
+  try {
+    $("#daily").checked = (await api("GET", "/v1/update/daily")).on;
+    $("#daily-row").hidden = false;
+  } catch { $("#daily-row").hidden = true; }
+}
+
+async function setDaily(ev) {
+  try { await api("PUT", "/v1/update/daily", { on: ev.target.checked }); } catch (e) { alert(e.message); }
+  void renderDaily();
+}
+
 async function setDriveReader(ev) {
   askingDrives = true;
   ev.target.disabled = true;
@@ -164,6 +182,64 @@ async function setDriveReader(ev) {
   askingDrives = false;
   ev.target.disabled = false;
   void loadServices();
+}
+
+const alertNames = { ntfy: "ntfy", telegram: "Telegram", webhook: "Webhook" };
+
+function renderAlerts(channels) {
+  // The buttons stay as they are unless something changed, to keep the focus.
+  const box = $("#alerts");
+  const now = JSON.stringify(channels.map((c) => [c.kind, c.on, c.error, c.server, c.on && c.topic, c.chat, c.url, c.hasToken]));
+  if (box.dataset.shown === now) return;
+  box.dataset.shown = now;
+  box.replaceChildren(...channels.map((c) => {
+    const name = alertNames[c.kind];
+    const word = c.on ? "Change" : "Set up";
+    return el("div", { class: "switch-row" },
+      el("div", { class: "row" }, el("span", {}, name), el("span", { class: "muted" }, c.on ? "On" : "Off"), el("span", { class: "spacer" }),
+        button(word, "ghost small", () => alertDialog(c), `${word} ${name}`)),
+      c.on && c.error ? el("p", { class: "switch-note" }, `The last message could not be sent: ${c.error}`) : null);
+  }));
+}
+
+// alertDialog sets up one way to hear about problems without the app.
+function alertDialog(c) {
+  const topic = textInput(c.topic);
+  const server = textInput(c.server);
+  const chat = textInput(c.chat, { placeholder: "Found by itself" });
+  const url = textInput(c.url, { placeholder: "https://" });
+  const token = textInput("", { type: "password", autocomplete: "new-password", placeholder: c.hasToken ? "Saved. Leave empty to keep it" : "" });
+  const clear = check("Remove the saved token", false);
+  const on = check("Send alerts this way", true);
+  const said = el("p", { class: "hint", role: "status" });
+  const read = () => ({ on: on.input.checked, topic: topic.value, server: server.value, chat: chat.value, url: url.value, token: token.value, noToken: clear.input.checked });
+  const test = button("Send a test", "ghost", async () => {
+    test.disabled = true;
+    said.textContent = "Sending…";
+    try {
+      const sent = await api("POST", `/v1/alerts/${c.kind}/test`, read());
+      said.textContent = `Sent${sent.chat ? ` to ${sent.chat}` : ""}. It should arrive in a moment.`;
+    } catch (e) {
+      said.textContent = e.message;
+    }
+    test.disabled = false;
+  });
+  const fields = {
+    ntfy: () => [
+      field("Topic", topic, "Subscribe to it in the ntfy app. Whoever knows it can read your alerts, so keep one that is hard to guess."),
+      field("Server", server, "Leave it as it is, unless you run ntfy yourself."),
+      field("Access token, if your server needs one", token), c.hasToken ? clear.node : null],
+    telegram: () => [
+      el("p", { class: "hint" }, "Write to @BotFather in Telegram, send /newbot and copy the token here. Then send your new bot any message, so that it may write to you."),
+      field("The bot's token", token),
+      field("Chat", chat, "Leave it empty to use the chat that you wrote to the bot in.")],
+    webhook: () => [field("Address", url, "The alert is sent there as JSON, in a form that Discord, Slack and Mattermost show as a message.")],
+  }[c.kind]();
+  openDialog({
+    title: `Alerts through ${c.kind === "webhook" ? "a webhook" : alertNames[c.kind]}`,
+    content: [...fields, on.node, el("div", { class: "row" }, test), said],
+    onSave: () => api("PUT", `/v1/alerts/${c.kind}`, read()),
+  });
 }
 
 // checkUpdate looks for a new version, and the second click installs it.
@@ -220,7 +296,7 @@ function button(text, cls, onClick, label) {
 
 // openDialog shows a form. onSave may return false to keep it open, or throw
 // to show an error. Without onSave there is only a Close button.
-function openDialog({ title, content, save, onSave, onDelete, onClose }) {
+function openDialog({ title, content, save, onSave, onDelete, onClose, extra, wide }) {
   const dlg = $("#dialog");
   const error = el("p", { class: "error", role: "alert" });
   const submit = onSave ? el("button", { type: "submit", class: "primary" }, save || "Save") : null;
@@ -242,6 +318,7 @@ function openDialog({ title, content, save, onSave, onDelete, onClose }) {
     error,
     el("div", { class: "actions" },
       onDelete ? button("Delete", "ghost danger", () => { if (confirm(`Delete ${onDelete.name}?`)) void run(onDelete.action); }) : null,
+      extra,
       el("span", { class: "spacer" }),
       button(onSave ? "Cancel" : "Close", "ghost", () => dlg.close()),
       submit));
@@ -249,9 +326,13 @@ function openDialog({ title, content, save, onSave, onDelete, onClose }) {
     ev.preventDefault();
     if (onSave) void run(onSave);
   });
+  // One dialog after another uses the same window: what the first one kept up ends.
+  if (dlg.open && dlg.ended) dlg.ended();
+  dlg.ended = onClose;
+  dlg.className = wide ? (wide === true ? "wide" : wide) : "";
   dlg.replaceChildren(form);
   // Whatever it showed, such as a pairing code, must not linger in the page.
-  dlg.onclose = () => { dlg.replaceChildren(); if (onClose) onClose(); };
+  dlg.onclose = () => { dlg.replaceChildren(); dlg.ended = null; if (onClose) onClose(); };
   if (!dlg.open) dlg.showModal();
 }
 
@@ -297,6 +378,7 @@ function serviceDialog(s) {
   const key = textInput("", { type: "password", autocomplete: "new-password", placeholder: s.hasKey ? "Saved. Leave empty to keep it" : "" });
   const clear = check("Remove the saved key", false);
   const keep = check("Do not share this key with Argus", Boolean(s.keepKey));
+  const anyAnswer = check("Count server errors, such as 502, as up", Boolean(s.anyAnswer));
   const keyField = field("API key", key);
   const keyBox = el("div", { class: "fields" }, keyField, s.hasKey ? clear.node : null, keep.node);
   const update = (fill) => {
@@ -313,11 +395,11 @@ function serviceDialog(s) {
   update(false);
   openDialog({
     title: isNew ? "Add service" : s.name,
-    content: [field("Type", type), field("Name", name), field("Host", host),
+    content: [field("Type", type), field("Name", name), field("Machine", host),
       el("div", { class: "row" }, field("Scheme", scheme), field("Port", port)),
-      field("Path (optional)", path), keyBox],
+      field("Path (optional)", path), anyAnswer.node, keyBox],
     onSave: async () => {
-      const body = { name: name.value, type: type.value, host: host.value, scheme: scheme.value, port: Number(port.value) || 0, path: path.value, keepKey: keep.input.checked };
+      const body = { name: name.value, type: type.value, host: host.value, scheme: scheme.value, port: Number(port.value) || 0, path: path.value, keepKey: keep.input.checked, anyAnswer: anyAnswer.input.checked };
       if (key.value) body.apiKey = key.value; else if (clear.input.checked) body.apiKey = "";
       await api("PUT", `/v1/services/${s.id}`, body);
     },
@@ -354,7 +436,7 @@ function hostDialog(h) {
   };
   h.addresses.forEach(addRow);
   openDialog({
-    title: isNew ? "Add host" : h.name,
+    title: isNew ? "Add machine" : h.name,
     content: [field("Name", name),
       el("div", { class: "field" }, el("span", { class: "label" }, "Addresses by priority"), rows,
         el("p", { class: "hint" }, "The agent and Argus try them in this order and use the first that answers.")),
@@ -423,7 +505,7 @@ async function waitForRestart(before) {
 }
 
 async function discoverDialog() {
-  openDialog({ title: "Find services", content: el("p", { class: "muted" }, "Looking at the usual ports of every host…") });
+  openDialog({ title: "Find services", content: el("p", { class: "muted" }, "Looking at the usual ports of every machine…") });
   let found;
   try {
     found = (await api("POST", "/v1/services/discover")).services;
@@ -450,19 +532,23 @@ async function discoverDialog() {
 function fetchKeysDialog() {
   const user = textInput("", { autocomplete: "off" });
   const pass = textInput("", { type: "password", autocomplete: "off" });
-  const missing = check("Only services without a key", true);
+  const boxes = catalog.services.filter((s) => typeOf(s.type).fetch).map((s) => {
+    const host = catalog.hosts.find((h) => h.id === s.host);
+    const where = (host?.addresses || []).map((a) => a.address).join(" or ");
+    return { s, ...check(`${s.name} · ${s.scheme}://${where}:${s.port}${s.hasKey ? ", has a key" : ""}`, !s.hasKey) };
+  });
   openDialog({
     title: "Fetch API keys",
-    content: [el("p", { class: "muted" }, "The login you use for these services' own web pages. It is tried on each of them, so check first that their addresses are right. Leave it empty for services that ask for none on your network. It is kept only for AdGuard Home and Navidrome, where it is the key."),
-      field("Username", user), field("Password", pass), missing.node],
+    content: [el("p", { class: "muted" }, "The login you use for these services' own web pages. It is sent to those you tick, so check that their addresses are right. Leave it empty for services that ask for none on your network. It is kept only for AdGuard Home and Navidrome, where it is the key."),
+      field("Username", user), field("Password", pass), boxes.map((b) => b.node)],
     save: "Fetch",
     onSave: async () => {
-      const { results } = await api("POST", "/v1/keys/fetch", { user: user.value.trim(), password: pass.value, onlyMissing: missing.input.checked });
+      const { results } = await api("POST", "/v1/keys/fetch", { user: user.value.trim(), password: pass.value, services: boxes.filter((b) => b.input.checked).map((b) => b.s.id) });
       openDialog({
         title: "Fetch API keys",
         content: results?.length
           ? results.map((r) => el("div", { class: `result ${r.found ? "ok" : "down"}` }, el("span", { class: "dot" }), el("span", {}, r.name), el("span", { class: "spacer" }), el("span", { class: "muted" }, r.message)))
-          : el("p", {}, "Every service that has a key already has it saved."),
+          : el("p", {}, "You ticked no service."),
       });
       return false;
     },
@@ -481,7 +567,7 @@ function importDialog() {
       let backup;
       try { backup = JSON.parse(await file.files[0].text()); } catch { throw new Error("That is not an Argus backup"); }
       const n = await api("POST", "/v1/services/import", { backup, password: pass.value });
-      openDialog({ title: "Imported", content: el("p", {}, `${n.services} services on ${n.hosts} hosts.`) });
+      openDialog({ title: "Imported", content: el("p", {}, `${count(n.services, "service")} on ${count(n.hosts, "machine")}.`) });
       return false;
     },
   });
@@ -495,7 +581,7 @@ async function pairDialog() {
     addresses = e;
   }
   if (addresses instanceof Error || !addresses.length) {
-    openDialog({ title: "Pair a phone", content: el("p", {}, addresses instanceof Error ? addresses.message : "The agent only listens on this computer. Add its LAN address to listen in config.yaml first.") });
+    openDialog({ title: "Pair a phone", content: el("p", {}, addresses instanceof Error ? addresses.message : "The agent only listens on this computer. Choose its networks under Access first.") });
     return;
   }
   const boxes = addresses.map((a) => ({ a, ...check([el("span", { class: "mono" }, a.address), a.label ? ` ${a.label}` : ""], true) }));
@@ -510,25 +596,16 @@ async function pairDialog() {
         title: "Scan with Argus",
         content: [
           el("img", { class: "qr", src: code.image, alt: "Pairing code" }),
-          el("p", { class: "muted" }, "In Argus: Settings, Scan agent code. Anyone who scans this can read the agent, and start things again where you allow that. Show it only to your own phone."),
+          el("p", { class: "muted" }, `In Argus: Settings, Scan agent code. It lets one phone in, once, until ${clock(code.until)}. That phone can read the agent, and start things again where you allow that.`),
           el("div", { class: "row" },
             button("Copy as text", "ghost small", async () => {
               try { await navigator.clipboard.writeText(code.link); copied.textContent = "Copied"; } catch { copied.textContent = "Copying is blocked here"; }
             }),
-            button("Revoke key access", "ghost small", revokeDialog), copied),
+            copied),
         ],
       });
       return false;
     },
-  });
-}
-
-function revokeDialog() {
-  openDialog({
-    title: "Revoke key access?",
-    content: el("p", {}, "Phones paired before can no longer read the keys, or start anything again, until they scan a new code. An SSH key they already have keeps working until you remove it from the host. They still see status and services: to end that too, change the token in config.yaml."),
-    save: "Revoke",
-    onSave: () => api("DELETE", "/v1/pairing"),
   });
 }
 
@@ -540,8 +617,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#import").addEventListener("click", importDialog);
   $("#backup").addEventListener("click", backupDialog);
   $("#restore").addEventListener("click", restoreDialog);
-  $("#pair").addEventListener("click", () => void pairDialog());
   $("#drive-reader").addEventListener("change", setDriveReader);
+  $("#daily").addEventListener("change", setDaily);
   $("#update").addEventListener("click", () => void checkUpdate());
   $("#share").addEventListener("change", async (ev) => {
     try { await api("PUT", "/v1/keys/sharing", { on: ev.target.checked }); } catch (e) { alert(e.message); }

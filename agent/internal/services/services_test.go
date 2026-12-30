@@ -189,6 +189,41 @@ func TestMonitorDownAndUptime(t *testing.T) {
 	}
 }
 
+func TestServerErrorsAreDown(t *testing.T) {
+	s, m, _ := openTest(t)
+	code := http.StatusBadGateway
+	v, _ := serve(t, s, "generic", "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	look := func() Status {
+		now = now.Add(time.Minute)
+		m.CheckAll(context.Background())
+		return m.status[v.ID]
+	}
+	if st := look(); st.Online || st.Down || st.Error != "error 502 Bad Gateway" {
+		t.Errorf("after one = %+v", st)
+	}
+	if st := look(); !st.Down {
+		t.Errorf("after two = %+v", st)
+	}
+	if m.Check(context.Background(), v.ID) {
+		t.Error("counts as well after a fix")
+	}
+	v.AnyAnswer = true
+	must(t, s.PutService(v, true))
+	if st := look(); !st.Online || st.HTTPCode != code {
+		t.Errorf("when any answer will do = %+v", st)
+	}
+	if d, err := load(s.db); err != nil || !d.Services[0].AnyAnswer {
+		t.Errorf("not saved: %+v, %v", d.Services, err)
+	}
+	v.AnyAnswer, code = false, http.StatusForbidden
+	must(t, s.PutService(v, true))
+	if st := look(); !st.Online {
+		t.Errorf("asking for a login = %+v", st)
+	}
+}
+
 func TestMonitorTellsChanges(t *testing.T) {
 	s, m, _ := openTest(t)
 	var broken atomic.Bool
@@ -255,24 +290,26 @@ func TestSharedKeys(t *testing.T) {
 	must(t, s.PutHost(Host{ID: "pc", Name: "PC", Addresses: []Address{{Address: "127.0.0.1"}}}))
 	must(t, s.PutService(Service{ID: "a", Name: "A", Type: "sonarr", Host: "pc", Port: 1, APIKey: key32}, false))
 	must(t, s.PutService(Service{ID: "b", Name: "B", Type: "radarr", Host: "pc", Port: 2, APIKey: key32, KeepKey: true}, false))
-	if _, err := s.SharedKeys(nil); !errors.Is(err, ErrNotShared) {
+	if _, err := s.SharedKeys([]byte("secret")); !errors.Is(err, ErrNotShared) {
 		t.Fatalf("shared by default: %v", err)
 	}
 	must(t, s.SetSharing(true))
-	k, err := s.SharedKeys(nil)
+	k, err := s.SharedKeys([]byte("secret"))
 	must(t, err)
-	open := func() (string, error) {
-		gcm, err := sealCipher(s.snapshot().Secret, k.Salt, keysInfo)
+	open := func(secret string) (string, error) {
+		gcm, err := sealCipher([]byte(secret), k.Salt, keysInfo)
 		must(t, err)
 		b, err := gcm.Open(nil, k.Nonce, k.Data, []byte(keysInfo))
 		return string(b), err
 	}
-	if got, err := open(); err != nil || got != `{"a":"`+key32+`"}` {
+	if got, err := open("secret"); err != nil || got != `{"a":"`+key32+`"}` {
 		t.Errorf("keys = %s, %v", got, err)
 	}
-	must(t, s.ResetSecret())
-	if _, err := open(); err == nil {
-		t.Error("an old answer opens with the new secret")
+	if _, err := open("another"); err == nil {
+		t.Error("it opens with another secret")
+	}
+	if _, err := s.SharedKeys(nil); !errors.Is(err, ErrNoPhone) {
+		t.Errorf("without a secret: %v", err)
 	}
 }
 
@@ -326,17 +363,22 @@ func TestFetchKeys(t *testing.T) {
 		return out
 	}
 	ctx := context.Background()
-	res, err := m.FetchKeys(ctx, "", "", true)
+	res, err := m.FetchKeys(ctx, "", "", true, nil)
 	must(t, err)
 	if k := keys(); k["sabnzbd"] != key32 || k["sonarr"] != "" || k["adguard"] != "" {
 		t.Errorf("without a login: %v %+v", k, res)
 	}
-	_, err = m.FetchKeys(ctx, "me", "wrong", true)
+	_, err = m.FetchKeys(ctx, "me", "wrong", true, nil)
 	must(t, err)
 	if k := keys(); k["sonarr"] != "" || k["adguard"] != "" {
 		t.Errorf("wrong login: %v", k)
 	}
-	res, err = m.FetchKeys(ctx, "me", "pw", true)
+	res, err = m.FetchKeys(ctx, "me", "pw", true, []string{"sabnzbd"})
+	must(t, err)
+	if len(res) != 0 || keys()["sonarr"] != "" || keys()["adguard"] != "" {
+		t.Errorf("only sabnzbd was asked for, which has a key: %+v", res)
+	}
+	res, err = m.FetchKeys(ctx, "me", "pw", true, nil)
 	must(t, err)
 	if k := keys(); k["sonarr"] != key32 || k["adguard"] != "me:pw" || len(res) != 2 {
 		t.Errorf("right login: %v %+v", k, res)
@@ -354,7 +396,7 @@ func TestProwlarrFillsIn(t *testing.T) {
 			_, _ = io.WriteString(w, `[{"fields":[{"name":"baseUrl","value":"http://sonarr:`+strconv.Itoa(v.Port)+`/tv/"},{"name":"apiKey","value":"fromprowlarr"},{"name":"n","value":[1]}]}]`)
 		}
 	}))
-	_, err := m.FetchKeys(context.Background(), "", "", true)
+	_, err := m.FetchKeys(context.Background(), "", "", true, nil)
 	must(t, err)
 	if k := s.snapshot().Services[0].APIKey; k != "fromprowlarr" {
 		t.Errorf("key = %q", k)
@@ -479,5 +521,28 @@ func TestKeysDoNotFollowRedirects(t *testing.T) {
 	target = elsewhere.URL
 	if _, _, err := f.do(http.MethodGet, "/", nil, map[string]string{"X-Api-Key": key32}); err != nil || len(got) != 1 {
 		t.Errorf("on the same computer: %v, sent %q", err, got)
+	}
+}
+
+func TestBadCertificateIsNotDown(t *testing.T) {
+	s, m, _ := openTest(t)
+	keys := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != "" {
+			keys++
+		}
+	}))
+	t.Cleanup(srv.Close)
+	srv.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	n, _ := strconv.Atoi(port)
+	must(t, s.PutHost(Host{ID: "pc", Name: "PC", Addresses: []Address{{Label: "LAN", Address: "127.0.0.1"}}}))
+	must(t, s.PutService(Service{ID: "a", Name: "a", Type: "sonarr", Scheme: "https", Host: "pc", Port: n, APIKey: key32}, false))
+	m.CheckAll(t.Context())
+	if st := m.status["a"]; !st.Online || st.Certificate != "can't be trusted" {
+		t.Errorf("got %+v", st)
+	}
+	if keys > 0 {
+		t.Error("a key went to a server that can't be trusted")
 	}
 }

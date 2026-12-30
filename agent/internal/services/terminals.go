@@ -2,7 +2,6 @@ package services
 
 import (
 	"fmt"
-	"log/slog"
 	"net"
 	"slices"
 	"strconv"
@@ -14,35 +13,12 @@ type Login struct {
 	Name    string
 	Address string // host:port
 	User    string
-	// Key reads its private key. It may be nil, for none.
-	Key func() ([]byte, error)
 }
-
-// sshKeyPrefix marks SSH keys among the shared keys. Service IDs can't hold a colon.
-const sshKeyPrefix = "ssh:"
 
 func loginID(i int) string { return fmt.Sprintf("ssh-%d", i+1) }
 
-// loginKeys reads the private keys of logins, by terminal ID with sshKeyPrefix.
-// One that can't be read is left out: the app then asks for a login.
-func loginKeys(logins []Login) map[string]string {
-	out := map[string]string{}
-	for i, l := range logins {
-		if l.Key == nil {
-			continue
-		}
-		b, err := l.Key()
-		if err != nil {
-			slog.Warn("sharing an SSH key", "host", l.Name, "err", err)
-			continue
-		}
-		out[sshKeyPrefix+loginID(i)] = string(b)
-	}
-	return out
-}
-
 // Terminal is an SSH login offered to the Argus app, in the shape of its
-// config. It holds no password or key: keys are only shared encrypted.
+// config. It holds no password or key: a phone logs in with a key of its own.
 type Terminal struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

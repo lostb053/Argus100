@@ -92,6 +92,7 @@ object AgentServices {
         latencyMs = if (o.optBoolean(ONLINE)) o.optLong("latencyMs") else null,
         via = VIA,
         error = o.optString("error").ifBlank { null },
+        certificate = o.optString("certificate").ifBlank { null },
     )
 
     private fun uptime(o: JSONObject): History.Summary {
@@ -114,7 +115,25 @@ object AgentServices {
     fun checkedBy(ids: Set<String>, merged: Merged): Map<String, ServiceStatus> =
         merged.status.filterKeys { it.substringBefore(':') in ids }
 
+    /**
+     * What to show for service [id] when this phone only got [direct] from it: the result of its agent, which may reach
+     * it when the phone can't. Only the agents in [ids] answered this time. What others said before may no longer be so.
+     * Those in [mute] are up, but tell this phone nothing: unless something here says otherwise, it isn't known how
+     * their services are.
+     */
+    fun seenBy(ids: Set<String>, merged: Merged, id: String, direct: ServiceStatus, mute: Set<String> = emptySet()): ServiceStatus = when {
+        direct.online -> direct
+        id.contains(':') && id.substringBefore(':') in mute && !direct.answered && direct.error != StatusChecker.REFUSED -> direct.copy(hidden = true, error = null)
+        else -> checkedBy(ids, merged)[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
+    }
+
     private fun normal(a: Address) = Resolver.stripHost(a.address).lowercase()
+
+    /** Whether [now] has an address that [before] didn't have. */
+    fun newAddress(before: Host, now: Host): Boolean {
+        val known = before.addresses.map(::normal).filter { it.isNotBlank() }.toSet()
+        return known.isNotEmpty() && now.addresses.map(::normal).any { it.isNotBlank() && it !in known }
+    }
 
     fun shareAddress(a: List<Address>, b: List<Address>): Boolean {
         val known = a.map(::normal).filter { it.isNotBlank() }.toSet()

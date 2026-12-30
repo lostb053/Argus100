@@ -6,9 +6,13 @@ package update
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
+	_ "embed" // for the release key
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +33,15 @@ var (
 	downloadURL = "https://github.com/lostb053/Argus100/releases/download"
 )
 
+// releaseKey is the public half of the key that GitHub Actions signs the
+// checksums of a release with. Whoever can only change the files of a release
+// can't make an update of them. See docs/releasing.md.
+//
+//go:embed release.pub
+var releaseKey []byte
+
 const (
+	sigFile    = sumsFile + ".sig"
 	sumsFile   = "SHA256SUMS.txt"
 	maxProgram = 200 << 20
 )
@@ -58,6 +70,7 @@ type Updater struct {
 	// published later are newer than it.
 	Built time.Time
 
+	key                         []byte // PEM
 	exe                         string
 	latest, releases, downloads string
 	client                      *http.Client
@@ -72,7 +85,7 @@ func New(version, asset string) (*Updater, error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return nil, err
 	}
-	return &Updater{Version: version, Asset: asset, exe: exe, latest: latestURL, releases: releasesURL, downloads: downloadURL, client: &http.Client{}}, nil
+	return &Updater{Version: version, Asset: asset, key: releaseKey, exe: exe, latest: latestURL, releases: releasesURL, downloads: downloadURL, client: &http.Client{}}, nil
 }
 
 // CleanUp deletes the program an earlier update left behind: Windows does not
@@ -165,6 +178,13 @@ func (u *Updater) Apply(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("downloading the checksums: %w", err)
 	}
+	sig, err := u.get(ctx, base+sigFile, 1<<10)
+	if err != nil {
+		return "", fmt.Errorf("downloading the signature: %w", err)
+	}
+	if err := signed(u.key, sums, sig); err != nil {
+		return "", err
+	}
 	want, err := sumOf(sums, u.Asset)
 	if err != nil {
 		return "", err
@@ -181,7 +201,7 @@ func (u *Updater) Apply(ctx context.Context) (string, error) {
 	if err := os.WriteFile(fresh, program, 0o755); err != nil { //nolint:gosec // a program has to be executable
 		return "", err
 	}
-	if err := runs(ctx, fresh); err != nil {
+	if err := runs(ctx, fresh, r.Latest); err != nil {
 		_ = os.Remove(fresh)
 		return "", err
 	}
@@ -206,12 +226,33 @@ func (u *Updater) swap(fresh string) error {
 	return nil
 }
 
-// runs makes sure the program starts here before the old one goes.
-func runs(ctx context.Context, program string) error {
+// signed makes sure that sums are what was signed with the release key.
+func signed(key, sums, sig []byte) error {
+	block, _ := pem.Decode(key)
+	if block == nil {
+		return errors.New("this build doesn't know the key that releases are signed with, so it can't check the update")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("the key that releases are signed with: %w", err)
+	}
+	if k, ok := parsed.(ed25519.PublicKey); !ok || !ed25519.Verify(k, sums, sig) {
+		return errors.New("the release is not signed by Argus, so it was not installed")
+	}
+	return nil
+}
+
+// runs makes sure the program starts here before the old one goes, and that it
+// is the version it should be: an old release is signed as well.
+func runs(ctx context.Context, program, version string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, program, "-version").Run(); err != nil { //nolint:gosec // the release just checked
+	out, err := exec.CommandContext(ctx, program, "-version").Output() //nolint:gosec // the release just checked
+	if err != nil {
 		return fmt.Errorf("the update does not start on this computer: %w", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != version {
+		return fmt.Errorf("the update says that it is version %s, not %s", got, version)
 	}
 	return nil
 }

@@ -26,7 +26,10 @@ enum class Way {
 
 /** Something an agent finds wrong. Its [key] stays the same for as long as it lasts. */
 @Immutable
-data class Problem(val key: String, val text: String, val way: Way? = null)
+data class Problem(val key: String, val text: String, val way: Way? = null,
+    /** The keys of what is only down because of this, such as the services on a machine that is off. */
+    val covers: List<String> = emptyList(),
+)
 
 /** What the [agent] with this ID can do about [name], which it calls [key]. */
 @Immutable
@@ -88,7 +91,7 @@ object Fixes {
 
     /** Asks the [agent] for a challenge, and hands the proof that this phone may ask for [what] to [send]. */
     internal fun signed(base: String, agent: Service, what: String, send: (JSONObject) -> Outcome): Outcome {
-        if (agent.pairing.isBlank()) return Outcome(false, "Only a phone that was paired with the agent's code may do that. Scan the code once more, under Settings.")
+        if (agent.pairing.isBlank()) return Outcome(false, "Only a phone that was paired with the agent's code may do that. Scan a new code, under Settings.")
         val given = Agent.attempt("asking to do something") { answer(StatusChecker.post("$base/v1/fix/challenge", "{}", Agent.auth(agent.apiKey)), "challenge") }
             ?: return Outcome(false, "The agent doesn't answer right now.")
         if (!given.well) return given

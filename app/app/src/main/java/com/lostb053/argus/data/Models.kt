@@ -59,6 +59,8 @@ data class Service(
     val apiKey: String = "",
     /** Argus Agent only: the secret from its pairing code, which opens the API keys it shares. */
     val pairing: String = "",
+    /** Counts errors of the server itself, such as 502, as being up. */
+    val anyAnswer: Boolean = false,
 )
 
 data class SshTarget(
@@ -83,6 +85,8 @@ data class Config(
     val order: List<String> = emptyList(),
     /** The WireGuard tunnel that leads home, to turn on from the dashboard. */
     val vpnTunnel: String = "",
+    /** The parts of the dashboard of which only the title is shown, by their keys in Order.kt. */
+    val folded: List<String> = emptyList(),
 ) {
     fun host(id: String) = hosts.firstOrNull { it.id == id }
 
@@ -92,6 +96,7 @@ data class Config(
         put("snippets", JSONArray(snippets))
         if (order.isNotEmpty()) put("order", JSONArray(order))
         if (vpnTunnel.isNotBlank()) put("vpnTunnel", vpnTunnel)
+        if (folded.isNotEmpty()) put("folded", JSONArray(folded))
         put("ssh", ssh.jsonArray { it.toJson(includeSecrets) })
     }
 
@@ -119,6 +124,7 @@ data class Config(
                     path = s.optString("path"),
                     apiKey = s.optString("apiKey"),
                     pairing = s.optString("pairing"),
+                    anyAnswer = s.optBoolean("anyAnswer"),
                 )
             }
             val ssh = o.optJSONArray("ssh").objects().map { t ->
@@ -135,7 +141,7 @@ data class Config(
                 )
             }
             fun strings(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
-            return Config(hosts, services, ssh, strings("snippets") ?: DEFAULT_SNIPPETS, strings("order").orEmpty(), o.optString("vpnTunnel"))
+            return Config(hosts, services, ssh, strings("snippets") ?: DEFAULT_SNIPPETS, strings("order").orEmpty(), o.optString("vpnTunnel"), strings("folded").orEmpty())
         }
 
         val DEFAULT_SNIPPETS = listOf("uptime", "df -h", "free -h", "top", "journalctl -f")
@@ -157,6 +163,7 @@ private fun Host.toJson(): JSONObject = JSONObject().put("id", id).put("name", n
 private fun Service.toJson(includeSecrets: Boolean): JSONObject = JSONObject().also { o ->
     o.put("id", id).put("name", name).put("type", type.name.lowercase())
     o.put("host", hostId).put("scheme", scheme).put("port", port).put("path", path)
+    if (anyAnswer) o.put("anyAnswer", true)
     if (includeSecrets) {
         o.put("apiKey", apiKey)
         if (pairing.isNotBlank()) o.put("pairing", pairing)

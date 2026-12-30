@@ -36,7 +36,7 @@ import (
 //	                        it. Phones can run one, but not see or change it
 //	POST /v1/fixes/allow    have Windows ask for an administrator, so that the agent
 //	                        may do what it can't yet: everything, or only what key is
-func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
+func (s Services) registerFixes(handle, local, here func(string, http.HandlerFunc)) {
 	if s.Fixes == nil {
 		return
 	}
@@ -63,7 +63,7 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 		list(w, r, func(ctx context.Context) error { s.Fixes.Find(ctx); return nil })
 	})
 
-	local("POST /v1/fixes/allow", func(w http.ResponseWriter, r *http.Request) {
+	here("POST /v1/fixes/allow", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Key string }
 		if readJSON(w, r, &in) {
 			answer(w, r, func(ctx context.Context) (map[string]string, error) {
@@ -110,9 +110,9 @@ func (s Services) registerFixes(handle, local func(string, http.HandlerFunc)) {
 			return
 		}
 		from := ""
-		if !fromThisMachine(r) {
+		if v := who(r); !v.manages() {
 			from = fix.FromPhone
-			if !proven(in.Proof, s.Store.PairingSecret(), in.Challenge, asking(in.Key, in.Do)) || !asked.use(in.Challenge) {
+			if !proven(in.Proof, s.Access.Secret(v.Login), in.Challenge, asking(in.Key, in.Do)) || !asked.use(in.Challenge) {
 				fail(w, http.StatusForbidden, "only a phone that was paired with the agent's code may do that; pair it again")
 				return
 			}

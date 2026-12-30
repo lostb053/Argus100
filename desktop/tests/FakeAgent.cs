@@ -22,6 +22,8 @@ public sealed class FakeAgent : IDisposable
     /// <summary>A disk is above 80%, which is no problem yet.</summary>
     public bool Filling { get; init; }
     public bool Empty { get; init; }
+    /// <summary>A disk that was always there isn't any more.</summary>
+    public bool Gone { get; init; }
     /// <summary>An address stopped asking for a login, and a backup is late.</summary>
     public bool Ajar { get; init; }
     /// <summary>Nothing was set up to be checked yet.</summary>
@@ -34,6 +36,10 @@ public sealed class FakeAgent : IDisposable
     /// <summary>What a fix waits for.</summary>
     public Task Mending { get; set; } = Task.CompletedTask;
     bool mended;
+    /// <summary>What is left alone for now.</summary>
+    readonly List<object> paused = [];
+    bool dismissed, daily;
+    public string Update { get; set; } = "";
 
     public FakeAgent()
     {
@@ -87,6 +93,38 @@ public sealed class FakeAgent : IDisposable
         c.Response.Close();
     }
 
+    readonly HashSet<string> removed = [];
+    List<string> unencrypted = [];
+
+    object Access(string request)
+    {
+        if (request.StartsWith("DELETE ", StringComparison.Ordinal)) removed.Add(request.Split('/')[^1]);
+        if (request == "PUT /v1/access/shared") removed.Add("shared");
+        if (request == "PUT /v1/access/plain") unencrypted = [.. Changes.Last().Body.GetProperty("addresses").EnumerateArray().Select(a => a.GetString()!)];
+        var now = DateTimeOffset.Now;
+        return new
+        {
+            logins = new[]
+            {
+                new { id = "l1", name = "Pixel 8", kind = "phone", paired = now.AddDays(-12), manage = false, seen = now, from = "192.168.1.31", now = true, twice = "", keyed = new[] { "server" } },
+                new { id = "l2", name = "Old phone", kind = "phone", paired = now.AddDays(-90), manage = false, seen = now.AddSeconds(-20), from = "10.0.0.7", now = true, twice = "203.0.113.9", keyed = Array.Empty<string>() },
+                new { id = "l3", name = "Firefox on Linux", kind = "browser", paired = now.AddDays(-2), manage = true, seen = now.AddHours(-30), from = "192.168.1.40", now = false, twice = "", keyed = Array.Empty<string>() },
+            }.Where(l => !Empty && !removed.Contains(l.id)),
+            shared = new { on = !Empty && !removed.Contains("shared"), now = false, seen = now.AddDays(-1), from = "192.168.1.32" },
+            plain = unencrypted, fingerprint = "8EQVhhOEWh0MAtG59MJo6W__GrwAd3CNDmh_k1NZ_b4", certificate = new { },
+        };
+    }
+
+    static object Alerts(bool on) => new
+    {
+        channels = new object[]
+        {
+            new { kind = "ntfy", on, server = "https://ntfy.sh", topic = "argus-k3v9qx7m2p4w8r6t", hasToken = false },
+            new { kind = "telegram", on = false, hasToken = false },
+            new { kind = "webhook", on = true, url = "https://hooks.example/1", hasToken = false, error = "it answered 404 Not Found" },
+        },
+    };
+
     object Done(string what)
     {
         if (what.StartsWith("auto-", StringComparison.Ordinal)) (Auto, AutoFix) = (what == "auto-on", what.StartsWith("auto-fix:", StringComparison.Ordinal) ? what[9..] : "");
@@ -101,13 +139,26 @@ public sealed class FakeAgent : IDisposable
         if (request == "PUT /v1/setup/network") Network = true;
         if (request == "PUT /v1/fixes") Mends = Changes.Last().Body.GetProperty("on").GetBoolean();
         if (request == "POST /v1/fix") mended = true;
+        if (request == "POST /v1/dismiss") dismissed = true;
+        if (request == "PUT /v1/update/daily") daily = Changes.Last().Body.GetProperty("on").GetBoolean();
+        if (request == "POST /v1/pauses")
+        {
+            paused.Clear();
+            var (key, minutes) = (Changes.Last().Body.GetProperty("key").GetString()!, Changes.Last().Body.GetProperty("minutes").GetInt32());
+            if (minutes > 0) paused.Add(new { key, name = key == "machine:server" ? "server" : "Sonarr", until = DateTimeOffset.Now.AddMinutes(minutes) });
+        }
         return request switch
         {
             "POST /v1/machines/probe" => new { hostKey = "nas ssh-ed25519 AAAA", fingerprint = "SHA256:uNiVztksCsDhcc0u9e8BrQNXdTgfyLAVFcXyXjPDmB4", loggedIn = true },
-            "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=1" },
+            "POST /v1/pairing" => new { image = "data:image/png;base64," + Code, link = "argus://pair?v=2", until = DateTimeOffset.Now.AddMinutes(10) },
+            "POST /v1/access/code" => new { code = "K3V9-QX7M", until = DateTimeOffset.Now.AddMinutes(10), pages = new[] { "https://192.168.1.20:7780" } },
+            "POST /v1/access/agent" => new { id = "a9", token = "made.for-the-agent" },
+            _ when request.StartsWith("PUT /v1/access/", StringComparison.Ordinal) || request.StartsWith("DELETE /v1/access/", StringComparison.Ordinal) => Access(request),
             "PUT /v1/fixes" or "POST /v1/fixes/find" => Fixes(),
             _ when request.StartsWith("PUT /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(Changes.Last().Body, request.Split('/')[^1]),
             _ when request.StartsWith("DELETE /v1/fixes/custom/", StringComparison.Ordinal) => Fixes(null, ""),
+            "POST /v1/alerts/ntfy/test" => new { chat = "" },
+            "PUT /v1/alerts/ntfy" => Alerts(true),
             "POST /v1/fixes/allow" => Allowed(Changes.Last().Body.GetProperty("key").GetString()!),
             "POST /v1/fix" when Changes.Last().Body.TryGetProperty("do", out var what) => Done(what.GetString()!),
             "POST /v1/fix" when Changes.Last().Body.GetProperty("key").GetString()!.StartsWith("custom:", StringComparison.Ordinal) => Ran(),
@@ -299,9 +350,12 @@ public sealed class FakeAgent : IDisposable
         {
             machines = new object[] { new { name = "desktop", mode = "local" }, new { name = "server", mode = "ssh", address = "192.168.1.10:22", user = "argus" } },
             listen = new[] { Network ? "0.0.0.0:7780" : "127.0.0.1:7780" }, network = Network, writable = true, config = @"C:\Users\you\AppData\Local\Argus Agent\config.yaml", data = "", autostart = true,
+            networks = new object[] { new { label = "Ethernet", address = "192.168.1.20", on = Network }, new { label = "WireGuard", address = "10.0.0.2", on = false } },
         },
+        "GET /v1/access" => Access(""),
         "GET /v1/pairing" => new { addresses = Network ? new object[] { new { label = "LAN", address = "192.168.1.20" }, new { label = "WireGuard", address = "10.0.0.2" } } : [] },
         "GET /v1/docker" => new { hosts = new object[] { new { name = "desktop", on = false }, new { name = "server", on = true } } },
+        "GET /v1/alerts" => Alerts(false),
         "GET /v1/drive-reader" => new { useful = true, on = true },
         "GET /v1/changelog" => NoGitHub ? null : new
         {
@@ -313,6 +367,7 @@ public sealed class FakeAgent : IDisposable
                 new { version = "1.1.0", published = "2026-12-22T22:01:13Z", newer = false, notes = "## What's Changed\r\n* Make one program for Windows by @someone in https://github.com/example/example/pull/4\r\n\r\n**Full Changelog**: https://github.com/example/example/compare/v1.0.0...v1.1.0" },
             },
         },
+        "GET /v1/update/daily" => new { on = daily },
         "GET /v1/update" => new { current = "1.1.0", latest = "1.2.0", newer = true, page = "https://example.com" },
         _ => null,
     };
@@ -329,7 +384,7 @@ public sealed class FakeAgent : IDisposable
                 name = "desktop", source = "local", ok = true, level = "ok", collectedAt = now, durationMs = 40, host = new { hostname = "DESKTOP", os = "windows", platform = "Windows 11 Pro", kernel = "26100", uptimeSec = 51000 },
                 cpu = new { cores = 12, percent = 23.0 }, memory = new { total = 32L << 30, used = 17L << 30, usedPercent = 53.0, swapTotal = 0, swapUsed = 0 },
                 disks = new[] { Disk("C:", "NTFS", 512, 61), Disk("D:", "NTFS", 2000, 38) },
-                drives = new object[] { new { device = "nvme0", model = "Samsung SSD 990 PRO", type = "NVMe", size = 2000L << 30, passed = true, tempC = 41, powerOnHours = 6100, wearPercent = 3 } },
+                drives = new object[] { new { device = "nvme0", model = "Samsung SSD 990 PRO", type = "NVMe", size = 2000L << 30, passed = true, tempC = 41, powerOnHours = 6100, wearPercent = 3, level = "ok" } },
             },
         };
         if (!Empty)
@@ -341,15 +396,15 @@ public sealed class FakeAgent : IDisposable
                 disks = new[] { Disk("/", "ext4", 250, 34), Disk("/media", "ext4", 4000, Trouble ? 94 : Filling ? 83 : 71) },
                 drives = new object[]
                 {
-                    new { device = "sda", model = "WDC WD40EFPX", type = "HDD", size = 4000L << 30, passed = true, tempC = 36, powerOnHours = 14300 },
-                    new { device = "nvme0n1", model = "Crucial P3", type = "NVMe", size = 250L << 30, passed = true, tempC = 39, powerOnHours = 14300, wearPercent = 8 },
+                    new { device = "sda", model = "WDC WD40EFPX", type = "HDD", size = 4000L << 30, passed = true, tempC = 36, powerOnHours = 14300, level = "ok" },
+                    new { device = "nvme0n1", model = "Crucial P3", type = "NVMe", size = 250L << 30, passed = true, tempC = 39, powerOnHours = 14300, wearPercent = 8, level = "ok" },
                 },
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
         var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
-        var problems = Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
+        var problems = Gone && !dismissed ? [new { key = "server:disk:/backup", host = "server", level = "crit", text = "server /backup is gone", dismiss = true }] : Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
-        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes() };
+        return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes(), paused, update = Update, worth = Filling ? new[] { "server disk /media: 83% full" } : [] };
     }
 
     sealed record Eye(string Key, string Kind, string Name, string Host, string Note, string Level = "ok");
@@ -421,7 +476,7 @@ public sealed class FakeAgent : IDisposable
         {
             id, name, type, host = "h1", scheme = "http", port = servicePort, path = "", hasKey = type != "generic",
             status = Trouble && id == "s5" && !mended ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
-            uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0) },
+            uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0), levels = Enumerable.Range(0, 24).Select(i => i < 9 || i > 9 || lost == 0 ? "ok" : lost > 0.1 ? "crit" : "warn") },
         };
         return new
         {
@@ -457,7 +512,7 @@ public sealed class FakeAgent : IDisposable
     {
         object Window(string name, int polls, int failures, int outages) => new
         {
-            name, polls, failures, successPercent = 100.0 * (polls - failures) / polls, failuresByKind = failures > 0 ? new Dictionary<string, int> { ["timeout"] = failures } : null, onlyThisRoute = 0,
+            name, polls, failures, successPercent = 100.0 * (polls - failures) / polls, level = failures * 200 > polls ? "warn" : "ok", failuresByKind = failures > 0 ? new Dictionary<string, int> { ["timeout"] = failures } : null, onlyThisRoute = 0,
             outages, downtimeSec = failures * 30, recoveredDrops = 1, medianMs = 210, p95Ms = 340,
         };
         object Route(string name, string source, int failures) => new
