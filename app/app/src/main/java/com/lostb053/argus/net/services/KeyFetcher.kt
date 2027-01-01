@@ -3,7 +3,6 @@ package com.lostb053.argus.net.services
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.network.KeyRoad
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
@@ -17,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /**
  * Pulls API keys straight out of each app, so they don't have to be copied by hand.
@@ -30,14 +30,22 @@ object KeyFetcher {
     data class Result(val service: Service, val key: String?, val message: String)
 
     val supported = setOf(
-        ServiceType.SONARR, ServiceType.RADARR, ServiceType.PROWLARR, ServiceType.SABNZBD,
-        ServiceType.JELLYFIN, ServiceType.ADGUARD, ServiceType.NAVIDROME,
+        ServiceType.SONARR,
+        ServiceType.RADARR,
+        ServiceType.PROWLARR,
+        ServiceType.SABNZBD,
+        ServiceType.JELLYFIN,
+        ServiceType.ADGUARD,
+        ServiceType.NAVIDROME,
     )
 
     private class Jar : CookieJar {
         val all = mutableListOf<Cookie>()
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            cookies.forEach { c -> all.removeAll { it.name == c.name && it.domain == c.domain }; all += c }
+            cookies.forEach { c ->
+                all.removeAll { it.name == c.name && it.domain == c.domain }
+                all += c
+            }
         }
         override fun loadForRequest(url: HttpUrl) = all.filter { it.matches(url) }
     }
@@ -46,8 +54,7 @@ object KeyFetcher {
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true).addNetworkInterceptor(KeyGuard).addNetworkInterceptor(KeyRoad).cookieJar(jar).build()
 
-    private fun OkHttpClient.text(req: Request): Pair<Int, String> =
-        newCall(req).execute().use { r -> r.code to (r.body.string()) }
+    private fun OkHttpClient.text(req: Request): Pair<Int, String> = newCall(req).execute().use { r -> r.code to (r.body.string()) }
 
     private val lastNote = ThreadLocal<String?>()
 
@@ -63,8 +70,11 @@ object KeyFetcher {
                 else -> null
             }
             val key = key0?.takeIf { usable(it) }
-            if (key == null) Result(s, null, if (user.isBlank()) "needs a login" else (lastNote.get() ?: "login didn't work"))
-            else Result(s, key, "key saved")
+            if (key == null) {
+                Result(s, null, if (user.isBlank()) "needs a login" else (lastNote.get() ?: "login didn't work"))
+            } else {
+                Result(s, key, "key saved")
+            }
         } catch (e: Exception) {
             Result(s, null, StatusChecker.words(e) ?: e.message?.take(80) ?: e.javaClass.simpleName)
         }
@@ -74,7 +84,8 @@ object KeyFetcher {
 
     /** Sonarr/Radarr/Prowlarr serve their key to the web UI in /initialize.json (v4+) or /initialize.js (older). */
     private fun arr(base: String, user: String, pass: String): String? {
-        val jar = Jar(); val c = client(jar)
+        val jar = Jar()
+        val c = client(jar)
         fun tryRead(auth: String?): String? {
             for (path in listOf("/initialize.json", "/initialize.js")) {
                 val b = Request.Builder().url(base + path)
@@ -91,8 +102,10 @@ object KeyFetcher {
         if (user.isBlank()) return null
         tryRead(Credentials.basic(user, pass))?.let { return it }
         // Forms login sets a cookie, after which the UI endpoints work.
-        c.text(Request.Builder().url("$base/login?returnUrl=%2F")
-            .post(FormBody.Builder().add("username", user).add("password", pass).add("rememberMe", "true").build()).build())
+        c.text(
+            Request.Builder().url("$base/login?returnUrl=%2F")
+                .post(FormBody.Builder().add("username", user).add("password", pass).add("rememberMe", "true").build()).build(),
+        )
         if (jar.all.isEmpty()) lastNote.set("login rejected (no session cookie)")
         tryRead(null)?.let { return it }
         // Newer builds (Sonarr v5, Radarr 7) may leave the key out of initialize.json; the host settings API still returns it to a logged-in browser.
@@ -134,7 +147,8 @@ object KeyFetcher {
 
     /** SABnzbd shows the key on Config > General. */
     private fun sab(base: String, user: String, pass: String): String? {
-        val jar = Jar(); val c = client(jar)
+        val jar = Jar()
+        val c = client(jar)
         fun read(): String? {
             for (path in listOf("/config/general/", "/config/general")) {
                 val (code, body) = c.text(Request.Builder().url(base + path).build())
@@ -146,9 +160,14 @@ object KeyFetcher {
         read()?.let { return it }
         if (user.isBlank()) return null
         // SAB's login route is /login (no trailing slash): a redirect would turn the POST into a GET and drop the form.
-        val (code, _) = c.text(Request.Builder().url("$base/login")
-            .post(FormBody.Builder().add("username", user).add("password", pass).add("remember_me", "1").build()).build())
-        if (code == 429) { lastNote.set("too many failed logins, try again later"); return null }
+        val (code, _) = c.text(
+            Request.Builder().url("$base/login")
+                .post(FormBody.Builder().add("username", user).add("password", pass).add("remember_me", "1").build()).build(),
+        )
+        if (code == 429) {
+            lastNote.set("too many failed logins, try again later")
+            return null
+        }
         if (jar.all.isEmpty()) lastNote.set("login rejected (no session cookie)")
         return read()
     }
@@ -161,9 +180,11 @@ object KeyFetcher {
         if (user.isBlank()) return null
         val c = client(Jar())
         val hdr = """MediaBrowser Client="Argus", Device="Android", DeviceId="argus-app", Version="1""""
-        val (code, body) = c.text(Request.Builder().url("$base/Users/AuthenticateByName")
-            .header("Authorization", hdr)
-            .post(JSONObject().put("Username", user).put("Pw", pass).toString().toByteArray().toRequestBody("application/json".toMediaType())).build())
+        val (code, body) = c.text(
+            Request.Builder().url("$base/Users/AuthenticateByName")
+                .header("Authorization", hdr)
+                .post(JSONObject().put("Username", user).put("Pw", pass).toString().toByteArray().toRequestBody("application/json".toMediaType())).build(),
+        )
         if (code != 200) return null
         val token = JSONObject(body).optString("AccessToken").ifBlank { return null }
         fun existing(): String? {
@@ -174,16 +195,20 @@ object KeyFetcher {
                 .firstOrNull { it.optString("AppName") == "Argus" }?.optString("AccessToken")?.ifBlank { null }
         }
         existing()?.let { return it }
-        c.text(Request.Builder().url("$base/Auth/Keys?app=Argus").header("Authorization", jellyfinAuth(token))
-            .post(ByteArray(0).toRequestBody(null)).build())
+        c.text(
+            Request.Builder().url("$base/Auth/Keys?app=Argus").header("Authorization", jellyfinAuth(token))
+                .post(ByteArray(0).toRequestBody(null)).build(),
+        )
         return existing() ?: token
     }
 
     /** AdGuard Home uses the login itself; only keep it if it works. */
     private fun adguard(base: String, user: String, pass: String): String? {
         if (user.isBlank()) return null
-        val (code, _) = client(Jar()).text(Request.Builder().url("$base/control/status")
-            .header("Authorization", Credentials.basic(user, pass)).build())
+        val (code, _) = client(Jar()).text(
+            Request.Builder().url("$base/control/status")
+                .header("Authorization", Credentials.basic(user, pass)).build(),
+        )
         return if (code == 200) "$user:$pass" else null
     }
 

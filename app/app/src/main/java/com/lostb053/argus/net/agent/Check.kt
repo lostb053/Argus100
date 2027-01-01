@@ -1,8 +1,8 @@
 package com.lostb053.argus.net.agent
 
+import org.json.JSONObject
 import java.time.Instant
 import java.time.OffsetDateTime
-import org.json.JSONObject
 
 /** What goes wrong without a sound, so the agent looks after it: a login that has to ask, or a backup that has to come. */
 @androidx.compose.runtime.Immutable
@@ -28,8 +28,7 @@ data class Check(
     val newestAt: Instant?,
 ) {
     /** How much of the time until the next backup is due is over at [now], from 0 to 1. */
-    fun over(now: Instant): Float =
-        if (newestAt == null || hours <= 0) 1f else ((now.epochSecond - newestAt.epochSecond) / (hours * 3600f)).coerceIn(0f, 1f)
+    fun over(now: Instant): Float = if (newestAt == null || hours <= 0) 1f else ((now.epochSecond - newestAt.epochSecond) / (hours * 3600f)).coerceIn(0f, 1f)
 
     companion object {
         /** The checks in the body of GET /v1/status. None from an agent before 1.2. */

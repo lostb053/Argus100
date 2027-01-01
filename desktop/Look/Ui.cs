@@ -15,16 +15,32 @@ public static class Ui
     /// <param name="classes">Styles from App.axaml, such as "muted small".</param>
     public static TextBlock Label(string? text, string classes = "", IBrush? color = null, bool wrap = false)
     {
-        var t = new TextBlock { Text = text, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var t = new TextBlock
+        {
+            Text = text,
+            TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         t.Classes.AddRange(classes.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        if (color is not null) t.Foreground = color;
+        if (color is not null)
+            t.Foreground = color;
         return t;
     }
 
     public static TextBlock Mono(string? text, double size = 12, IBrush? color = null) =>
-        new() { Text = text, FontFamily = Palette.Mono, FontSize = size, Foreground = color ?? Palette.InkSubtle, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        new()
+        {
+            Text = text,
+            FontFamily = Palette.Mono,
+            FontSize = size,
+            Foreground = color ?? Palette.InkSubtle,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
 
     public static StackPanel Column(double gap, params Control?[] children) => Fill(new StackPanel { Spacing = gap }, children);
+
     /// <summary>Side by side. Where that is too wide, the texts in it get shorter or wrap.</summary>
     public static StackPanel Row(double gap, params Control?[] children) => Fill(new Line { Spacing = gap }, children);
 
@@ -40,9 +56,12 @@ public static class Ui
         return g;
     }
 
-    public static T Fill<T>(T panel, params Control?[] children) where T : Panel
+    public static T Fill<T>(T panel, params Control?[] children)
+        where T : Panel
     {
-        foreach (var c in children) if (c is not null) panel.Children.Add(c);
+        foreach (var c in children)
+            if (c is not null)
+                panel.Children.Add(c);
         return panel;
     }
 
@@ -61,13 +80,15 @@ public static class Ui
         AutomationProperties.SetName(card, name);
         card.Tapped += (_, e) =>
         {
-            if (e.Handled) return;
+            if (e.Handled)
+                return;
             e.Handled = true;
             action();
         };
         card.KeyDown += (_, e) =>
         {
-            if (e.Source != card || e.Key is not (Key.Enter or Key.Space)) return;
+            if (e.Source != card || e.Key is not (Key.Enter or Key.Space))
+                return;
             e.Handled = true;
             action();
         };
@@ -76,7 +97,14 @@ public static class Ui
 
     public static Border Badge(string text, IBrush? color = null) => Card(Label(text, "small", color ?? Palette.InkMuted), "badge");
 
-    public static Ellipse Dot(IBrush color, double size = 8) => new() { Width = size, Height = size, Fill = color, VerticalAlignment = VerticalAlignment.Center };
+    public static Ellipse Dot(IBrush color, double size = 8) =>
+        new()
+        {
+            Width = size,
+            Height = size,
+            Fill = color,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
 
     public static Button Button(string text, Action action, string classes = "", string? icon = null)
     {
@@ -112,7 +140,16 @@ public static class Ui
     /// <summary>Takes the colour of the text around it.</summary>
     public static Path Icon(string data, double size)
     {
-        var p = new Path { Data = Geometry.Parse(data), Width = size, Height = size, Stretch = Stretch.Uniform, StrokeThickness = size / 12, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round };
+        var p = new Path
+        {
+            Data = Geometry.Parse(data),
+            Width = size,
+            Height = size,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = size / 12,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+        };
         p[!Shape.StrokeProperty] = p[!Avalonia.Controls.Documents.TextElement.ForegroundProperty];
         return p;
     }
@@ -125,7 +162,12 @@ public static class Ui
     }
 
     public static TextBox Input(string? value, string? placeholder = null, bool secret = false) =>
-        new() { Text = value ?? "", PlaceholderText = placeholder, PasswordChar = secret ? '•' : default };
+        new()
+        {
+            Text = value ?? "",
+            PlaceholderText = placeholder,
+            PasswordChar = secret ? '•' : default,
+        };
 
     /// <summary>A setting: what it is on the left, how to change it on the right.</summary>
     public static Grid Setting(string title, string? about, params Control?[] controls) =>
@@ -133,15 +175,24 @@ public static class Ui
 
     public static ToggleSwitch Toggle(string name, bool on, Func<bool, Task> change)
     {
-        var t = new ToggleSwitch { IsChecked = on, OnContent = null, OffContent = null };
+        var t = new ToggleSwitch
+        {
+            IsChecked = on,
+            OnContent = null,
+            OffContent = null,
+        };
         AutomationProperties.SetName(t, name);
         var setting = false;
         t.IsCheckedChanged += async (_, _) =>
         {
-            if (setting) return;
+            if (setting)
+                return;
             var want = t.IsChecked == true;
             t.IsEnabled = false;
-            try { await change(want); }
+            try
+            {
+                await change(want);
+            }
             catch (Exception e) when (Sheet.Expected(e))
             {
                 setting = true;
@@ -149,23 +200,37 @@ public static class Ui
                 setting = false;
                 Sheet.Say(t, "That did not work", Sheet.Explain(e));
             }
-            finally { t.IsEnabled = true; }
+            finally
+            {
+                t.IsEnabled = true;
+            }
         };
         return t;
     }
 
     public static ListBox Choice(IEnumerable<string> options, int selected, Action<int> chosen)
     {
-        var l = new ListBox { ItemsSource = options.ToList(), SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Left, ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal }) };
+        var l = new ListBox
+        {
+            ItemsSource = options.ToList(),
+            SelectedIndex = selected,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal }),
+        };
         l.Classes.Add("choice");
-        l.SelectionChanged += (_, _) => { if (l.SelectedIndex >= 0) chosen(l.SelectedIndex); };
+        l.SelectionChanged += (_, _) =>
+        {
+            if (l.SelectedIndex >= 0)
+                chosen(l.SelectedIndex);
+        };
         return l;
     }
 
     /// <summary>Opens a link in the browser, never in this window.</summary>
     public static async void Browse(Visual from, string url)
     {
-        if (TopLevel.GetTopLevel(from) is { } top && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") await top.Launcher.LaunchUriAsync(uri);
+        if (TopLevel.GetTopLevel(from) is { } top && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+            await top.Launcher.LaunchUriAsync(uri);
     }
 }
 

@@ -10,6 +10,15 @@ import com.lostb053.argus.net.agent.OtherAgentException
 import com.lostb053.argus.net.agent.Pin
 import com.lostb053.argus.net.network.KeyRoad
 import com.lostb053.argus.net.network.Resolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -26,15 +35,6 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.X509TrustManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.Credentials
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** Reads a service's extra details into [out]. */
 private typealias Fetcher = (base: String, key: String, out: MutableList<Pair<String, String>>) -> Unit
@@ -88,6 +88,7 @@ object StatusChecker {
         val anyone = object : X509TrustManager {
             @android.annotation.SuppressLint("TrustAllX509TrustManager")
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+
             @android.annotation.SuppressLint("TrustAllX509TrustManager")
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -112,8 +113,7 @@ object StatusChecker {
     internal const val REFUSED = "connection refused"
 
     /** Why there was no answer, in the words that the agent uses where it can be. */
-    internal fun silence(e: Throwable): String =
-        words(e) ?: if (e is IllegalArgumentException) "its address can't be used" else "the connection broke off"
+    internal fun silence(e: Throwable): String = words(e) ?: if (e is IllegalArgumentException) "its address can't be used" else "the connection broke off"
 
     /** What went wrong with the connection, or null when [e] is about something else. */
     internal fun words(e: Throwable): String? {
@@ -136,28 +136,36 @@ object StatusChecker {
     }
 
     /** [address] skips the per-service probe when the caller already picked the host's address. */
-    suspend fun check(service: Service, host: Host?, ssid: String?, withDetails: Boolean = true, address: Address? = null): ServiceStatus = withContext(Dispatchers.IO) {
-        if (host == null) return@withContext ServiceStatus(false, error = "No machine set")
-        val addr = address ?: Resolver.pick(host, service.port, ssid).first
-        if (addr == null) return@withContext ServiceStatus(false, error = "Its machine has no addresses")
-        val base = baseUrl(service, addr.address)
-        fun look(with: OkHttpClient, certificate: String?): ServiceStatus {
-            val start = System.nanoTime()
-            return with.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
-                val ms = (System.nanoTime() - start) / 1_000_000
-                val trouble = trouble(service, r.code)
-                val details = if (withDetails && trouble == null && certificate == null) detailsOrWhy(service, base) else emptyList()
-                ServiceStatus(trouble == null, r.code, ms, base, addr.label.ifBlank { addr.address }, details, trouble, certificate = certificate)
+    suspend fun check(service: Service, host: Host?, ssid: String?, withDetails: Boolean = true, address: Address? = null): ServiceStatus =
+        withContext(Dispatchers.IO) {
+            if (host == null) return@withContext ServiceStatus(false, error = "No machine set")
+            val addr = address ?: Resolver.pick(host, service.port, ssid).first
+            if (addr == null) return@withContext ServiceStatus(false, error = "Its machine has no addresses")
+            val base = baseUrl(service, addr.address)
+            fun look(with: OkHttpClient, certificate: String?): ServiceStatus {
+                val start = System.nanoTime()
+                return with.newCall(Request.Builder().url("$base/").get().build()).execute().use { r ->
+                    val ms = (System.nanoTime() - start) / 1_000_000
+                    val trouble = trouble(service, r.code)
+                    val details = if (withDetails && trouble == null && certificate == null) detailsOrWhy(service, base) else emptyList()
+                    ServiceStatus(trouble == null, r.code, ms, base, addr.label.ifBlank { addr.address }, details, trouble, certificate = certificate)
+                }
+            }
+            try {
+                val pin = if (service.type == ServiceType.AGENT) Pin.split(service.apiKey).second else null
+                if (pin != null) {
+                    look(Pin.client(pin, client), null)
+                } else {
+                    try {
+                        look(client, null)
+                    } catch (e: SSLException) {
+                        look(lax, distrust(e) ?: throw e)
+                    }
+                }
+            } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
+                ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = silence(e))
             }
         }
-        try {
-            val pin = if (service.type == ServiceType.AGENT) Pin.split(service.apiKey).second else null
-            if (pin != null) look(Pin.client(pin, client), null)
-            else try { look(client, null) } catch (e: SSLException) { look(lax, distrust(e) ?: throw e) }
-        } catch (e: Exception) { // An address that can't be used is as bad as no answer. skipcq: KT-W1009
-            ServiceStatus(false, url = base, via = addr.label.ifBlank { addr.address }, error = silence(e))
-        }
-    }
 
     /**
      * Why an answer doesn't count as being up, or null when it does. A proxy still answers for a service that has crashed.
@@ -281,7 +289,8 @@ object StatusChecker {
         }
         get("$base/control/stats", h)?.let {
             val o = JSONObject(it)
-            val q = o.optLong("num_dns_queries"); val b = o.optLong("num_blocked_filtering")
+            val q = o.optLong("num_dns_queries")
+            val b = o.optLong("num_blocked_filtering")
             out += "queries" to q.toString()
             if (q > 0) out += "blocked" to "${b * 100 / q}%"
         }
@@ -296,7 +305,8 @@ object StatusChecker {
 
     private fun navidrome(base: String, key: String, out: MutableList<Pair<String, String>>) {
         if (!key.contains(":")) return
-        val user = key.substringBefore(":"); val pass = key.substringAfter(":")
+        val user = key.substringBefore(":")
+        val pass = key.substringAfter(":")
         get("$base/rest/ping.view?" + Subsonic.authQuery(user, pass))?.let {
             val r = JSONObject(it).optJSONObject("subsonic-response")
             out += VERSION to (r?.optString("serverVersion")?.ifBlank { null } ?: r?.optString(VERSION) ?: "?")
@@ -313,8 +323,11 @@ object StatusChecker {
                 val errs = (0 until apps.length()).count { i -> !apps.getJSONObject(i).isNull(ERROR) && apps.getJSONObject(i).optString(ERROR).isNotBlank() }
                 out += "apps" to (if (errs == 0) "${apps.length()} ok" else "$errs error(s)")
             }
-            if (o.optBoolean("running")) out += "sync" to "running"
-            else o.optString("last_run").takeIf { s -> s.isNotBlank() && s != "null" }?.let { lr -> out += "last sync" to lr.take(16).replace('T', ' ') }
+            if (o.optBoolean("running")) {
+                out += "sync" to "running"
+            } else {
+                o.optString("last_run").takeIf { s -> s.isNotBlank() && s != "null" }?.let { lr -> out += "last sync" to lr.take(16).replace('T', ' ') }
+            }
         }
         get("$base/api/stats?range=7d&redact=true")?.let {
             val t = JSONObject(it).optJSONObject("totals")
@@ -335,7 +348,9 @@ object StatusChecker {
                 out += "waiting" to r.optString("numWaiting")
                 out += SPEED to humanBytes(r.optString("downloadSpeed").toLongOrNull() ?: 0) + "/s"
             }
-        } else if (code == 400 || code == 401) out += "auth" to "set RPC secret"
+        } else if (code == 400 || code == 401) {
+            out += "auth" to "set RPC secret"
+        }
     }
 
     /** Authelia, File Browser and Trilium: a JSON health endpoint with a STATUS field. */
@@ -344,19 +359,29 @@ object StatusChecker {
     }
 
     private fun agent(base: String, key: String, out: MutableList<Pair<String, String>>) {
-        if (key.isEmpty()) { out += "token" to "not set"; return }
+        if (key.isEmpty()) {
+            out += "token" to "not set"
+            return
+        }
         val hosts = Agent.fetch(base, key)?.hosts
         if (hosts == null) out += STATUS to Eyes.STRANGER else out += Agent.summary(hosts)
     }
 
-    private fun authHeader(userPass: String): Map<String, String> =
-        if (userPass.contains(":")) mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":")))
-        else emptyMap()
+    private fun authHeader(userPass: String): Map<String, String> = if (userPass.contains(":")) {
+        mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":")))
+    } else {
+        emptyMap()
+    }
 
     fun humanBytes(b: Long): String {
         if (b < 1024) return "$b B"
-        val u = listOf("KB", "MB", "GB", "TB"); var v = b / 1024.0; var i = 0
-        while (v >= 1024 && i < u.size - 1) { v /= 1024; i++ }
+        val u = listOf("KB", "MB", "GB", "TB")
+        var v = b / 1024.0
+        var i = 0
+        while (v >= 1024 && i < u.size - 1) {
+            v /= 1024
+            i++
+        }
         return "%.1f %s".format(v, u[i])
     }
 

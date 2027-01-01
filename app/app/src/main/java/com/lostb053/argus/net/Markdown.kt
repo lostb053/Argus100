@@ -24,6 +24,7 @@ object Markdown {
     private class Reader {
         val blocks = mutableListOf<Block>()
         private var skipping = false
+
         /** The next line may go on with the last block. */
         private var open = false
 
@@ -61,7 +62,15 @@ object Markdown {
         for (m in marks.findAll(text)) {
             if (m.range.first > at) add(Span(Mark.PLAIN, text.substring(at, m.range.first)))
             val (bold, code, link) = m.destructured
-            add(if (bold.isNotEmpty()) Span(Mark.BOLD, bold) else if (code.isNotEmpty()) Span(Mark.CODE, code) else Span(Mark.PLAIN, link))
+            add(
+                if (bold.isNotEmpty()) {
+                    Span(Mark.BOLD, bold)
+                } else if (code.isNotEmpty()) {
+                    Span(Mark.CODE, code)
+                } else {
+                    Span(Mark.PLAIN, link)
+                },
+            )
             at = m.range.last + 1
         }
         if (at < text.length) add(Span(Mark.PLAIN, text.substring(at)))

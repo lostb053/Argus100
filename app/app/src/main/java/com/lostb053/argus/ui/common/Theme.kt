@@ -39,12 +39,30 @@ import com.lostb053.argus.ui.services.where
 
 /** One look of the app: a colour for each use. Every text colour has a contrast of 4.5 to 1 or more on the cards. */
 internal class Look(
-    val canvas: Color, val surface1: Color, val surface2: Color, val surface3: Color,
-    val surface4: Color, val hairline: Color, val hairlineStrong: Color, val ink: Color,
-    val inkMuted: Color, val inkSubtle: Color, val inkTertiary: Color, val primary: Color,
-    val primaryHover: Color, val primaryTint: Color, val onPrimary: Color, val sky: Color,
-    val onSky: Color, val skyTint: Color, val success: Color, val danger: Color,
-    val onDanger: Color, val warning: Color, val cpu: Color, val ram: Color,
+    val canvas: Color,
+    val surface1: Color,
+    val surface2: Color,
+    val surface3: Color,
+    val surface4: Color,
+    val hairline: Color,
+    val hairlineStrong: Color,
+    val ink: Color,
+    val inkMuted: Color,
+    val inkSubtle: Color,
+    val inkTertiary: Color,
+    val primary: Color,
+    val primaryHover: Color,
+    val primaryTint: Color,
+    val onPrimary: Color,
+    val sky: Color,
+    val onSky: Color,
+    val skyTint: Color,
+    val success: Color,
+    val danger: Color,
+    val onDanger: Color,
+    val warning: Color,
+    val cpu: Color,
+    val ram: Color,
 )
 
 private val Dark = Look(
@@ -94,6 +112,7 @@ object Tok {
     val Danger: Color get() = look.danger
     val OnDanger: Color get() = look.onDanger
     val Warning: Color get() = look.warning
+
     // Sky blue and sea green, moved apart: as thin lines the originals look too much alike.
     val Cpu: Color get() = look.cpu
     val Ram: Color get() = look.ram
@@ -106,6 +125,7 @@ val Unknown: Color get() = Tok.InkTertiary
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
+
 /** JetBrains Mono Nerd Font (Mono variant, OFL): adds Powerline and icon glyphs used by shell prompts, at single-cell width. */
 val Mono = FontFamily(Font(R.font.jbm_nerd_regular), Font(R.font.jbm_nerd_bold, FontWeight.Bold))
 
@@ -146,15 +166,23 @@ private fun scheme(base: ColorScheme) = base.copy(
 )
 
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp), large = RoundedCornerShape(12.dp), extraLarge = RoundedCornerShape(16.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )
 
 @Composable
 fun ArgusTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val look = if (dark) Dark else Light
     if (Tok.look !== look) Tok.look = look // before anything reads it
-    MaterialTheme(colorScheme = remember(look) { scheme(if (dark) darkColorScheme() else lightColorScheme()) }, typography = AppTypography, shapes = AppShapes, content = content)
+    MaterialTheme(
+        colorScheme = remember(look) { scheme(if (dark) darkColorScheme() else lightColorScheme()) },
+        typography = AppTypography,
+        shapes = AppShapes,
+        content = content,
+    )
 }
 
 /** Panel with a hairline border: the app's card. */

@@ -37,14 +37,14 @@ import com.lostb053.argus.net.network.Away
 import com.lostb053.argus.net.network.WifiInfo
 import com.lostb053.argus.net.services.ServiceStatus
 import com.lostb053.argus.net.services.StatusChecker
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /** Checks the services in the background, records uptime, and (if alerts are on) notifies when one goes down or comes back. See [backgroundMinutes]. */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -54,10 +54,9 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val cfg = store.load()
         if (!store.alertsEnabled && !cfg.watchedByPhone()) return@coroutineScope Result.success()
         val ssid = WifiInfo.currentSsid(applicationContext)
-        suspend fun checkAll(ids: Collection<String>): Map<String, ServiceStatus> =
-            cfg.services.filter { it.id in ids }.map { s ->
-                async { s.id to StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false) }
-            }.awaitAll().toMap()
+        suspend fun checkAll(ids: Collection<String>): Map<String, ServiceStatus> = cfg.services.filter { it.id in ids }.map { s ->
+            async { s.id to StatusChecker.check(s, cfg.host(s.hostId), ssid, withDetails = false) }
+        }.awaitAll().toMap()
 
         // Whatever looks down is checked again, so that a single dropped packet doesn't alert. With everything silent it is
         // more likely the connection, such as a VPN that is still starting, so that is given more time.
@@ -76,7 +75,10 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         // Away from home, silence from everything is the connection. On a network that worked before, it is an outage.
         if (now.isEmpty() || away != null && now.values.none { it }) return@coroutineScope Result.success()
         History.record(applicationContext, now)
-        if (!store.alertsEnabled) { store.saveStates(store.lastStates() + now); return@coroutineScope Result.success() }
+        if (!store.alertsEnabled) {
+            store.saveStates(store.lastStates() + now)
+            return@coroutineScope Result.success()
+        }
         speak(store, cfg, now, Said(cfg, AgentServices.fromCache(store.agentCache), readAgents(cfg, status), now))
         Result.success()
     }
@@ -85,7 +87,11 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     private fun speak(store: Store, cfg: Config, now: Map<String, Boolean>, agents: Said) {
         val names = cfg.services.associate { it.id to it.name }
         // Those of the agents, too.
-        val paused = AgentServices.merge(cfg, agents.catalogs).config.services.filter { Pauses.covers(store.pauses, it, System.currentTimeMillis()) }.map { it.id }.toSet()
+        val paused =
+            AgentServices.merge(cfg, agents.catalogs).config.services
+                .filter { Pauses.covers(store.pauses, it, System.currentTimeMillis()) }
+                .map { it.id }
+                .toSet()
         val services = Rounds.services(store.lastStates(), now, paused + agents.covered, names.keys)
         val before = store.lastProblems()
         val problems = Rounds.problems(before, agents.said(paused))
@@ -104,7 +110,15 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         }
         if (now.values.any { it }) NotificationManagerCompat.from(applicationContext).cancel(numberOf(EVERYTHING))
         services.back.forEach { id -> say(applicationContext, id, "${names[id]} is back up", online) }
-        problems.fresh.forEach { (key, text) -> say(applicationContext, key, text.replaceFirstChar { it.uppercase() }, "Found by ${agents.nameOf(key)}", agents.fixes.values.firstOrNull { it.id == key }) }
+        problems.fresh.forEach { (key, text) ->
+            say(
+                applicationContext,
+                key,
+                text.replaceFirstChar { it.uppercase() },
+                "Found by ${agents.nameOf(key)}",
+                agents.fixes.values.firstOrNull { it.id == key },
+            )
+        }
         problems.over.forEach { (key, text) -> say(applicationContext, key, "Over: $text", "Found by ${agents.nameOf(key)}") }
     }
 
@@ -123,12 +137,19 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         }.toSet()
 
         /** All agents that this phone has a token for, but for those that are [paused]. */
-        fun said(paused: Set<String>): Map<String, Rounds.Said> = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.associate { s ->
-            // Services also set up on the phone have their own check.
-            val report = reports[s.id].takeIf { s.id !in paused }
-            val here = paused.filter { it.startsWith("${s.id}:") }.map { "${Eye.SERVICE}:${it.substringAfter(':')}" }
-            s.id to Rounds.Said(s.name, report?.copy(paused = report.paused + here), twins(s.id).values.map { "${Eye.SERVICE}:$it" }.toSet(), reachable = up[s.id] == true && s.id !in paused)
-        }
+        fun said(paused: Set<String>): Map<String, Rounds.Said> =
+            cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }.associate { s ->
+                // Services also set up on the phone have their own check.
+                val report = reports[s.id].takeIf { s.id !in paused }
+                val here = paused.filter { it.startsWith("${s.id}:") }.map { "${Eye.SERVICE}:${it.substringAfter(':')}" }
+                s.id to
+                    Rounds.Said(
+                        s.name,
+                        report?.copy(paused = report.paused + here),
+                        twins(s.id).values.map { "${Eye.SERVICE}:$it" }.toSet(),
+                        reachable = up[s.id] == true && s.id !in paused,
+                    )
+            }
 
         fun nameOf(key: String): String = cfg.services.firstOrNull { key.startsWith("${it.id}/") }?.name ?: "the agent"
     }
@@ -142,7 +163,9 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     private suspend fun announceUpdate(store: Store) {
         val now = System.currentTimeMillis()
         if (!store.updateCheck || now - store.updateCheckedAt < TimeUnit.DAYS.toMillis(1)) return
-        val latest = try { Updates.latest() } catch (e: IOException) {
+        val latest = try {
+            Updates.latest()
+        } catch (e: IOException) {
             android.util.Log.i("Argus", "looking for an update", e) // the next round tries again
             return
         }
@@ -159,7 +182,10 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         /** Runs every [minutes] from now on, or not at all when null. */
         fun schedule(ctx: Context, minutes: Long?) {
             val wm = WorkManager.getInstance(ctx)
-            if (minutes == null) { wm.cancelUniqueWork(WORK); return }
+            if (minutes == null) {
+                wm.cancelUniqueWork(WORK)
+                return
+            }
             val req = PeriodicWorkRequestBuilder<AlertWorker>(minutes, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
@@ -176,8 +202,12 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         /** One notification for each thing: that it is over takes the place of what was wrong. Several are folded into one. */
         private fun say(ctx: Context, key: String, title: String, text: String, fix: Fix? = null) {
             notify(ctx, numberOf(key), title, text, FixWorker.labels(listOfNotNull(fix)), GROUP)
-            show(ctx, SUMMARY, builder(ctx, "Argus", "Several things changed").setGroup(GROUP).setGroupSummary(true)
-                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setAutoCancel(true).build())
+            show(
+                ctx,
+                SUMMARY,
+                builder(ctx, "Argus", "Several things changed").setGroup(GROUP).setGroupSummary(true)
+                    .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setAutoCancel(true).build(),
+            )
         }
 
         /** As many buttons as Android shows in a notification. */
@@ -195,13 +225,20 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Service status", NotificationManager.IMPORTANCE_DEFAULT))
             val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-            return NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text).setContentIntent(open)
+            return NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(open)
         }
 
         /** Shows it if the user lets the app do that. */
         fun show(ctx: Context, id: Int, n: Notification) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-                android.os.Build.VERSION.SDK_INT >= 33) return
+                android.os.Build.VERSION.SDK_INT >= 33
+            ) {
+                return
+            }
             NotificationManagerCompat.from(ctx).notify(id, n)
         }
     }

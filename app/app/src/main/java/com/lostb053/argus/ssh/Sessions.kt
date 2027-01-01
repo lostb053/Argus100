@@ -1,9 +1,9 @@
 package com.lostb053.argus.ssh
 
 import android.content.Context
-import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
 
 data class TermTab(val id: String, val targetId: String, val title: String, val subtitle: String, val session: SshSession)
 
@@ -23,7 +23,9 @@ object Sessions {
         return tab
     }
 
-    fun select(id: String) { _active.value = id }
+    fun select(id: String) {
+        _active.value = id
+    }
 
     fun close(ctx: Context, id: String) {
         val list = _tabs.value
@@ -36,5 +38,10 @@ object Sessions {
         KeepAliveService.sync(ctx)
     }
 
-    fun closeAll(ctx: Context) { _tabs.value.forEach { it.session.close() }; _tabs.value = emptyList(); _active.value = null; KeepAliveService.sync(ctx) }
+    fun closeAll(ctx: Context) {
+        _tabs.value.forEach { it.session.close() }
+        _tabs.value = emptyList()
+        _active.value = null
+        KeepAliveService.sync(ctx)
+    }
 }

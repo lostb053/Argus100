@@ -74,7 +74,13 @@ internal fun headline(eyes: List<Eye>, away: Away? = null): String {
         away == Away.ELSEWHERE -> "Can't be reached from here"
         eyes.any { it.note == Eyes.CHECKING } -> "Looking around…"
         bad == 1 -> "1 thing needs your attention"
-        bad > 1 -> if (bad == eyes.count { it.kind == Eye.SERVICE } && eyes.none { it.level == Level.OK || it.note == Eyes.STRANGER }) "Nothing answers" else "$bad things need your attention"
+        bad > 1 -> if (bad == eyes.count { it.kind == Eye.SERVICE } &&
+            eyes.none { it.level == Level.OK || it.note == Eyes.STRANGER }
+        ) {
+            "Nothing answers"
+        } else {
+            "$bad things need your attention"
+        }
         eyes.any { it.level == Level.WARN } -> "Worth a look"
         else -> "All is well"
     }
@@ -154,8 +160,15 @@ internal data class Looking(val days: Int, val onDays: (Int) -> Unit)
  */
 @Composable
 internal fun OverviewCard(
-    eyes: List<Eye>, headline: String, line: String, asleep: Boolean, look: LookBack, onOpen: (Eye) -> Unit,
-    back: Looking? = null, fixing: FixState = FixState(), extra: @Composable ColumnScope.() -> Unit = {},
+    eyes: List<Eye>,
+    headline: String,
+    line: String,
+    asleep: Boolean,
+    look: LookBack,
+    onOpen: (Eye) -> Unit,
+    back: Looking? = null,
+    fixing: FixState = FixState(),
+    extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     var picked by remember { mutableStateOf<String?>(null) }
     // The feather that something happened to says so. It is let go when time moves on.
@@ -165,8 +178,15 @@ internal fun OverviewCard(
     val shown = then ?: eyes
     val shut = if (then == null) asleep else look.blind
     Panel(Modifier.fillMaxWidth(), padding = 14.dp) {
-        FeatherView(shown, picked, shut, onPick = { picked = it?.key }, onOpen = onOpen, Modifier.widthIn(max = 520.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
-            waking = fixing.waking().takeIf { then == null }) { if (look.at == null) null else look.knob }
+        FeatherView(
+            shown,
+            picked,
+            shut,
+            onPick = { picked = it?.key },
+            onOpen = onOpen,
+            Modifier.widthIn(max = 520.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
+            waking = fixing.waking().takeIf { then == null },
+        ) { if (look.at == null) null else look.knob }
         Legend(shown)
         Spacer(Modifier.height(12.dp))
         val one = shown.firstOrNull { it.key == picked && it.level != Level.NONE }
@@ -174,15 +194,22 @@ internal fun OverviewCard(
         val lines = if (then == null) 2 else 1
         when {
             one != null -> About(one, look.saidOf(one), shut, lines) { onOpen(one) }
-            then != null -> Words(story(then, !shut), if (shut) "The agent was not running." else counted(then), Tok.InkSubtle, Modifier.semantics { heading() }, lines)
+            then != null -> Words(
+                story(then, !shut),
+                if (shut) "The agent was not running." else counted(then),
+                Tok.InkSubtle,
+                Modifier.semantics { heading() },
+                lines,
+            )
             else -> Words(headline, line, Tok.InkSubtle, Modifier.semantics { heading() }, lines)
         }
         if (back != null) {
             TimelineView(look, if (shut) Level.UNKNOWN else worst(shown), Modifier.padding(top = 14.dp))
             WaveControls(look, back)
         }
-        if (then != null) Happenings(look, then)
-        else {
+        if (then != null) {
+            Happenings(look, then)
+        } else {
             Troubles(eyes, fixing, onOpen)
             extra()
         }
@@ -193,17 +220,36 @@ internal fun OverviewCard(
 @Composable
 private fun Happenings(look: LookBack, eyes: List<Eye>) {
     val (past, at) = (look.past ?: return) to (look.at ?: return)
-    val time = remember(past) { DateTimeFormatter.ofPattern(if (past.to - past.from <= Rewind.DAY + 60) "HH:mm" else if (past.to - past.from <= 8 * Rewind.DAY) "EEE HH:mm" else "d MMM HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault()) }
+    val time =
+        remember(past) {
+            DateTimeFormatter.ofPattern(
+                if (past.to - past.from <= Rewind.DAY + 60) {
+                    "HH:mm"
+                } else if (past.to - past.from <= 8 * Rewind.DAY) {
+                    "EEE HH:mm"
+                } else {
+                    "d MMM HH:mm"
+                },
+                Locale.ENGLISH,
+            ).withZone(ZoneId.systemDefault())
+        }
     Spacer(Modifier.height(10.dp))
     past.around(at, EVENTS).forEach { e -> HappeningRow(e, time, look, lines = 1) { look.go(e.at) } }
     val loads = past.loads(at)
     eyes.filter { it.kind == Eye.MACHINE && it.level != Level.NONE }.distinctBy { it.host }.forEach { m ->
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 5.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 5.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(Modifier.size(6.dp).background(colorOf(m.level), CircleShape))
             Spacer(Modifier.width(9.dp))
             Text(m.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val load = loads[m.host].takeIf { past.knows(at) }
-            Text(if (load == null) "no numbers" else "CPU %2.0f%%  RAM %2.0f%%".format(load.cpu, load.memory), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkSubtle)
+            Text(
+                if (load == null) "no numbers" else "CPU %2.0f%%  RAM %2.0f%%".format(load.cpu, load.memory),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+                color = Tok.InkSubtle,
+            )
         }
     }
 }
@@ -215,8 +261,12 @@ private const val EVENTS = 4
 @Composable
 internal fun ColumnScope.VpnSwitch(step: VpnStep, onTurnOn: () -> Unit, onSetUp: () -> Unit) {
     if (step == VpnStep.FAILED) {
-        Text("WireGuard didn't react. Check that \"Allow remote control apps\" is on in its settings and that the tunnel's name is right. If it only works at times, set WireGuard's battery use to unrestricted.",
-            style = MaterialTheme.typography.bodySmall, color = Tok.Warning, modifier = Modifier.padding(top = 10.dp))
+        Text(
+            "WireGuard didn't react. Check that \"Allow remote control apps\" is on in its settings and that the tunnel's name is right. If it only works at times, set WireGuard's battery use to unrestricted.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Tok.Warning,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onTurnOn, enabled = step != VpnStep.WAITING) { Text(if (step == VpnStep.WAITING) "Turning on…" else "Turn on VPN") }
@@ -239,8 +289,12 @@ internal fun EyePage(eye: Eye, host: HostHealth?, fixing: FixState) {
             Spacer(Modifier.width(10.dp))
             Text(eye.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
-        Text(noted(eye.note), style = MaterialTheme.typography.bodyMedium, color = if (eye.level.bad) colorOf(eye.level) else Tok.InkSubtle,
-            modifier = Modifier.padding(start = 22.dp, top = 2.dp))
+        Text(
+            noted(eye.note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (eye.level.bad) colorOf(eye.level) else Tok.InkSubtle,
+            modifier = Modifier.padding(start = 22.dp, top = 2.dp),
+        )
         FixButton(eye, fixing, Modifier.padding(start = 17.dp, top = 6.dp))
         Spacer(Modifier.height(14.dp))
         if (host != null) HostHealthCard(host)
@@ -249,8 +303,14 @@ internal fun EyePage(eye: Eye, host: HostHealth?, fixing: FixState) {
 
 /** One of them, and what just happened to it, or else how it is. */
 @Composable
-private fun About(one: Eye, said: String?, shut: Boolean, lines: Int, onOpen: () -> Unit) =
-    Words(one.title, noted(said ?: one.note), if (one.level.bad && !shut) colorOf(one.level) else Tok.InkSubtle, Modifier.clickable(onClickLabel = "Open", onClick = onOpen), lines, open = true)
+private fun About(one: Eye, said: String?, shut: Boolean, lines: Int, onOpen: () -> Unit) = Words(
+    one.title,
+    noted(said ?: one.note),
+    if (one.level.bad && !shut) colorOf(one.level) else Tok.InkSubtle,
+    Modifier.clickable(onClickLabel = "Open", onClick = onOpen),
+    lines,
+    open = true,
+)
 
 @Composable
 private fun Words(first: String, second: String, color: Color, modifier: Modifier, lines: Int, open: Boolean = false) {
@@ -264,7 +324,8 @@ private fun Words(first: String, second: String, color: Color, modifier: Modifie
 }
 
 /** The worst of them, or how the rest is. */
-internal fun worst(eyes: List<Eye>): Level = eyes.map { it.level }.filter { it.bad }.maxOrNull() ?: if (eyes.any { it.level == Level.OK }) Level.OK else Level.UNKNOWN
+internal fun worst(eyes: List<Eye>): Level =
+    eyes.map { it.level }.filter { it.bad }.maxOrNull() ?: if (eyes.any { it.level == Level.OK }) Level.OK else Level.UNKNOWN
 
 /** How many there are, such as "3 machines, disks". A single one goes by what it is itself. */
 internal fun tally(eyes: List<Eye>, name: String): String = "${eyes.size} " + when (eyes.singleOrNull()?.kind) {
@@ -280,7 +341,13 @@ internal fun tally(eyes: List<Eye>, name: String): String = "${eyes.size} " + wh
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Legend(eyes: List<Eye>) {
-    val left = if (eyes.none { it.checked }) "services" else if (eyes.none { it.kind == Eye.SERVICE }) "checks" else "services, checks"
+    val left = if (eyes.none { it.checked }) {
+        "services"
+    } else if (eyes.none { it.kind == Eye.SERVICE }) {
+        "checks"
+    } else {
+        "services, checks"
+    }
     val sides = listOf(left, "machines, disks", "containers").mapIndexed { i, name -> name to eyes.filter { it.side == i } }.filter { it.second.isNotEmpty() }
     if (sides.size < 2) return
     FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -288,7 +355,13 @@ private fun Legend(eyes: List<Eye>) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(colorOf(worst(those)), CircleShape))
                 Spacer(Modifier.width(5.dp))
-                Text(tally(those.filter { it.level != Level.NONE }, name), style = MaterialTheme.typography.labelSmall, color = Tok.InkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    tally(those.filter { it.level != Level.NONE }, name),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Tok.InkSubtle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -302,7 +375,16 @@ private fun Troubles(eyes: List<Eye>, fixing: FixState, onOpen: (Eye) -> Unit) {
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         if (bad.isNotEmpty()) Spacer(Modifier.height(10.dp))
         shown.forEach { e -> key(e.key) { Trouble(e, fixing, onOpen) } }
-        if (shown.size < bad.size) Text("and ${bad.size - shown.size} more", style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary, modifier = Modifier.padding(start = 15.dp, top = 2.dp))
+        if (shown.size <
+            bad.size
+        ) {
+            Text(
+                "and ${bad.size - shown.size} more",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.InkTertiary,
+                modifier = Modifier.padding(start = 15.dp, top = 2.dp),
+            )
+        }
     }
 }
 
@@ -319,7 +401,9 @@ private fun Trouble(e: Eye, fixing: FixState, onOpen: (Eye) -> Unit) {
                     append(back?.text ?: e.title)
                     if (back == null) withStyle(SpanStyle(color = colorOf(e.level))) { append("  ${e.note}") }
                 },
-                style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         FixButton(e, fixing, Modifier.padding(start = 10.dp))

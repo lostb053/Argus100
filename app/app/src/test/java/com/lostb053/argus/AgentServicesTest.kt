@@ -12,8 +12,6 @@ import com.lostb053.argus.net.agent.PairingCode
 import com.lostb053.argus.net.agent.Pin
 import com.lostb053.argus.net.services.ServiceStatus
 import com.lostb053.argus.net.services.StatusChecker
-import java.security.GeneralSecurityException
-import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -22,6 +20,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.GeneralSecurityException
+import java.util.Base64
 
 class AgentServicesTest {
     private companion object {
@@ -96,7 +96,9 @@ class AgentServicesTest {
         // An agent that is up but says nothing leaves it open, unless the machine itself refuses or something answers.
         fun mute(id: String, s: ServiceStatus) = AgentServices.seenBy(emptySet(), m, id, s, setOf(AGENT))
         assertEquals(silent.copy(hidden = true, error = null), mute(AG_SONARR, silent))
-        listOf(silent.copy(error = StatusChecker.REFUSED), silent.copy(httpCode = 502, error = "error 502"), ServiceStatus(true)).forEach { assertEquals(it, mute(AG_SONARR, it)) }
+        listOf(silent.copy(error = StatusChecker.REFUSED), silent.copy(httpCode = 502, error = "error 502"), ServiceStatus(true)).forEach {
+            assertEquals(it, mute(AG_SONARR, it))
+        }
         assertEquals("the phone's own", silent, mute("s1", silent))
         val before = ServiceStatus(true, url = "http://old", details = listOf("version" to "4"))
         val up = AgentServices.withoutAsking(m.status.getValue(AG_SONARR), before, NEW_URL)
@@ -121,7 +123,12 @@ class AgentServicesTest {
     @Test fun addsTheAgentsTerminals() {
         val list = JSONObject(body)
             .put("terminalHosts", JSONArray("""[{"id":"ssh-2","name":"Pi","addresses":[{"label":"","address":"pi.lan","priority":1}]}]"""))
-            .put("ssh", JSONArray("""[{"id":"ssh-1","name":"PC","host":"pc","port":22,"username":"me"},{"id":"ssh-2","name":"Pi","host":"ssh-2","port":2222,"username":"pi"}]"""))
+            .put(
+                "ssh",
+                JSONArray(
+                    """[{"id":"ssh-1","name":"PC","host":"pc","port":22,"username":"me"},{"id":"ssh-2","name":"Pi","host":"ssh-2","port":2222,"username":"pi"}]""",
+                ),
+            )
         val c = AgentServices.parse(list.toString()).copy(keys = mapOf(SONARR to "k", "ssh:ssh-1" to "PEM"))
         assertEquals(1, c.apiKeyCount)
         val cfg = AgentServices.addTerminals(config(), c)
@@ -173,7 +180,14 @@ class AgentServicesTest {
         assertEquals(7780, c.port)
         assertEquals(Login("a+b/c=&d", "AQEB"), c.shared)
         assertEquals(listOf(Address("Ethernet", PC_LAN, 1), Address("wg 1", PC_VPN, 2)), c.addresses)
-        listOf("", "https://example.com", "hello world", "WIFI:S:x;;", link.replace("v=1", "v=2"), link.replace("v=1", "v=3"), link2.replace("fp=A", "fp="), link.replace("7780", "0"), link.replace(PC_LAN, "a%2Fb").replace(PC_VPN, "c%40d"))
+        listOf(
+            "", "https://example.com", "hello world", "WIFI:S:x;;", link.replace("v=1", "v=2"), link.replace("v=1", "v=3"), link2.replace("fp=A", "fp="),
+            link.replace(
+                "7780",
+                "0",
+            ),
+            link.replace(PC_LAN, "a%2Fb").replace(PC_VPN, "c%40d"),
+        )
             .forEach { assertNull(it, PairingCode.parse(it)) }
     }
 
@@ -203,20 +217,24 @@ class AgentServicesTest {
     }
 
     @Test fun agentProblemsAndExtras() {
-        val hosts = Agent.parse("""
+        val hosts = Agent.parse(
+            """
             {"hosts":[{"name":"server","source":"ssh","ok":true,"level":"crit",
               "drives":[{"device":"sda","model":"WD Blue","passed":true,"tempC":33,"wearPercent":6},{"device":"sdb","error":"needs administrator rights to read"},{"device":"sdc","passed":true,"wearPercent":93,"level":"warn"}],
               "units":[{"name":"nginx","kind":"systemd","state":"inactive","up":false,"watched":true}]}],
              "problems":[{"key":"server:unit:nginx","host":"server","level":"crit","text":"server nginx is not running (inactive)"},{"key":"service:sonarr","host":"server","level":"crit","text":"Sonarr is down"}]}
-        """.trimIndent())
+            """.trimIndent(),
+        )
         val server = hosts.single()
         assertEquals(listOf("server nginx is not running (inactive)"), server.issues)
         assertEquals("33 °C · 6% worn", server.drives[0].facts)
         assertNull(server.drives[1].ok)
         assertEquals(listOf(false, false, true), server.drives.map { it.worn })
         assertFalse(server.units.single().up)
-        val rel = Agent.parseReliability("""{"hosts":[{"name":"pc","source":"local","windows":[{"name":"7d","polls":5,"successPercent":100}]},
-            {"name":"server","source":"ssh","windows":[{"name":"24h","polls":5,"successPercent":90},{"name":"7d","polls":50,"successPercent":99.5}]}]}""")
+        val rel = Agent.parseReliability(
+            """{"hosts":[{"name":"pc","source":"local","windows":[{"name":"7d","polls":5,"successPercent":100}]},
+            {"name":"server","source":"ssh","windows":[{"name":"24h","polls":5,"successPercent":90},{"name":"7d","polls":50,"successPercent":99.5}]}]}""",
+        )
         assertEquals(mapOf("server" to listOf("ssh" to 99.5)), rel)
     }
 }

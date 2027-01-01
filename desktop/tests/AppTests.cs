@@ -19,7 +19,8 @@ namespace Argus.Desktop.Tests;
 
 public static class TestApp
 {
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
 
 public sealed class AppTests
@@ -40,28 +41,35 @@ public sealed class AppTests
 
     static async Task Until(Func<bool> done, int seconds = 5)
     {
-        for (var i = 0; i < 40 * seconds && !done(); i++) await Task.Delay(25);
+        for (var i = 0; i < 40 * seconds && !done(); i++)
+            await Task.Delay(25);
         Assert.True(done(), $"it did not happen in {seconds} seconds");
     }
 
-    static T Named<T>(MainWindow w, string name) where T : Control =>
-        w.GetVisualDescendants().OfType<T>().LastOrDefault(c => AutomationProperties.GetName(c) == name && c.IsEffectivelyVisible) ?? throw new InvalidOperationException($"no {typeof(T).Name} called {name}");
+    static T Named<T>(MainWindow w, string name)
+        where T : Control =>
+        w.GetVisualDescendants().OfType<T>().LastOrDefault(c => AutomationProperties.GetName(c) == name && c.IsEffectivelyVisible)
+        ?? throw new InvalidOperationException($"no {typeof(T).Name} called {name}");
 
     static void Click(MainWindow w, string name) => Named<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    static bool Has(MainWindow w, string button) => w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == button && b.IsEffectivelyVisible);
+    static bool Has(MainWindow w, string button) =>
+        w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == button && b.IsEffectivelyVisible);
 
-    static bool Says(MainWindow w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
+    static bool Says(MainWindow w, string text) =>
+        w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
 
     static JsonElement Body(FakeAgent agent, string request) => agent.Changes.Last(c => c.Request == request).Body;
 
     static async Task Picture(MainWindow w, string name)
     {
-        if (Pictures is not null) await Task.Delay(1200); // the eye takes its colour
+        if (Pictures is not null)
+            await Task.Delay(1200); // the eye takes its colour
         AvaloniaHeadlessPlatform.ForceRenderTimerTick(3);
         using var frame = w.CaptureRenderedFrame();
         Assert.NotNull(frame);
-        if (Pictures is not null) frame.Save(Path.Combine(Pictures, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        if (Pictures is not null)
+            frame.Save(Path.Combine(Pictures, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
     [AvaloniaTheory]
@@ -90,7 +98,8 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         var page = w.Open(name);
-        if (name == "Machines") w.OpenMachine("server");
+        if (name == "Machines")
+            w.OpenMachine("server");
         await Task.Delay(400);
         var scroll = (ScrollViewer)page.Content!;
         Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1, $"{scroll.Extent.Height} does not fit in {scroll.Viewport.Height}");
@@ -108,7 +117,9 @@ public sealed class AppTests
         Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Dark : ThemeVariant.Light;
         Assert.NotEqual(card, Palette.Surface1);
         await Until(() => Says(w, "Jellyfin"));
-        Assert.All(w.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card") && !b.Classes.Contains("click")), b => Assert.Equal(Palette.Surface1, b.Background));
+        Assert.All(w.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card") && !b.Classes.Contains("click")), b =>
+            Assert.Equal(Palette.Surface1, b.Background)
+        );
         w.Close();
     }
 
@@ -127,7 +138,12 @@ public sealed class AppTests
     public async Task What_is_down_is_started_again_with_one_click()
     {
         var going = new TaskCompletionSource();
-        using var agent = new FakeAgent { Trouble = true, Mends = true, Mending = going.Task };
+        using var agent = new FakeAgent
+        {
+            Trouble = true,
+            Mends = true,
+            Mending = going.Task,
+        };
         var w = await Open(agent);
         await Until(() => Says(w, "2 things need your attention"));
         await Picture(w, "fix");
@@ -272,8 +288,8 @@ public sealed class AppTests
         var tail = w.GetVisualDescendants().OfType<FeatherView>().Single();
         var from = tail.TranslatePoint(new(0, 0), w)!.Value;
         for (var x = 0.0; x < tail.Bounds.Width / 2 && !Says(w, feather); x += 6)
-            for (var y = 0.0; y < tail.Bounds.Height && !Says(w, feather); y += 6)
-                w.MouseMove(from + new Vector(x, y));
+        for (var y = 0.0; y < tail.Bounds.Height && !Says(w, feather); y += 6)
+            w.MouseMove(from + new Vector(x, y));
         Assert.True(Says(w, feather));
     }
 
@@ -414,7 +430,16 @@ public sealed class AppTests
         w.Close();
     }
 
-    static void Press(MainWindow w, string card) => Named<Border>(w, card).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = Named<Border>(w, card) });
+    static void Press(MainWindow w, string card) =>
+        Named<Border>(w, card)
+            .RaiseEvent(
+                new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Enter,
+                    Source = Named<Border>(w, card),
+                }
+            );
 
     [AvaloniaFact]
     public async Task Clicking_a_service_shows_what_can_be_done()
@@ -551,7 +576,10 @@ public sealed class AppTests
         var sent = Body(agent, "PUT /v1/controls/s2");
         Assert.Equal("docker", sent.GetProperty("kind").GetString());
         Assert.Equal("sonarr", sent.GetProperty("name").GetString()); // the closest was chosen already
-        Assert.Equal(["/srv/sonarr/logs/sonarr.txt", "/srv/sonarr/logs/sonarr.debug.txt"], sent.GetProperty("logs").EnumerateArray().Select(l => l.GetString()));
+        Assert.Equal(
+            ["/srv/sonarr/logs/sonarr.txt", "/srv/sonarr/logs/sonarr.debug.txt"],
+            sent.GetProperty("logs").EnumerateArray().Select(l => l.GetString())
+        );
         w.Close();
     }
 
@@ -619,8 +647,10 @@ public sealed class AppTests
             var line = sample.GetProperty("line").GetString()!;
             var spans = LogLook.Read(line);
             Assert.Equal(line, string.Concat(spans.Select(s => line[s.Start..s.End])));
-            Assert.Equal(sample.GetProperty("parts").EnumerateArray().Select(p => p.GetString()),
-                spans.Where(s => s.Part != LogPart.Text).Select(s => $"{s.Part.ToString().ToLowerInvariant()} {line[s.Start..s.End]}"));
+            Assert.Equal(
+                sample.GetProperty("parts").EnumerateArray().Select(p => p.GetString()),
+                spans.Where(s => s.Part != LogPart.Text).Select(s => $"{s.Part.ToString().ToLowerInvariant()} {line[s.Start..s.End]}")
+            );
         }
     }
 
@@ -631,7 +661,10 @@ public sealed class AppTests
         var w = await Open(agent);
         w.Open("Services");
         await Task.Delay(300);
-        ((MenuFlyout)Named<Button>(w, "More").Flyout!).Items.OfType<MenuItem>().Single(i => i.Header as string == "Fill in from a Compose file…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        ((MenuFlyout)Named<Button>(w, "More").Flyout!)
+            .Items.OfType<MenuItem>()
+            .Single(i => i.Header as string == "Fill in from a Compose file…")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(() => Says(w, "Known from your containers"));
         await Picture(w, "compose");
         Click(w, "Read it");
@@ -647,7 +680,13 @@ public sealed class AppTests
         Named<ComboBox>(w, "Service of navidrome").SelectedIndex = 0;
         Click(w, "Save");
         await Until(() => Says(w, "2 services can now"));
-        Assert.Equal(["sonarr s2", "caddy s1"], Body(agent, "PUT /v1/compose").GetProperty("matches").EnumerateArray().Select(m => m.GetProperty("entry").GetString() + " " + m.GetProperty("service").GetString()));
+        Assert.Equal(
+            ["sonarr s2", "caddy s1"],
+            Body(agent, "PUT /v1/compose")
+                .GetProperty("matches")
+                .EnumerateArray()
+                .Select(m => m.GetProperty("entry").GetString() + " " + m.GetProperty("service").GetString())
+        );
         w.Close();
     }
 
@@ -754,7 +793,14 @@ public sealed class AppTests
         using var agent = new FakeAgent { Ajar = true };
         var w = await Open(agent);
         var problem = Named<Border>(w, "Photos is open to everyone, without a login");
-        problem.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = problem });
+        problem.RaiseEvent(
+            new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Enter,
+                Source = problem,
+            }
+        );
         await Until(() => w.Sheets.IsVisible);
         await Task.Delay(100);
         Assert.Equal("https://photos.example.com", Named<TextBox>(w, "Address").Text);
@@ -794,7 +840,15 @@ public sealed class AppTests
         var w = await Open(agent);
         w.Open("Machines");
         await Until(() => Says(w, "Addresses"));
-        Named<Border>(w, "Server").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = Named<Border>(w, "Server") });
+        Named<Border>(w, "Server")
+            .RaiseEvent(
+                new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Enter,
+                    Source = Named<Border>(w, "Server"),
+                }
+            );
         await Task.Delay(100);
         await Picture(w, "host-dialog");
         w.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == "Try later").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -823,7 +877,10 @@ public sealed class AppTests
         await Picture(w, "service-new");
         Click(w, "Save");
         await Until(() => !w.Sheets.IsVisible);
-        Assert.Equal("machine:desktop", agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/services/", StringComparison.Ordinal)).Body.GetProperty("host").GetString());
+        Assert.Equal(
+            "machine:desktop",
+            agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/services/", StringComparison.Ordinal)).Body.GetProperty("host").GetString()
+        );
 
         ((Services)w.Open("Services")).Edit(null);
         await Until(() => Says(w, "Runs on"));
@@ -837,7 +894,10 @@ public sealed class AppTests
         await Until(() => !w.Sheets.IsVisible);
         var (request, body) = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/hosts/", StringComparison.Ordinal));
         Assert.Equal("192.168.1.1", body.GetProperty("addresses")[0].GetProperty("address").GetString());
-        Assert.Equal(request["PUT /v1/hosts/".Length..], agent.Changes.Last(c => c.Request.StartsWith("PUT /v1/services/", StringComparison.Ordinal)).Body.GetProperty("host").GetString());
+        Assert.Equal(
+            request["PUT /v1/hosts/".Length..],
+            agent.Changes.Last(c => c.Request.StartsWith("PUT /v1/services/", StringComparison.Ordinal)).Body.GetProperty("host").GetString()
+        );
         w.Close();
     }
 
@@ -879,9 +939,16 @@ public sealed class AppTests
     [InlineData(true)]
     public async Task Long_texts_stay_clear_of_the_buttons(bool narrow)
     {
-        using var agent = new FakeAgent { Trouble = true, Mends = true, Long = true, Router = true };
+        using var agent = new FakeAgent
+        {
+            Trouble = true,
+            Mends = true,
+            Long = true,
+            Router = true,
+        };
         var w = await Open(agent);
-        if (narrow) w.Width = w.MinWidth;
+        if (narrow)
+            w.Width = w.MinWidth;
         List<string> over = [];
         // What is only so while a page is being laid out doesn't count.
         async Task<List<string>> Settled(string where)
@@ -889,14 +956,16 @@ public sealed class AppTests
             for (var i = 0; ; i++)
             {
                 var found = Overlaps(w, where).ToList();
-                if (found.Count == 0 || i == 10) return found;
+                if (found.Count == 0 || i == 10)
+                    return found;
                 await Task.Delay(100);
             }
         }
         foreach (var page in new[] { "Overview", "Services", "Machines", "Checks", "Connections", "Access", "Settings" })
         {
             w.Open(page);
-            if (page == "Machines") w.OpenMachine("server");
+            if (page == "Machines")
+                w.OpenMachine("server");
             await Task.Delay(300);
             over.AddRange(await Settled(page));
             await Picture(w, $"long-{page.ToLowerInvariant()}{(narrow ? "-narrow" : "")}");
@@ -1043,7 +1112,10 @@ public sealed class AppTests
         await Picture(w, "pause");
         Click(w, "Pause");
         await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/pauses"));
-        Assert.Equal(("machine:server", 60), (Body(agent, "POST /v1/pauses").GetProperty("key").GetString(), Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32()));
+        Assert.Equal(
+            ("machine:server", 60),
+            (Body(agent, "POST /v1/pauses").GetProperty("key").GetString(), Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32())
+        );
         w.Open("Overview");
         await Until(() => Says(w, "server is paused until"));
         Click(w, "Resume server");
@@ -1141,9 +1213,16 @@ public sealed class LicenceTests
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "licences.txt"));
         // The names of the libraries in the build, without what only runs elsewhere or in tests.
         using var deps = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ArgusAgent.deps.json")));
-        foreach (var name in deps.RootElement.GetProperty("libraries").EnumerateObject().Where(l => l.Value.GetProperty("type").GetString() == "package").Select(l => l.Name.Split('/')[0]))
+        foreach (
+            var name in deps
+                .RootElement.GetProperty("libraries")
+                .EnumerateObject()
+                .Where(l => l.Value.GetProperty("type").GetString() == "package")
+                .Select(l => l.Name.Split('/')[0])
+        )
         {
-            if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue; // Linux only; .NET itself
+            if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal))
+                continue; // Linux only; .NET itself
             Assert.Contains($"\n{name.Split('.')[0]} (", text, StringComparison.Ordinal);
         }
     }

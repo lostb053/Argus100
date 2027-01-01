@@ -80,7 +80,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Who holds the phone, as far as that was asked. */
     val guard = Guard(store.locked, android.os.SystemClock::elapsedRealtime)
 
-    fun setLock(on: Boolean) { store.locked = on; guard.want(on) }
+    fun setLock(on: Boolean) {
+        store.locked = on
+        guard.want(on)
+    }
 
     /** A problem with saved settings found at startup (unreadable config, no secure storage), shown once. Mostly there is none. */
     val storageProblem = store.problem
@@ -163,15 +166,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scheduleBackground()
     }
 
-    private fun scheduleBackground() =
-        AlertWorker.schedule(getApplication(), backgroundMinutes(_config.value, store.alertsEnabled, store.updateCheck))
+    private fun scheduleBackground() = AlertWorker.schedule(getApplication(), backgroundMinutes(_config.value, store.alertsEnabled, store.updateCheck))
 
     /** Everything once and whenever the network changes, then once a minute what an agent doesn't already know. */
     fun startAutoRefresh() {
         if (autoJob?.isActive == true) return
         autoJob = viewModelScope.launch {
             refresh()
-            while (true) { delay(60_000); refresh(everything = false) }
+            while (true) {
+                delay(60_000)
+                refresh(everything = false)
+            }
         }
         stopWatching = WifiInfo.watch(getApplication()) {
             viewModelScope.launch {
@@ -183,8 +188,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopAutoRefresh() {
-        autoJob?.cancel(); autoJob = null
-        stopWatching?.invoke(); stopWatching = null
+        autoJob?.cancel()
+        autoJob = null
+        stopWatching?.invoke()
+        stopWatching = null
     }
 
     /** Turns on the WireGuard tunnel from the settings and waits for it. What it leads to is then looked at again. */
@@ -194,7 +201,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _vpnStep.value = VpnStep.WAITING
             val ctx = getApplication<Application>()
             WireGuard.turnOn(ctx, _config.value.vpnTunnel)
-            val on = withTimeoutOrNull(VPN_MILLIS) { while (!WifiInfo.onVpn(ctx)) delay(250); true } != null
+            val on = withTimeoutOrNull(VPN_MILLIS) {
+                while (!WifiInfo.onVpn(ctx)) delay(250)
+                true
+            } != null
             // It is on before the other end has answered, so the first look may come too early.
             var looks = 0
             while (on && (looks == 0 || looks < 3 && !Away.answered(_view.value, _status.value))) {
@@ -217,7 +227,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             fun put(outcome: Outcome?) = _efforts.update { it + (eye.key to Effort(eye.level, outcome)) }
             put(null)
             val base = _status.value[agent.id]?.url
-            val outcome = if (base == null) Outcome(false, "The agent can't be reached right now.") else withContext(Dispatchers.IO) { Fixes.ask(base, agent, fix.key) }
+            val outcome = if (base ==
+                null
+            ) {
+                Outcome(false, "The agent can't be reached right now.")
+            } else {
+                withContext(Dispatchers.IO) { Fixes.ask(base, agent, fix.key) }
+            }
             put(outcome)
             onDone(outcome.well)
             refreshJob?.join() // it may have looked before
@@ -238,7 +254,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _runs.update { it + (id to null) }
             val base = _status.value[agent.id]?.url
-            val outcome = if (base == null) Outcome(false, "The agent can't be reached right now.") else withContext(Dispatchers.IO) { Fixes.ask(base, agent, fix.key) }
+            val outcome = if (base ==
+                null
+            ) {
+                Outcome(false, "The agent can't be reached right now.")
+            } else {
+                withContext(Dispatchers.IO) { Fixes.ask(base, agent, fix.key) }
+            }
             _runs.update { it + (id to outcome) }
             onDone(outcome.well)
             refreshJob?.join() // it may have looked before
@@ -390,7 +412,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val before = code.before(_config.value)
             val (address, there) = Resolver.pick(Host("", code.name, code.addresses), code.port, WifiInfo.currentSsid(ctx))
             if (code.shared == null && !there) {
-                onDone(PairResult("${code.name} doesn't answer, so nothing was changed. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall. Then scan the code again."))
+                onDone(
+                    PairResult(
+                        "${code.name} doesn't answer, so nothing was changed. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall. Then scan the code again.",
+                    ),
+                )
                 return@launch
             }
             val (login, why) = withContext(Dispatchers.IO) {
@@ -403,8 +429,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (cfg, agent) = code.addTo(_config.value, login)
             update(cfg)
             // The login it had before would only stay in the agent's list.
-            if (before != null && Pin.split(before.apiKey).second == code.fingerprint) withContext(Dispatchers.IO) {
-                Agent.attempt("signing the old login out") { StatusChecker.delete("${StatusChecker.baseUrl(agent, address?.address.orEmpty())}/v1/me", Agent.auth(before.apiKey)) }
+            if (before != null && Pin.split(before.apiKey).second == code.fingerprint) {
+                withContext(Dispatchers.IO) {
+                    Agent.attempt("signing the old login out") {
+                        StatusChecker.delete("${StatusChecker.baseUrl(agent, address?.address.orEmpty())}/v1/me", Agent.auth(before.apiKey))
+                    }
+                }
             }
             // A refresh may be on its way with the old config: let it finish, then ask with the new one.
             refreshJob?.join()
@@ -416,21 +446,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 update(AgentServices.addTerminals(_config.value, catalog))
                 refresh()
             }
-            onDone(when {
-                st?.online != true -> PairResult("Saved, but ${code.name} doesn't answer right now. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall.")
-                catalog == null -> PairResult("Connected to ${code.name}. It has no service list.")
-                else -> PairResult(
-                    "Connected to ${code.name}: ${many(catalog.services.size, "service")}, ${many(catalog.terminals.size, "terminal")}" +
-                        (if (catalog.keysShared) ", ${many(catalog.apiKeyCount, "API key")}." else ". Key sharing is off in the agent."),
-                    AgentServices.replaceable(_config.value, catalog),
-                )
-            })
+            onDone(
+                when {
+                    st?.online != true -> PairResult(
+                        "Saved, but ${code.name} doesn't answer right now. Check that this phone is on the home network or VPN, and that the agent's port is open in its firewall.",
+                    )
+                    catalog == null -> PairResult("Connected to ${code.name}. It has no service list.")
+                    else -> PairResult(
+                        "Connected to ${code.name}: ${many(catalog.services.size, "service")}, ${many(catalog.terminals.size, "terminal")}" +
+                            (if (catalog.keysShared) ", ${many(catalog.apiKeyCount, "API key")}." else ". Key sharing is off in the agent."),
+                        AgentServices.replaceable(_config.value, catalog),
+                    )
+                },
+            )
         }
     }
 
     /** What this phone is called in its settings, or else its model. */
     private fun phoneName(ctx: Application): String =
-        android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: android.os.Build.MODEL ?: "Android phone"
+        android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.ifBlank { null }
+            ?: android.os.Build.MODEL
+            ?: "Android phone"
 
     fun removeServices(list: List<Service>) {
         val ids = list.map { it.id }.toSet()
@@ -460,8 +496,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         now
     }
 
-    private fun agentPins(cfg: Config): Set<String> =
-        cfg.services.filter { it.type == ServiceType.AGENT }.mapNotNull { Pin.split(it.apiKey).second }.toSet()
+    private fun agentPins(cfg: Config): Set<String> = cfg.services.filter { it.type == ServiceType.AGENT }.mapNotNull { Pin.split(it.apiKey).second }.toSet()
 
     private fun agentsOf(cfg: Config) = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() }
 
@@ -531,8 +566,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun fold(key: String) = _config.value.let { c -> update(c.copy(folded = if (key in c.folded) c.folded - key else c.folded + key)) }
 
     /** The name of the agent that brings the service or host [id], or null when it is set up on this phone. */
-    fun agentOf(id: String): String? =
-        _config.value.services.firstOrNull { it.type == ServiceType.AGENT && id.startsWith("${it.id}:") }?.name
+    fun agentOf(id: String): String? = _config.value.services.firstOrNull { it.type == ServiceType.AGENT && id.startsWith("${it.id}:") }?.name
 
     private val _alerts = MutableStateFlow(store.alertsEnabled)
     val alerts: StateFlow<Boolean> = _alerts
@@ -561,7 +595,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Where every service answers. */
     fun addresses(): List<String> = _status.value.values.mapNotNull { it.url }
 
-    fun setUpdateCheck(on: Boolean) { store.updateCheck = on; _updateCheck.value = on; scheduleBackground() }
+    fun setUpdateCheck(on: Boolean) {
+        store.updateCheck = on
+        _updateCheck.value = on
+        scheduleBackground()
+    }
 
     fun setAlerts(on: Boolean) {
         store.alertsEnabled = on
@@ -579,10 +617,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun runAction(service: Service, action: QuickAction, onResult: (String) -> Unit) {
         val base = _status.value[service.id]?.url
-        if (base == null) { onResult("Service not reachable right now"); return }
+        if (base == null) {
+            onResult("Service not reachable right now")
+            return
+        }
         viewModelScope.launch {
             onResult(Actions.run(action, base, service.apiKey))
-            delay(1500); refresh()
+            delay(1500)
+            refresh()
         }
     }
 
@@ -616,7 +658,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val fresh = results.associate { it.service.id to it.key }
         val prowlarr = cfg.services.firstOrNull { it.type == ServiceType.PROWLARR && KeyFetcher.usable(fresh[it.id] ?: it.apiKey) && st[it.id]?.online == true }
         val base = prowlarr?.let { st[it.id]?.url } ?: return results
-        val known = withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(base, fresh[prowlarr.id] ?: prowlarr.apiKey) }.getOrDefault(emptyMap()) }
+        val known =
+            withContext(Dispatchers.IO) { runCatching { KeyFetcher.fromProwlarr(base, fresh[prowlarr.id] ?: prowlarr.apiKey) }.getOrDefault(emptyMap()) }
         return results.map { r ->
             val key = if (r in missing) known[KeyFetcher.matchKey(r.service)] else null
             if (key == null) r else r.copy(key = key, message = "key saved (from Prowlarr)")
@@ -627,7 +670,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importBackup(text: String, password: String): String? = try {
         update(Backup.import(text, password))
-        refresh(); null
+        refresh()
+        null
     } catch (e: Exception) { // A wrong password and a damaged file come as many types. skipcq: KT-W1009
         e.message ?: "Couldn't read the backup"
     }
@@ -645,10 +689,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _refreshing.value = false
             Sessions.closeAll(app)
             BrowserTabs.erase(app)
-            withContext(Dispatchers.IO) { History.erase(app); store.erase() }
+            withContext(Dispatchers.IO) {
+                History.erase(app)
+                store.erase()
+            }
             catalogs = emptyMap()
             told.clear()
-            pasts.clear(); loads.clear()
+            pasts.clear()
+            loads.clear()
             _status.value = emptyMap()
             _sshReachable.value = emptyMap()
             _now.value = NowData()
@@ -678,11 +726,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val address = host?.let { Resolver.pick(it, target.port, WifiInfo.currentSsid(app)).first }
             val pinned = cfg.ssh.firstOrNull { it.id == target.id }?.hostKey.orEmpty()
             val s = SshSession(
-                Resolver.stripHost(address?.address.orEmpty()), target.port, target.username, if (target.savePassword) target.password else "", target.privateKey,
+                Resolver.stripHost(address?.address.orEmpty()),
+                target.port,
+                target.username,
+                if (target.savePassword) target.password else "",
+                target.privateKey,
                 pinnedKey = pinned,
                 onPinKey = { key -> changeTerminal(target.id) { if (it.hostKey.isBlank()) it.copy(hostKey = key) else it } },
                 phoneKey = withContext(Dispatchers.IO) { store.phoneKey() },
-                onPhoneKey = { works -> if (works != (target.id in store.keyed)) store.keyed = if (works) store.keyed + target.id else store.keyed - target.id },
+                onPhoneKey = { works ->
+                    if (works !=
+                        (target.id in store.keyed)
+                    ) {
+                        store.keyed = if (works) store.keyed + target.id else store.keyed - target.id
+                    }
+                },
             )
             Sessions.add(app, target.id, target.name, "${target.username} via ${address?.label ?: "?"}", s)
             s.connect()
@@ -701,7 +759,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether to offer that this terminal opens with the phone's own key from now on. */
     fun offersKey(target: String): Boolean = store.isEncrypted && target !in store.unkeyed
 
-    fun declineKey(target: String) { store.unkeyed += target }
+    fun declineKey(target: String) {
+        store.unkeyed += target
+    }
 
     /** Has the server of [session] let the phone's own key in, and tells [onDone] what went wrong, or null. */
     fun addPhoneKey(session: SshSession, onDone: (String?) -> Unit) {

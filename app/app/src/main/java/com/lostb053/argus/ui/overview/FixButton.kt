@@ -68,11 +68,20 @@ internal fun FixButton(e: Eye, fixing: FixState, modifier: Modifier = Modifier) 
     Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
             Pulse(effort?.level ?: e.level, beat, Modifier.weight(1f))
-            if (beat == Beat.WAKING) Text("Starting…", style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle, modifier = Modifier.padding(start = 10.dp))
+            if (beat ==
+                Beat.WAKING
+            ) {
+                Text("Starting…", style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle, modifier = Modifier.padding(start = 10.dp))
+            }
             if (beat == Beat.NONE) StartButton(if (effort != null) "Try again" else "Restart", Modifier.padding(start = 10.dp)) { fixing.onStart(e) }
         }
         effort?.outcome?.takeUnless { it.well }?.let {
-            Text(it.text, style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted, modifier = Modifier.padding(start = 5.dp, top = 2.dp, bottom = 4.dp))
+            Text(
+                it.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.InkMuted,
+                modifier = Modifier.padding(start = 5.dp, top = 2.dp, bottom = 4.dp),
+            )
         }
     }
 }
@@ -80,7 +89,12 @@ internal fun FixButton(e: Eye, fixing: FixState, modifier: Modifier = Modifier) 
 @Composable
 private fun StartButton(text: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(9.dp)
-    Box(modifier.clip(shape).background(Tok.Surface2).border(1.dp, Tok.HairlineStrong, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp)) {
+    Box(
+        modifier.clip(shape).background(Tok.Surface2).border(1.dp, Tok.HairlineStrong, shape).clickable(role = Role.Button, onClick = onClick).padding(
+            horizontal = 12.dp,
+            vertical = 9.dp,
+        ),
+    ) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = Tok.Ink, maxLines = 1)
     }
 }

@@ -30,15 +30,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.lostb053.argus.net.agent.Pin
-import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 class WebTab(val id: String = UUID.randomUUID().toString(), initialUrl: String = "", initialTitle: String = "") {
     val url = mutableStateOf(initialUrl)
     val title = mutableStateOf(initialTitle)
     val progress = mutableFloatStateOf(1f)
     val canGoBack = mutableStateOf(false)
+
     /** Render as a desktop page (wide viewport, desktop user agent), e.g. to get full sidebars in web UIs. */
     val desktop = mutableStateOf(false)
     var webView: WebView? = null
@@ -46,11 +47,13 @@ class WebTab(val id: String = UUID.randomUUID().toString(), initialUrl: String =
 }
 
 data class AuthRequest(val host: String, val handler: HttpAuthHandler)
+
 /** A page wants to open [link], which belongs to another app. [site] is the page's. */
 data class LeaveRequest(val site: String, val link: Uri)
 data class SslRequest(val url: String, val error: String, val handler: SslErrorHandler)
 
 /** Browser tabs; WebViews live for the whole process so pages keep their state between screens. */
+@Suppress("ktlint:standard:max-line-length")
 private const val DESKTOP_JS = """(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.setAttribute('content','width=1280');})();"""
 
 object BrowserTabs {
@@ -109,9 +112,16 @@ object BrowserTabs {
     /** Opens [url] in the tab that already shows it, or a new one. [all] are the addresses of all services, see [shows]. */
     fun openUrl(ctx: Context, url: String, all: List<String> = emptyList()): WebTab {
         val existing = tabs.firstOrNull { !it.isEmpty && shows(it.url.value, url, all) }
-        if (existing != null) { active.value = existing.id; persist(ctx); return existing }
+        if (existing != null) {
+            active.value = existing.id
+            persist(ctx)
+            return existing
+        }
         val empty = current()?.takeIf { it.isEmpty }
-        if (empty != null) { load(ctx, empty, url); return empty }
+        if (empty != null) {
+            load(ctx, empty, url)
+            return empty
+        }
         return newTab(ctx, url)
     }
 
@@ -134,7 +144,10 @@ object BrowserTabs {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val t = tabs.removeAt(idx)
-        t.webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        t.webView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.destroy()
+        }
         if (active.value == id) active.value = tabs.getOrNull((idx - 1).coerceAtLeast(0))?.id
         persist(ctx)
     }
@@ -172,7 +185,10 @@ object BrowserTabs {
                 if (request.hasGesture()) leave.value = LeaveRequest(view.url.orEmpty().toUri().host ?: "This page", u)
                 return true
             }
-            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { tab.url.value = url; tab.progress.floatValue = 0.1f }
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                tab.url.value = url
+                tab.progress.floatValue = 0.1f
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 if (tab.desktop.value) view.evaluateJavascript(DESKTOP_JS, null)
                 tab.url.value = url
@@ -182,7 +198,9 @@ object BrowserTabs {
                 CookieManager.getInstance().flush()
                 persist(app)
             }
-            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) { tab.canGoBack.value = view.canGoBack() }
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                tab.canGoBack.value = view.canGoBack()
+            }
             override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
                 auth.value = AuthRequest(host, handler)
             }
@@ -191,17 +209,25 @@ object BrowserTabs {
                     handler.proceed() // the page of an agent that this phone was paired with
                     return
                 }
-                ssl.value = SslRequest(error.url, when (error.primaryError) {
-                    SslError.SSL_UNTRUSTED -> "certificate isn't trusted (self-signed?)"
-                    SslError.SSL_EXPIRED -> "certificate expired"
-                    SslError.SSL_IDMISMATCH -> "certificate is for a different name"
-                    else -> "certificate problem"
-                }, handler)
+                ssl.value = SslRequest(
+                    error.url,
+                    when (error.primaryError) {
+                        SslError.SSL_UNTRUSTED -> "certificate isn't trusted (self-signed?)"
+                        SslError.SSL_EXPIRED -> "certificate expired"
+                        SslError.SSL_IDMISMATCH -> "certificate is for a different name"
+                        else -> "certificate problem"
+                    },
+                    handler,
+                )
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, newProgress: Int) { tab.progress.floatValue = newProgress / 100f }
-            override fun onReceivedTitle(view: WebView, title: String?) { if (!title.isNullOrBlank()) tab.title.value = title }
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                tab.progress.floatValue = newProgress / 100f
+            }
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                if (!title.isNullOrBlank()) tab.title.value = title
+            }
             override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
                 fileChooser?.invoke(cb, params) ?: false
         }
@@ -229,11 +255,17 @@ object BrowserTabs {
     fun erase(ctx: Context) {
         tabs.toList().forEach { close(ctx, it.id) }
         prefs(ctx).edit(commit = true) { clear() }
-        CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+        CookieManager.getInstance().apply {
+            removeAllCookies(null)
+            flush()
+        }
         WebStorage.getInstance().deleteAllData()
         @Suppress("DEPRECATION") // passwords for pages that the browser itself asks for
         WebViewDatabase.getInstance(ctx).clearHttpAuthUsernamePassword()
-        WebView(ctx).apply { clearCache(true); destroy() }
+        WebView(ctx).apply {
+            clearCache(true)
+            destroy()
+        }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("browser", Context.MODE_PRIVATE)

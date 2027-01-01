@@ -103,7 +103,8 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
     val ctx = LocalContext.current
     val ui = remember { SettingsUi() }
     val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
         if (uri != null) {
             runCatching { ctx.readText(uri) }
                 .onSuccess { ui.restoreText = it }
@@ -137,16 +138,28 @@ fun SettingsScreen(vm: MainViewModel, openDrawer: () -> Unit, onNeedWifiName: ()
 
     EditDialogs(vm, cfg, ui, onNeedWifiName)
     BackupDialogs(vm, ui)
-    if (ui.forgetNetworks) AlertDialog(
-        onDismissRequest = { ui.forgetNetworks = false },
-        title = { Text("Ask again about every network?") },
-        text = { Text("Argus forgets which networks are yours, and asks the next time a key would be sent without HTTPS.") },
-        confirmButton = { TextButton(onClick = { vm.forgetKeyNetworks(); ui.forgetNetworks = false }) { Text("Forget them") } },
-        dismissButton = { TextButton(onClick = { ui.forgetNetworks = false }) { Text(CANCEL) } },
-    )
+    if (ui.forgetNetworks) {
+        AlertDialog(
+            onDismissRequest = { ui.forgetNetworks = false },
+            title = { Text("Ask again about every network?") },
+            text = { Text("Argus forgets which networks are yours, and asks the next time a key would be sent without HTTPS.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.forgetKeyNetworks()
+                    ui.forgetNetworks = false
+                }) { Text("Forget them") }
+            },
+            dismissButton = { TextButton(onClick = { ui.forgetNetworks = false }) { Text(CANCEL) } },
+        )
+    }
     if (ui.fetchKeys) FetchKeysDialog(vm) { ui.fetchKeys = false }
     if (ui.editSnippets) SnippetsDialog(vm, cfg) { ui.editSnippets = false }
-    if (ui.editTunnel) TunnelDialog(cfg.vpnTunnel, "Save", onDismiss = { ui.editTunnel = false }) { vm.update(cfg.copy(vpnTunnel = it)); ui.editTunnel = false }
+    if (ui.editTunnel) {
+        TunnelDialog(cfg.vpnTunnel, "Save", onDismiss = { ui.editTunnel = false }) {
+            vm.update(cfg.copy(vpnTunnel = it))
+            ui.editTunnel = false
+        }
+    }
     if (ui.arrangeParts) ArrangeDialog(vm) { ui.arrangeParts = false }
     if (ui.confirmReset) ResetDialog(vm) { ui.confirmReset = false }
 }
@@ -172,14 +185,23 @@ private fun sshLine(cfg: Config, t: SshTarget): String =
 
 /** Also lists what the agents bring, so it can be arranged, but that is changed on the agent. */
 private fun LazyListScope.hostAndServiceRows(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedWifiName: () -> Unit) {
-    item { Header("Machines", "Where your services are reached. The addresses of a machine are tried from the top. Tie an address to your home Wi-Fi name to prefer it there.") { ui.editHost = Host(newId(), "", listOf(Address("Home Wi-Fi", "", 1), Address("VPN", "", 2))) } }
+    item {
+        Header(
+            "Machines",
+            "Where your services are reached. The addresses of a machine are tried from the top. Tie an address to your home Wi-Fi name to prefer it there.",
+        ) { ui.editHost = Host(newId(), "", listOf(Address("Home Wi-Fi", "", 1), Address("VPN", "", 2))) }
+    }
     items(cfg.hosts, key = { "h" + it.id }) { h ->
         val agent = vm.agentOf(h.id)
         Row2(h.name, hostLine(h) + fromAgent(agent), mover(vm, cfg, h.orderKey), agent) { ui.editHost = h }
     }
     item { WifiNameRow(vm, onNeedWifiName) }
     item { PairAgentPanel(vm) }
-    item { Header("Services", "Port, path and optional API key per service. The arrows, or dragging a card on the overview, change the order.") { ui.editService = Service(newId(), "", ServiceType.GENERIC, cfg.hosts.firstOrNull()?.id.orEmpty(), "http", 80) } }
+    item {
+        Header("Services", "Port, path and optional API key per service. The arrows, or dragging a card on the overview, change the order.") {
+            ui.editService = Service(newId(), "", ServiceType.GENERIC, cfg.hosts.firstOrNull()?.id.orEmpty(), "http", 80)
+        }
+    }
     val byHost = cfg.services.sortedBy { s -> cfg.hosts.indexOfFirst { it.id == s.hostId } }
     items(byHost, key = { "s" + it.id }) { s ->
         val agent = vm.agentOf(s.id)
@@ -188,8 +210,11 @@ private fun LazyListScope.hostAndServiceRows(vm: MainViewModel, cfg: Config, ui:
     item {
         Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp, onClick = { ui.fetchKeys = true }) {
             Text("Fetch API keys automatically", style = MaterialTheme.typography.labelLarge, color = Tok.Primary)
-            Text("Log in once and Argus reads the keys from Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin, and checks your AdGuard and Navidrome logins.",
-                style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+            Text(
+                "Log in once and Argus reads the keys from Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin, and checks your AdGuard and Navidrome logins.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.InkSubtle,
+            )
         }
     }
 }
@@ -202,21 +227,39 @@ private fun WifiNameRow(vm: MainViewModel, onAsk: () -> Unit) {
     val may = remember(network) { ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED }
     if (may) return
     Column {
-        Text("To tell your Wi-Fi from others by its name, Android asks for the location permission. Argus doesn't use your location.", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+        Text(
+            "To tell your Wi-Fi from others by its name, Android asks for the location permission. Argus doesn't use your location.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Tok.InkSubtle,
+        )
         OutlinedButton(onClick = onAsk) { Text("Allow reading Wi-Fi name") }
     }
 }
 
 private fun LazyListScope.sshRows(vm: MainViewModel, cfg: Config, ui: SettingsUi) {
-    item { Header("SSH terminals", "Passwords are only stored if you tick Save.") { ui.editSsh = SshTarget(newId(), "", cfg.hosts.firstOrNull()?.id.orEmpty(), 22, "") } }
+    item {
+        Header("SSH terminals", "Passwords are only stored if you tick Save.") {
+            ui.editSsh = SshTarget(newId(), "", cfg.hosts.firstOrNull()?.id.orEmpty(), 22, "")
+        }
+    }
     items(cfg.ssh, key = { "t" + it.id }) { t ->
         Row2(t.name, sshLine(cfg, t), mover(vm, cfg, t.orderKey)) { ui.editSsh = t }
     }
 }
 
-private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, networks: Pair<Set<String>, Set<String>>, alerts: Boolean, onAlerts: (Boolean) -> Unit) {
+private fun LazyListScope.alertAndSnippetRows(
+    cfg: Config,
+    ui: SettingsUi,
+    networks: Pair<Set<String>, Set<String>>,
+    alerts: Boolean,
+    onAlerts: (Boolean) -> Unit,
+) {
     item {
-        Header("Alerts", "Checks every 15 minutes and notifies you when something goes down or comes back. Skipped when nothing at all is reachable (e.g. VPN off). An Argus Agent is only asked what it found. While this is off, nothing runs in the background unless you added services to this phone yourself; those are checked for their uptime history.", null)
+        Header(
+            "Alerts",
+            "Checks every 15 minutes and notifies you when something goes down or comes back. Skipped when nothing at all is reachable (e.g. VPN off). An Argus Agent is only asked what it found. While this is off, nothing runs in the background unless you added services to this phone yourself; those are checked for their uptime history.",
+            null,
+        )
         Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Notify on down / back up", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
@@ -231,14 +274,19 @@ private fun LazyListScope.alertAndSnippetRows(cfg: Config, ui: SettingsUi, netwo
     item {
         val (mine, others) = networks
         Header("Networks for keys", "Keys of services without HTTPS are only sent in networks that you called yours, and through a VPN.", null)
-        Row2(mine.joinToString { KeyRoad.nameOf(it) }.ifEmpty { "None yet" }, if (others.isEmpty()) "Argus asks when a key would be sent over a new one" else "Not yours: " + others.joinToString { KeyRoad.nameOf(it) }) { ui.forgetNetworks = true }
+        Row2(
+            mine.joinToString { KeyRoad.nameOf(it) }.ifEmpty { "None yet" },
+            if (others.isEmpty()) "Argus asks when a key would be sent over a new one" else "Not yours: " + others.joinToString { KeyRoad.nameOf(it) },
+        ) { ui.forgetNetworks = true }
     }
     item {
         Header("Overview", "Tap a title there to fold its section. Hold it, or tap here, to change the order.", null)
         Row2("Order of the sections", cfg.parts().joinToString("  ·  ") { it.title }) { ui.arrangeParts = true }
     }
     item {
-        Header("Terminal snippets", "Shown under Snippets in the terminal, to put into the line or to run at once. One command per line.") { ui.editSnippets = true }
+        Header("Terminal snippets", "Shown under Snippets in the terminal, to put into the line or to run at once. One command per line.") {
+            ui.editSnippets = true
+        }
         Row2(many(cfg.snippets.size, "snippet"), cfg.snippets.joinToString("  ·  ")) { ui.editSnippets = true }
     }
 }
@@ -251,9 +299,17 @@ private fun LockPanel(vm: MainViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Ask when Argus opens", style = MaterialTheme.typography.labelLarge)
-                Text(if (lock.canAsk()) "Also after a minute in another app. Alerts still come." else "Set up a screen lock in Android first.", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+                Text(
+                    if (lock.canAsk()) "Also after a minute in another app. Alerts still come." else "Set up a screen lock in Android first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Tok.InkSubtle,
+                )
             }
-            Switch(vm.guard.wanted, { on -> lock.ask(if (on) "To lock Argus" else "To take the lock off") { vm.setLock(on) } }, enabled = lock.canAsk() || vm.guard.wanted)
+            Switch(
+                vm.guard.wanted,
+                { on -> lock.ask(if (on) "To lock Argus" else "To take the lock off") { vm.setLock(on) } },
+                enabled = lock.canAsk() || vm.guard.wanted,
+            )
         }
     }
 }
@@ -264,8 +320,11 @@ private fun LazyListScope.backupRow(ui: SettingsUi, onRestore: () -> Unit) {
         HorizontalDivider()
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("BACKUP", style = MaterialTheme.typography.titleSmall, color = Tok.InkSubtle)
-            Text("Password-encrypted file with everything: machines, services, API keys, SSH logins and snippets.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Password-encrypted file with everything: machines, services, API keys, SSH logins and snippets.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ui.exportAsk = true }) { Text("Export backup") }
                 OutlinedButton(onClick = onRestore) { Text("Restore backup") }

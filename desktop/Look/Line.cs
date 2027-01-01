@@ -20,14 +20,16 @@ sealed class Line : StackPanel
     {
         var size = base.MeasureOverride(availableSize);
         var over = size.Width - availableSize.Width;
-        if (!(over > 0.5)) return size;
+        if (!(over > 0.5))
+            return size;
         // Only texts give way, the longest first. Buttons, badges and signs stay whole.
         foreach (var c in Children.Where(c => c.IsVisible && c is TextBlock or Panel).OrderByDescending(c => c.DesiredSize.Width).ToList())
         {
             var was = c.DesiredSize.Width;
             c.Measure(availableSize.WithWidth(Math.Max(Least, was - over)));
             over -= was - c.DesiredSize.Width;
-            if (over <= 0.5) break;
+            if (over <= 0.5)
+                break;
         }
         return new Size(availableSize.Width + Math.Max(0, over), Children.Where(c => c.IsVisible).Max(c => c.DesiredSize.Height));
     }

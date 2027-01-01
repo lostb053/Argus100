@@ -46,12 +46,27 @@ internal fun PausePart(vm: MainViewModel, s: Service, host: String?) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Alerts on this phone", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
-            Text(if (until == null) "On" else "Paused until ${DateFormat.getTimeFormat(ctx).format(Date(until))}", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+            Text(
+                if (until == null) "On" else "Paused until ${DateFormat.getTimeFormat(ctx).format(Date(until))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.InkSubtle,
+            )
         }
-        if (until == null) TextButton(onClick = { asking = true }) { Text("Pause") }
-        else TextButton(onClick = { vm.pause(s.id, null); vm.pause(Pauses.keyOfHost(s.hostId), null) }) { Text("Resume") }
+        if (until == null) {
+            TextButton(onClick = { asking = true }) { Text("Pause") }
+        } else {
+            TextButton(onClick = {
+                vm.pause(s.id, null)
+                vm.pause(Pauses.keyOfHost(s.hostId), null)
+            }) { Text("Resume") }
+        }
     }
-    if (asking) PauseDialog(s, host, onDismiss = { asking = false }) { key, hours -> asking = false; vm.pause(key, hours) }
+    if (asking) {
+        PauseDialog(s, host, onDismiss = { asking = false }) { key, hours ->
+            asking = false
+            vm.pause(key, hours)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -59,8 +74,10 @@ internal fun PausePart(vm: MainViewModel, s: Service, host: String?) {
 private fun PauseDialog(s: Service, host: String?, onDismiss: () -> Unit, onPause: (String, Int) -> Unit) {
     var hours by remember { mutableIntStateOf(Pauses.hours.first()) }
     var all by remember { mutableStateOf(false) }
+
     @Composable
-    fun Pick(label: String, on: Boolean, pick: () -> Unit) = FilterChip(selected = on, onClick = pick, label = { Text(label) }, modifier = Modifier.semantics { role = Role.RadioButton })
+    fun Pick(label: String, on: Boolean, pick: () -> Unit) =
+        FilterChip(selected = on, onClick = pick, label = { Text(label) }, modifier = Modifier.semantics { role = Role.RadioButton })
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Pause alerts") },
@@ -70,9 +87,11 @@ private fun PauseDialog(s: Service, host: String?, onDismiss: () -> Unit, onPaus
                 FlowRow(Modifier.selectableGroup().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pauses.hours.forEach { h -> Pick(if (h == 1) "1 hour" else "$h hours", h == hours) { hours = h } }
                 }
-                if (host != null) FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pick(s.name, !all) { all = false }
-                    Pick("Everything on $host", all) { all = true }
+                if (host != null) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pick(s.name, !all) { all = false }
+                        Pick("Everything on $host", all) { all = true }
+                    }
                 }
             }
         },

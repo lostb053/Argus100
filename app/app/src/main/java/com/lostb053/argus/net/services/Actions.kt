@@ -19,7 +19,9 @@ object Actions {
         ServiceType.ADGUARD -> listOf(
             QuickAction("Pause 10 minutes") { b, k -> adguard(b, k, false, minutes = 10) },
             QuickAction("Protection on") { b, k -> adguard(b, k, true) },
-            QuickAction("Protection off", asks = "AdGuard blocks nothing until you turn protection on again. To pause it, there is Pause 10 minutes.") { b, k -> adguard(b, k, false) },
+            QuickAction("Protection off", asks = "AdGuard blocks nothing until you turn protection on again. To pause it, there is Pause 10 minutes.") { b, k ->
+                adguard(b, k, false)
+            },
         )
         ServiceType.SONARR -> listOf(
             QuickAction("Search missing episodes") { b, k -> arrCommand(b, k, "v3", "MissingEpisodeSearch") },
@@ -71,7 +73,12 @@ object Actions {
 
     /** With [minutes], AdGuard switches itself back on by then. */
     private fun adguard(base: String, userPass: String, on: Boolean, minutes: Int = 0): String {
-        val h = if (userPass.contains(":")) mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":"))) else emptyMap()
+        val h =
+            if (userPass.contains(":")) {
+                mapOf("Authorization" to Credentials.basic(userPass.substringBefore(":"), userPass.substringAfter(":")))
+            } else {
+                emptyMap()
+            }
         val pause = if (minutes > 0) ",\"duration\":${minutes * 60_000}" else ""
         val (code, _) = StatusChecker.post("$base/control/protection", "{\"enabled\":$on$pause}", h)
         return when {

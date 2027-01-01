@@ -29,8 +29,8 @@ import com.lostb053.argus.net.services.StatusChecker
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.common.Panel
 import com.lostb053.argus.ui.common.Tok
-import java.io.IOException
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** The installed version, updating it, what changed in each, the privacy policy, and the licences of what it is built with. */
 @Composable
@@ -50,8 +50,12 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         if (found.isEmpty()) {
             note = "Checking…"
             val latest = Updates.latest()
-            if (Updates.isNewer(installed, latest)) { found = latest; note = "Version $latest is out. You have $installed." }
-            else note = "Version $installed is the latest."
+            if (Updates.isNewer(installed, latest)) {
+                found = latest
+                note = "Version $latest is out. You have $installed."
+            } else {
+                note = "Version $installed is the latest."
+            }
         } else {
             note = "Downloading $found…"
             Updates.install(ctx, Updates.download(ctx, found))
@@ -64,7 +68,15 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         OutlinedButton(enabled = !busy, modifier = Modifier.padding(top = 8.dp), onClick = {
             busy = true
             scope.launch {
-                try { checkOrInstall() } catch (e: IOException) { note = StatusChecker.words(e)?.let { "GitHub can't be reached: $it" } ?: e.message ?: "GitHub can't be reached" } finally { busy = false }
+                try {
+                    checkOrInstall()
+                } catch (
+                    e: IOException,
+                ) {
+                    note = StatusChecker.words(e)?.let { "GitHub can't be reached: $it" } ?: e.message ?: "GitHub can't be reached"
+                } finally {
+                    busy = false
+                }
             }
         }) { Text(if (found.isEmpty()) "Check for updates" else "Install $found") }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -74,7 +86,10 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Check once a day and notify me", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
-            Switch(daily, { on -> if (on) onNeedNotifications(); vm.setUpdateCheck(on) })
+            Switch(daily, { on ->
+                if (on) onNeedNotifications()
+                vm.setUpdateCheck(on)
+            })
         }
     }
     if (changelog) ChangelogSheet(installed) { changelog = false }

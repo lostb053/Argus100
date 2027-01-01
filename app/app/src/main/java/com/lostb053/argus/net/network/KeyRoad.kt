@@ -3,12 +3,12 @@ package com.lostb053.argus.net.network
 import android.content.Context
 import com.lostb053.argus.data.Store
 import com.lostb053.argus.net.services.KeyGuard
-import java.io.IOException
-import java.net.InetAddress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
+import java.net.InetAddress
 
 /** How a request would travel from here. */
 enum class Road {
@@ -56,10 +56,16 @@ internal object KeyRoad : Interceptor {
     internal fun check(address: InetAddress, host: String) {
         when (road(address)) {
             Road.TUNNEL, Road.HOME -> return
-            Road.NEW -> { _asks.value = here(); throw OpenRoadException("the key wasn't sent, because this network is new") }
+            Road.NEW -> {
+                _asks.value = here()
+                throw OpenRoadException("the key wasn't sent, because this network is new")
+            }
             Road.OUTSIDE -> throw OpenRoadException(
-                if (Away.isPrivate(address.hostAddress.orEmpty())) "the key wasn't sent, because this network isn't yours"
-                else "the key wasn't sent, because $host is on the Internet and has no HTTPS",
+                if (Away.isPrivate(address.hostAddress.orEmpty())) {
+                    "the key wasn't sent, because this network isn't yours"
+                } else {
+                    "the key wasn't sent, because $host is on the Internet and has no HTTPS"
+                },
             )
         }
     }
@@ -70,7 +76,9 @@ internal object KeyRoad : Interceptor {
         road = { WifiInfo.road(app, it, store.keyHomes, store.keyStrangers) }
     }
 
-    fun answered() { _asks.value = null }
+    fun answered() {
+        _asks.value = null
+    }
 
     /** What a person calls the network with this ID. */
     fun nameOf(id: String): String = if (id.startsWith(WIFI)) id.removePrefix(WIFI) else "the network with the router $id"

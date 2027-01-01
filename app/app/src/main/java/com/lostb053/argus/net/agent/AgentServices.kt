@@ -14,13 +14,13 @@ import com.lostb053.argus.net.network.Resolver
 import com.lostb053.argus.net.services.KeyFetcher
 import com.lostb053.argus.net.services.ServiceStatus
 import com.lostb053.argus.net.services.StatusChecker
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 
 /** The services an argus-agent watches, as it last reported them. IDs are the agent's own. */
 data class AgentCatalog(
@@ -117,8 +117,7 @@ object AgentServices {
         agents.copy(url = url, details = if (agents.online) before?.details.orEmpty() else emptyList())
 
     /** The services of the agents in [ids], from [merged], that those agents have a result for. */
-    fun checkedBy(ids: Set<String>, merged: Merged): Map<String, ServiceStatus> =
-        merged.status.filterKeys { it.substringBefore(':') in ids }
+    fun checkedBy(ids: Set<String>, merged: Merged): Map<String, ServiceStatus> = merged.status.filterKeys { it.substringBefore(':') in ids }
 
     /**
      * What to show for service [id] when this phone only got [direct] from it: the result of its agent, which may reach
@@ -128,7 +127,10 @@ object AgentServices {
      */
     fun seenBy(ids: Set<String>, merged: Merged, id: String, direct: ServiceStatus, mute: Set<String> = emptySet()): ServiceStatus = when {
         direct.online -> direct
-        id.contains(':') && id.substringBefore(':') in mute && !direct.answered && direct.error != StatusChecker.REFUSED -> direct.copy(hidden = true, error = null)
+        id.contains(':') && id.substringBefore(':') in mute && !direct.answered && direct.error != StatusChecker.REFUSED -> direct.copy(
+            hidden = true,
+            error = null,
+        )
         else -> checkedBy(ids, merged)[id]?.takeIf { it.online }?.copy(url = direct.url) ?: direct
     }
 
@@ -152,7 +154,8 @@ object AgentServices {
             val myHost = cfg.host(mine.hostId) ?: return@forEach
             catalog.services.firstOrNull { theirs ->
                 val host = catalog.hosts.firstOrNull { it.id == theirs.hostId }
-                host != null && theirs.port == mine.port && KeyFetcher.matchKey(theirs) == KeyFetcher.matchKey(mine) && shareAddress(myHost.addresses, host.addresses)
+                host != null && theirs.port == mine.port && KeyFetcher.matchKey(theirs) == KeyFetcher.matchKey(mine) &&
+                    shareAddress(myHost.addresses, host.addresses)
             }?.let { out[mine.id] = it.id }
         }
         return out
@@ -273,6 +276,5 @@ object AgentServices {
         emptyMap() // only a cache: the agent will be asked again
     }
 
-    private fun JSONArray?.objects(): List<JSONObject> =
-        if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+    private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 }

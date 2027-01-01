@@ -1,5 +1,6 @@
 package com.lostb053.argus.net.agent
 
+import okhttp3.OkHttpClient
 import java.net.InetAddress
 import java.net.Socket
 import java.security.MessageDigest
@@ -10,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
-import okhttp3.OkHttpClient
 
 /** An agent has another certificate than the one that was paired. */
 class OtherAgentException : CertificateException("This is not the agent that was paired")
@@ -34,7 +34,11 @@ object Pin {
     /** The token of a [login], and the fingerprint if it has one. */
     fun split(login: String): Pair<String, String?> {
         val print = login.trim().substringAfterLast('.', "")
-        val bytes = try { Base64.getUrlDecoder().decode(print).size } catch (_: IllegalArgumentException) { 0 }
+        val bytes = try {
+            Base64.getUrlDecoder().decode(print).size
+        } catch (_: IllegalArgumentException) {
+            0
+        }
         return if (bytes == HASH_BYTES) login.trim().dropLast(print.length + 1) to print else login.trim() to null
     }
 
@@ -61,6 +65,7 @@ object Pin {
         override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket = real.createSocket(s, SERVER_NAME, port, autoClose)
         override fun getDefaultCipherSuites(): Array<String> = real.defaultCipherSuites
         override fun getSupportedCipherSuites(): Array<String> = real.supportedCipherSuites
+
         // OkHttp only ever wraps a socket that is connected.
         override fun createSocket(host: String, port: Int): Socket = throw UnsupportedOperationException()
         override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket = throw UnsupportedOperationException()

@@ -86,8 +86,15 @@ internal fun HappeningsCard(look: LookBack, past: Rewind, onGo: () -> Unit) {
             those.forEach { HappeningRow(it, clock(zone), look, lines = 2) { go(it) } }
         }
         if (past.events.size > LATEST) {
-            Text("Show all ${past.events.size}", style = MaterialTheme.typography.labelMedium, color = Tok.Sky,
-                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button) { all = true }.padding(horizontal = 2.dp, vertical = 8.dp))
+            Text(
+                "Show all ${past.events.size}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Tok.Sky,
+                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button) { all = true }.padding(
+                    horizontal = 2.dp,
+                    vertical = 8.dp,
+                ),
+            )
         }
     }
     if (all) HappeningsSheet(look, past, zone, onDismiss = { all = false }, onGo = ::go)
@@ -111,8 +118,12 @@ private fun HappeningsSheet(look: LookBack, past: Rewind, zone: ZoneId, onDismis
 }
 
 @Composable
-private fun DayTitle(day: String, modifier: Modifier) =
-    Text(day, style = MaterialTheme.typography.labelMedium, color = Tok.InkSubtle, modifier = modifier.padding(horizontal = 2.dp, vertical = 3.dp).semantics { heading() })
+private fun DayTitle(day: String, modifier: Modifier) = Text(
+    day,
+    style = MaterialTheme.typography.labelMedium,
+    color = Tok.InkSubtle,
+    modifier = modifier.padding(horizontal = 2.dp, vertical = 3.dp).semantics { heading() },
+)
 
 /** The time of day is enough below the name of the day. */
 private fun clock(zone: ZoneId): DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(zone)
@@ -122,19 +133,28 @@ private fun clock(zone: ZoneId): DateTimeFormatter = DateTimeFormatter.ofPattern
 internal fun HappeningRow(e: Happening, time: DateTimeFormatter, look: LookBack, lines: Int, onClick: () -> Unit) {
     val later = look.at?.let { e.at > it } == true
     Row(
-        Modifier.fillMaxWidth().alpha(if (later) 0.45f else 1f).clip(RoundedCornerShape(6.dp)).background(if (e in look.news) Tok.Surface3 else Color.Transparent)
+        Modifier.fillMaxWidth().alpha(if (later) 0.45f else 1f).clip(RoundedCornerShape(6.dp)).background(
+            if (e in look.news) Tok.Surface3 else Color.Transparent,
+        )
             .clickable(onClickLabel = "Look back at it", onClick = onClick).padding(horizontal = 2.dp, vertical = 5.dp),
     ) {
         Box(Modifier.padding(top = 5.dp).size(6.dp).background(colorOf(e), CircleShape))
         Spacer(Modifier.width(9.dp))
-        Text(time.format(Instant.ofEpochSecond(e.at)), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkSubtle, modifier = Modifier.padding(top = 1.dp))
+        Text(
+            time.format(Instant.ofEpochSecond(e.at)),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+            color = Tok.InkSubtle,
+            modifier = Modifier.padding(top = 1.dp),
+        )
         Spacer(Modifier.width(9.dp))
         Text(
             buildAnnotatedString {
                 append(e.title)
                 withStyle(SpanStyle(color = Tok.InkSubtle)) { append("  ${e.says}") }
             },
-            style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

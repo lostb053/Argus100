@@ -4,15 +4,15 @@ import com.jcraft.jsch.JSch
 import com.jcraft.jsch.KeyPair
 import com.lostb053.argus.ssh.PinnedKeys
 import com.lostb053.argus.ssh.PrivateKeyFile
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.SecureRandom
-import java.util.Base64
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.security.SecureRandom
+import java.util.Base64
 
 class PrivateKeyFileTest {
     private companion object {
@@ -25,29 +25,48 @@ class PrivateKeyFileTest {
         JSch.setConfig(TYPE, "com.jcraft.jsch.bc.SignatureEd25519")
     }
 
-    private fun bytes(write: DataOutputStream.() -> Unit): ByteArray =
-        ByteArrayOutputStream().also { DataOutputStream(it).write() }.toByteArray()
+    private fun bytes(write: DataOutputStream.() -> Unit): ByteArray = ByteArrayOutputStream().also { DataOutputStream(it).write() }.toByteArray()
 
-    private fun DataOutputStream.field(b: ByteArray) { writeInt(b.size); write(b) }
+    private fun DataOutputStream.field(b: ByteArray) {
+        writeInt(b.size)
+        write(b)
+    }
     private fun DataOutputStream.field(s: String) = field(s.toByteArray())
 
-    private fun publicBlob(key: Ed25519PrivateKeyParameters) = bytes { field(TYPE); field(key.generatePublicKey().encoded) }
+    private fun publicBlob(key: Ed25519PrivateKeyParameters) = bytes {
+        field(TYPE)
+        field(key.generatePublicKey().encoded)
+    }
 
     /** A new key in the format ssh-keygen writes. With [encrypted] the private part is random, as it looks without the passphrase. */
     private fun keyFile(encrypted: Boolean = false): ByteArray {
         val key = Ed25519PrivateKeyParameters(SecureRandom())
         val public = key.generatePublicKey().encoded
         val secret = bytes {
-            writeInt(7); writeInt(7)
-            field(TYPE); field(public); field(key.encoded + public); field("me@pc")
+            writeInt(7)
+            writeInt(7)
+            field(TYPE)
+            field(public)
+            field(key.encoded + public)
+            field("me@pc")
             var pad = 1
             while (size() % 8 != 0) write(pad++)
         }
         val body = bytes {
-            write("openssh-key-v1".toByteArray()); write(0)
+            write("openssh-key-v1".toByteArray())
+            write(0)
             field(if (encrypted) "aes256-ctr" else "none")
             field(if (encrypted) "bcrypt" else "none")
-            field(if (encrypted) bytes { field(ByteArray(16) { 5 }); writeInt(16) } else ByteArray(0))
+            field(
+                if (encrypted) {
+                    bytes {
+                        field(ByteArray(16) { 5 })
+                        writeInt(16)
+                    }
+                } else {
+                    ByteArray(0)
+                },
+            )
             writeInt(1)
             field(publicBlob(key))
             field(if (encrypted) ByteArray(144).also { SecureRandom().nextBytes(it) } else secret)

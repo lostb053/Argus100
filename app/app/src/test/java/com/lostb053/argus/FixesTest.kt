@@ -16,11 +16,11 @@ import com.lostb053.argus.ui.common.Beat
 import com.lostb053.argus.ui.overview.Effort
 import com.lostb053.argus.ui.overview.FixState
 import com.lostb053.argus.ui.services.runnables
-import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 class FixesTest {
     // Trimmed from what argus-agent sends.
@@ -38,8 +38,10 @@ class FixesTest {
     private val report = Report(emptyList(), Eyes.parse(status), problems = requireNotNull(Agent.reported(status)))
 
     // The agent watches the Sonarr that this phone has set up itself, too.
-    private val catalog = AgentServices.parse("""{"hosts":[{"id":"h","name":"Server","addresses":[{"address":"192.168.1.10"}]}],
-        "services":[{"id":"s1","name":"Sonarr","type":"sonarr","host":"h","port":8989,"path":"/sonarr"},{"id":"n1","name":"Navidrome","type":"navidrome","host":"h","port":4533}]}""")
+    private val catalog = AgentServices.parse(
+        """{"hosts":[{"id":"h","name":"Server","addresses":[{"address":"192.168.1.10"}]}],
+        "services":[{"id":"s1","name":"Sonarr","type":"sonarr","host":"h","port":8989,"path":"/sonarr"},{"id":"n1","name":"Navidrome","type":"navidrome","host":"h","port":4533}]}""",
+    )
 
     @Test fun findsWhatCanBeStartedAgain() {
         val fixes = Fixes.all(sampleConfig(), mapOf(AGENT to catalog), mapOf(AGENT to report))
@@ -53,7 +55,10 @@ class FixesTest {
     @Test fun provesThatItWasPaired() {
         val secret = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { it.toByte() })
         assertEquals("0ARYmhpevbJwmy2I+ZXqr8Z10Dx6/PwJ0Mmtu5Hx/ro=", Base64.getEncoder().encodeToString(Fixes.proof(secret, "CHALLENGE", "service:shop")))
-        assertEquals("7oMUX8HUDVyQbM8ri3XBoT4lKHLrdtFnrVUzcnaML64=", Base64.getEncoder().encodeToString(Fixes.proof(secret, "CHALLENGE", "service:shop\u0000restart")))
+        assertEquals(
+            "7oMUX8HUDVyQbM8ri3XBoT4lKHLrdtFnrVUzcnaML64=",
+            Base64.getEncoder().encodeToString(Fixes.proof(secret, "CHALLENGE", "service:shop\u0000restart")),
+        )
     }
 
     @Test fun needsThePairingCode() {
@@ -69,9 +74,13 @@ class FixesTest {
     @Test fun saysHowItGoes() {
         val (down, busy, asked) = listOf(fix("down"), fix("busy", FixKind.BUSY), fix("asked"))
         val (failed, well) = fix("failed") to key("well")
-        val efforts = mapOf(asked.key to Effort(Level.CRIT), failed.key to Effort(Level.CRIT, Outcome(false, "No")), well to Effort(Level.CRIT, Outcome(true, "Yes")))
+        val efforts =
+            mapOf(asked.key to Effort(Level.CRIT), failed.key to Effort(Level.CRIT, Outcome(false, "No")), well to Effort(Level.CRIT, Outcome(true, "Yes")))
         val fixing = FixState(listOf(down, busy, asked, failed).associateBy { it.key }, efforts)
-        assertEquals(listOf(Beat.NONE, Beat.WAKING, Beat.WAKING, Beat.NONE, Beat.WELL), listOf(down.key, busy.key, asked.key, failed.key, well).map(fixing::beat))
+        assertEquals(
+            listOf(Beat.NONE, Beat.WAKING, Beat.WAKING, Beat.NONE, Beat.WELL),
+            listOf(down.key, busy.key, asked.key, failed.key, well).map(fixing::beat),
+        )
         assertNull(fixing.beat(key("other")))
         assertEquals(asked.key, fixing.waking())
         assertNull(FixState().waking())

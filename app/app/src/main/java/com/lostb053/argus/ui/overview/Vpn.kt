@@ -46,6 +46,7 @@ internal fun Overview(eyes: List<Eye>, away: Away?, fixing: FixState, vm: MainVi
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.turnOnVpn() else Toast.makeText(ctx, "WireGuard only lets apps with this permission turn it on.", Toast.LENGTH_LONG).show()
     }
+
     // Asks for whatever is still missing, in the order it is needed.
     fun turnOn(tunnel: String) = when {
         !WireGuard.installed(ctx) -> openVpnSettings(ctx)
@@ -53,14 +54,25 @@ internal fun Overview(eyes: List<Eye>, away: Away?, fixing: FixState, vm: MainVi
         !WireGuard.allowed(ctx) -> permission.launch(WireGuard.PERMISSION)
         else -> vm.turnOnVpn()
     }
-    OverviewCard(eyes, headline(eyes, away), subline(eyes, away), asleep = away != null || status.isEmpty(), look, onOpen, Looking(days, vm::lookBack), fixing) {
+    OverviewCard(
+        eyes,
+        headline(eyes, away),
+        subline(eyes, away),
+        asleep = away != null || status.isEmpty(),
+        look,
+        onOpen,
+        Looking(days, vm::lookBack),
+        fixing,
+    ) {
         if (away == Away.VPN_OFF || away == Away.ELSEWHERE && cfg.vpnTunnel.isNotBlank()) VpnSwitch(step, { turnOn(cfg.vpnTunnel) }, { setUp = true })
         if (away == Away.NOT_ALLOWED) AllowButton(vm)
     }
-    if (setUp) TunnelDialog(cfg.vpnTunnel, "Turn on", onDismiss = { setUp = false }) { name ->
-        setUp = false
-        vm.update(vm.config.value.copy(vpnTunnel = name))
-        if (name.isNotEmpty()) turnOn(name)
+    if (setUp) {
+        TunnelDialog(cfg.vpnTunnel, "Turn on", onDismiss = { setUp = false }) { name ->
+            setUp = false
+            vm.update(vm.config.value.copy(vpnTunnel = name))
+            if (name.isNotEmpty()) turnOn(name)
+        }
     }
 }
 
@@ -70,8 +82,9 @@ private fun AllowButton(vm: MainViewModel) {
     val ctx = LocalContext.current
     val activity = LocalActivity.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.refresh()
-        else if (activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) == false) {
+        if (granted) {
+            vm.refresh()
+        } else if (activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) == false) {
             ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${ctx.packageName}".toUri()))
         }
     }

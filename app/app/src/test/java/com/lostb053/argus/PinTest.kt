@@ -8,7 +8,6 @@ import com.lostb053.argus.net.agent.Agent
 import com.lostb053.argus.net.agent.PairingCode
 import com.lostb053.argus.net.agent.Pin
 import com.lostb053.argus.net.services.StatusChecker
-import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +17,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.IOException
 
 /** Runs against a real agent, whose pairing link is in ARGUS_LINK. Without one there is nothing to test. */
 class PinTest {

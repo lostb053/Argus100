@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.Base64
@@ -13,8 +15,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import org.json.JSONArray
-import org.json.JSONException
 
 /** Encrypts texts with AES-256-GCM. Each is tied to its name, so one can't be put in the place of another. */
 class Encryption(private val key: SecretKey) {

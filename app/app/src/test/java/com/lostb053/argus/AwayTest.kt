@@ -14,8 +14,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AwayTest {
-    private fun judge(answered: Boolean = false, online: Boolean = true, vpn: Boolean = false, home: Boolean = false, vpnWorked: Boolean = false, allowed: Boolean = true) =
-        Away.judge(answered, online, vpn, home, vpnWorked, allowed)
+    private fun judge(
+        answered: Boolean = false,
+        online: Boolean = true,
+        vpn: Boolean = false,
+        home: Boolean = false,
+        vpnWorked: Boolean = false,
+        allowed: Boolean = true,
+    ) = Away.judge(answered, online, vpn, home, vpnWorked, allowed)
 
     @Test fun silenceIsOnlyAnAlarmWhereSomethingShouldAnswer() {
         assertNull(judge(answered = true, online = true))

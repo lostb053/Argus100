@@ -91,9 +91,9 @@ import com.lostb053.argus.ssh.SshSession
 import com.lostb053.argus.ssh.fingerprint
 import com.lostb053.argus.ssh.fingerprintCommand
 import com.lostb053.argus.ui.MainViewModel
-import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.browser.TabItem
 import com.lostb053.argus.ui.browser.TabStrip
+import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.common.Offline
 import com.lostb053.argus.ui.common.Online
 import com.lostb053.argus.ui.common.Tok
@@ -102,8 +102,8 @@ import com.lostb053.argus.ui.overview.PasswordDialog
 import com.lostb053.argus.ui.overview.colorOf
 import com.termux.terminal.KeyHandler
 import com.termux.terminal.TerminalEmulator
-import com.termux.terminal.TextStyle as TStyle
 import com.termux.terminal.WcWidth
+import com.termux.terminal.TextStyle as TStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,7 +132,16 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                 title = {
                     Column(Modifier.clickable { stripOpen = !stripOpen }) {
                         Text(tab?.title ?: "Terminals", maxLines = 1, style = MaterialTheme.typography.titleMedium)
-                        if (tab != null) Text(tab.subtitle, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (tab !=
+                            null
+                        ) {
+                            Text(
+                                tab.subtitle,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -141,9 +150,19 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                         DropdownMenu(expanded = snippetsOpen, onDismissRequest = { snippetsOpen = false }) {
                             cfg.snippets.forEach { cmd ->
                                 DropdownMenuItem(
-                                    text = { Text(cmd, fontFamily = Mono) }, onClick = { snippetsOpen = false; session.send(cmd) },
+                                    text = { Text(cmd, fontFamily = Mono) },
+                                    onClick = {
+                                        snippetsOpen = false
+                                        session.send(cmd)
+                                    },
                                     trailingIcon = {
-                                        TextButton(onClick = { snippetsOpen = false; session.send(cmd + "\r") }, modifier = Modifier.semantics { contentDescription = "Run $cmd" }) { Text("Run") }
+                                        TextButton(
+                                            onClick = {
+                                                snippetsOpen = false
+                                                session.send(cmd + "\r")
+                                            },
+                                            modifier = Modifier.semantics { contentDescription = "Run $cmd" },
+                                        ) { Text("Run") }
                                     },
                                 )
                             }
@@ -152,25 +171,41 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                     }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(if (stripOpen) "Hide tabs" else "Show tabs") }, onClick = { menu = false; stripOpen = !stripOpen })
+                        DropdownMenuItem(text = { Text(if (stripOpen) "Hide tabs" else "Show tabs") }, onClick = {
+                            menu = false
+                            stripOpen = !stripOpen
+                        })
                         if (session != null) {
                             DropdownMenuItem(text = { Text("Paste") }, onClick = {
                                 menu = false
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.let { session.paste(it) }
                             })
-                            DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; picking = true })
+                            DropdownMenuItem(text = { Text("Select text") }, onClick = {
+                                menu = false
+                                picking = true
+                            })
                             DropdownMenuItem(text = { Text("Copy all output") }, onClick = {
                                 menu = false
-                                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(secretClip("terminal", session.transcript()))
+                                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
+                                    secretClip("terminal", session.transcript()),
+                                )
                                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
                             })
                             if (session.way.collectAsState().value.let { it != null && it != SshSession.Way.PHONE }) {
-                                DropdownMenuItem(text = { Text("Use this phone's key") }, onClick = { menu = false; offerKey = true })
+                                DropdownMenuItem(text = { Text("Use this phone's key") }, onClick = {
+                                    menu = false
+                                    offerKey = true
+                                })
                             }
                             DropdownMenuItem(text = { Text("Reconnect") }, onClick = {
                                 menu = false
-                                tab.let { tb -> cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t -> Sessions.close(ctx, tb.id); open(t) } }
+                                tab.let { tb ->
+                                    cfg.ssh.firstOrNull { it.id == tb.targetId }?.let { t ->
+                                        Sessions.close(ctx, tb.id)
+                                        open(t)
+                                    }
+                                }
                             })
                         }
                         DropdownMenuItem(text = { Text("Larger text") }, onClick = { vm.resizeTerm(1) })
@@ -183,9 +218,17 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
             AnimatedVisibility(stripOpen) {
                 TabStrip(
-                    items = tabs.map { TabItem(it.id, it.title, when (it.session.state.collectAsState().value) {
-                        SshSession.State.CONNECTED -> Online; SshSession.State.CONNECTING -> Unknown; else -> Offline
-                    }) },
+                    items = tabs.map {
+                        TabItem(
+                            it.id,
+                            it.title,
+                            when (it.session.state.collectAsState().value) {
+                                SshSession.State.CONNECTED -> Online
+                                SshSession.State.CONNECTING -> Unknown
+                                else -> Offline
+                            },
+                        )
+                    },
                     activeId = tab?.id,
                     onSelect = { Sessions.select(it) },
                     onClose = { Sessions.close(ctx, it) },
@@ -197,7 +240,12 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                     Text("No terminals open", style = MaterialTheme.typography.titleMedium)
                     if (cfg.ssh.isEmpty()) Text("Add an SSH terminal in Settings first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     cfg.ssh.forEach { t ->
-                        Surface(onClick = { open(t) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            onClick = { open(t) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text("${t.name}  ·  ${t.username}", Modifier.padding(14.dp))
                         }
                     }
@@ -227,7 +275,15 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (cfg.ssh.isEmpty()) Text("Add an SSH terminal in Settings first.")
                     cfg.ssh.forEach { t ->
-                        Surface(onClick = { picker = false; open(t) }, shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            onClick = {
+                                picker = false
+                                open(t)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text("${t.name}  ·  ${t.username}", Modifier.padding(12.dp))
                         }
                     }
@@ -244,9 +300,19 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
         val way by session.way.collectAsState()
         val state by session.state.collectAsState()
         LaunchedEffect(session, way, state) {
-            if (state == SshSession.State.CONNECTED && way == SshSession.Way.PASSWORD && !session.offered && vm.offersKey(tab.targetId)) { session.offered = true; offerKey = true }
+            if (state == SshSession.State.CONNECTED && way == SshSession.Way.PASSWORD && !session.offered &&
+                vm.offersKey(tab.targetId)
+            ) {
+                session.offered = true
+                offerKey = true
+            }
         }
-        if (offerKey) PhoneKeyDialog(vm, session, tab.title, onDismiss = { offerKey = false }, onNo = { offerKey = false; vm.declineKey(tab.targetId) })
+        if (offerKey) {
+            PhoneKeyDialog(vm, session, tab.title, onDismiss = { offerKey = false }, onNo = {
+                offerKey = false
+                vm.declineKey(tab.targetId)
+            })
+        }
     }
     NewKeyDialog(session, tab?.title.orEmpty())
     LaunchedEffect(inputView, tab?.id) { if (tab != null) inputView?.showKeyboard() }
@@ -265,7 +331,9 @@ private fun PhoneKeyDialog(vm: MainViewModel, session: SshSession, name: String,
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val why = trouble
                 if (why == null) {
-                    Text("This phone has an SSH key of its own, which never leaves it. Argus can add its public half to the keys that $name lets in as this user. The terminal then opens without a password.")
+                    Text(
+                        "This phone has an SSH key of its own, which never leaves it. Argus can add its public half to the keys that $name lets in as this user. The terminal then opens without a password.",
+                    )
                     if (busy) Text("Adding it…", color = Tok.Sky)
                 } else {
                     Text("$name said: $why")
@@ -275,18 +343,24 @@ private fun PhoneKeyDialog(vm: MainViewModel, session: SshSession, name: String,
             }
         },
         confirmButton = {
-            if (trouble == null) TextButton(enabled = !busy, onClick = {
-                busy = true
-                vm.addPhoneKey(session) { why ->
-                    busy = false
-                    trouble = why
-                    if (why == null) { onDismiss(); Toast.makeText(ctx, "$name now knows this phone", Toast.LENGTH_SHORT).show() }
-                }
-            }) { Text("Add the key") }
-            else TextButton(onClick = {
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SSH key", vm.phoneKeyLine()))
-                onDismiss()
-            }) { Text("Copy the line") }
+            if (trouble == null) {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    vm.addPhoneKey(session) { why ->
+                        busy = false
+                        trouble = why
+                        if (why == null) {
+                            onDismiss()
+                            Toast.makeText(ctx, "$name now knows this phone", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("Add the key") }
+            } else {
+                TextButton(onClick = {
+                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("SSH key", vm.phoneKeyLine()))
+                    onDismiss()
+                }) { Text("Copy the line") }
+            }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = if (trouble == null) onNo else onDismiss) { Text(if (trouble == null) "No" else "Close") } },
     )
@@ -322,7 +396,12 @@ private fun PickText(session: SshSession, fontSize: Float, onDismiss: () -> Unit
     val list = rememberLazyListState(maxOf(0, lines.lastIndex))
     val clipboard = LocalClipboard.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Tok.Surface1) {
-        Text("Hold a word, then drag the ends", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        Text(
+            "Hold a word, then drag the ends",
+            style = MaterialTheme.typography.bodySmall,
+            color = Tok.InkSubtle,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
         CompositionLocalProvider(LocalClipboard provides remember(clipboard) { Discreet(clipboard) }) {
             SelectionContainer {
                 LazyColumn(Modifier.fillMaxHeight(0.92f).fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding(), state = list) {
@@ -346,7 +425,10 @@ private fun ClipData.discreet(): ClipData = apply {
 private fun secretClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).discreet()
 
 /** Sticky modifiers from the extra-keys row. */
-private object Mods { var ctrl = mutableStateOf(false); var alt = mutableStateOf(false) }
+private object Mods {
+    var ctrl = mutableStateOf(false)
+    var alt = mutableStateOf(false)
+}
 
 private fun handleTyped(s: SshSession, text: String) {
     var t = text.replace("\n", "\r")
@@ -364,7 +446,10 @@ private fun handleTyped(s: SshSession, text: String) {
         }
         Mods.ctrl.value = false
     }
-    if (Mods.alt.value) { t = "\u001b" + t; Mods.alt.value = false }
+    if (Mods.alt.value) {
+        t = "\u001b" + t
+        Mods.alt.value = false
+    }
     s.send(t)
 }
 
@@ -375,7 +460,8 @@ private fun handleKey(s: SshSession, code: Int, ev: KeyEvent): Boolean {
     if (ev.isShiftPressed) mod = mod or KeyHandler.KEYMOD_SHIFT
     val seq = sendSpecial(s, code, mod) ?: return false
     s.send(seq)
-    Mods.ctrl.value = false; Mods.alt.value = false
+    Mods.ctrl.value = false
+    Mods.alt.value = false
     return true
 }
 
@@ -415,7 +501,8 @@ private fun ExtraKeys(s: SshSession) {
                 if (Mods.ctrl.value) mod = mod or KeyHandler.KEYMOD_CTRL
                 if (Mods.alt.value) mod = mod or KeyHandler.KEYMOD_ALT
                 sendSpecial(s, code, mod)?.let { s.send(it) }
-                Mods.ctrl.value = false; Mods.alt.value = false
+                Mods.ctrl.value = false
+                Mods.alt.value = false
             }
             Key("ESC") { s.send("\u001b") }
             Key("TAB") { special(KeyEvent.KEYCODE_TAB) }
@@ -441,7 +528,10 @@ private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit, 
     // Coalesce screen updates to at most one redraw per frame, however fast output arrives.
     var version by remember(s) { mutableLongStateOf(s.version.value) }
     LaunchedEffect(s) {
-        s.version.collect { v -> version = v; withFrameNanos { } }
+        s.version.collect { v ->
+            version = v
+            withFrameNanos { }
+        }
     }
     // Large layout cache: unchanged rows hit the cache, so only changed lines are re-measured.
     val measurer = rememberTextMeasurer(cacheSize = 512)
@@ -487,13 +577,19 @@ private fun TerminalCanvas(s: SshSession, fontSizeSp: Float, onTap: () -> Unit, 
                 drawText(measurer, line, topLeft = Offset(0f, r * cell.height.toFloat()), style = baseStyle, softWrap = false, maxLines = 1)
             }
             cursor?.let { (r, c) ->
-                drawRect(cursorColor, topLeft = Offset(c * cell.width.toFloat(), r * cell.height.toFloat()), size = Size(cell.width.toFloat(), cell.height.toFloat()))
+                drawRect(
+                    cursorColor,
+                    topLeft = Offset(c * cell.width.toFloat(), r * cell.height.toFloat()),
+                    size = Size(cell.width.toFloat(), cell.height.toFloat()),
+                )
             }
         }
         if (scrollBack > 0) {
             Surface(
-                onClick = { scrollBack = 0 }, shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                onClick = { scrollBack = 0 },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
             ) { Text("↓ back to live", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onPrimary) }
         }
     }
@@ -515,7 +611,9 @@ private fun buildRow(emu: TerminalEmulator, extRow: Int, palette: IntArray): Ann
     val run = StringBuilder()
     fun flush() {
         if (run.isEmpty()) return
-        b.pushStyle(spanFor(runStyle, palette, reverseAll)); b.append(run.toString()); b.pop()
+        b.pushStyle(spanFor(runStyle, palette, reverseAll))
+        b.append(run.toString())
+        b.pop()
         run.setLength(0)
     }
     while (i < used && col < emu.mColumns) {
@@ -523,11 +621,19 @@ private fun buildRow(emu: TerminalEmulator, extRow: Int, palette: IntArray): Ann
         val n = if (Character.isHighSurrogate(c) && i + 1 < used) 2 else 1
         val cp = if (n == 2) Character.toCodePoint(c, text[i + 1]) else c.code
         val w = WcWidth.width(cp)
-        if (w <= 0) { run.append(text, i, n); i += n; continue }
+        if (w <= 0) {
+            run.append(text, i, n)
+            i += n
+            continue
+        }
         val st = line.getStyle(col)
-        if (st != runStyle) { flush(); runStyle = st }
+        if (st != runStyle) {
+            flush()
+            runStyle = st
+        }
         run.append(text, i, n)
-        col += w; i += n
+        col += w
+        i += n
     }
     flush()
     return b.toAnnotatedString()
@@ -545,7 +651,8 @@ private fun spanFor(style: Long, palette: IntArray, reverseAll: Boolean): SpanSt
     var bgC: Color? = if (bgIdx == TStyle.COLOR_INDEX_BACKGROUND) null else colorOf(bgIdx, palette)
     if (inverse) {
         val newFg = bgC ?: Color(palette[TStyle.COLOR_INDEX_BACKGROUND])
-        bgC = fgC; fgC = newFg
+        bgC = fgC
+        fgC = newFg
     }
     if (effect and TStyle.CHARACTER_ATTRIBUTE_DIM != 0) fgC = fgC.copy(alpha = 0.6f)
     if (effect and TStyle.CHARACTER_ATTRIBUTE_INVISIBLE != 0) fgC = Color.Transparent

@@ -41,15 +41,22 @@ class TermInputView(context: Context) : View(context) {
         return object : BaseInputConnection(this, true) {
             private fun flush() {
                 val e = editable ?: return
-                if (e.isNotEmpty()) { onText(e.toString()); e.clear() }
+                if (e.isNotEmpty()) {
+                    onText(e.toString())
+                    e.clear()
+                }
             }
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                super.commitText(text, newCursorPosition); flush(); return true
+                super.commitText(text, newCursorPosition)
+                flush()
+                return true
             }
 
             override fun finishComposingText(): Boolean {
-                super.finishComposingText(); flush(); return true
+                super.finishComposingText()
+                flush()
+                return true
             }
 
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
@@ -66,8 +73,12 @@ class TermInputView(context: Context) : View(context) {
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
-        if (keyCode == KeyEvent.KEYCODE_BACK) super.onKeyDown(keyCode, event) else { dispatchKey(keyCode, event); true }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = if (keyCode == KeyEvent.KEYCODE_BACK) {
+        super.onKeyDown(keyCode, event)
+    } else {
+        dispatchKey(keyCode, event)
+        true
+    }
 
     private fun dispatchKey(keyCode: Int, event: KeyEvent) {
         if (onKey(keyCode, event)) return

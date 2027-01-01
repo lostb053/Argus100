@@ -2,13 +2,23 @@ using System.Text.RegularExpressions;
 
 namespace Argus.Desktop;
 
-public enum BlockKind { Heading, Point, Text }
+public enum BlockKind
+{
+    Heading,
+    Point,
+    Text,
+}
 
 /// <summary>A piece of the notes of a release.</summary>
 /// <param name="Depth">How far a point is indented.</param>
 public sealed record Block(BlockKind Kind, string Text, int Depth = 0);
 
-public enum SpanKind { Plain, Bold, Code }
+public enum SpanKind
+{
+    Plain,
+    Bold,
+    Code,
+}
 
 public sealed record Marked(SpanKind Kind, string Text);
 
@@ -46,13 +56,24 @@ public static partial class Markdown
             {
                 var title = h.Groups[1].Success ? h.Groups[1].Value : h.Groups[2].Value;
                 (skipping, open) = (title == "New Contributors", false);
-                if (!skipping && title != "What's Changed") blocks.Add(new Block(BlockKind.Heading, title));
+                if (!skipping && title != "What's Changed")
+                    blocks.Add(new Block(BlockKind.Heading, title));
                 continue;
             }
-            if (skipping) continue;
-            if (Point().Match(line) is { Success: true } p) blocks.Add(new Block(BlockKind.Point, Credit().Replace(p.Groups[1].Value, ""), raw.StartsWith("  ", StringComparison.Ordinal) || raw.StartsWith('\t') ? 1 : 0));
-            else if (open) blocks[^1] = blocks[^1] with { Text = blocks[^1].Text + (blocks[^1].Kind == BlockKind.Point ? " " : "\n") + line };
-            else blocks.Add(new Block(BlockKind.Text, line));
+            if (skipping)
+                continue;
+            if (Point().Match(line) is { Success: true } p)
+                blocks.Add(
+                    new Block(
+                        BlockKind.Point,
+                        Credit().Replace(p.Groups[1].Value, ""),
+                        raw.StartsWith("  ", StringComparison.Ordinal) || raw.StartsWith('\t') ? 1 : 0
+                    )
+                );
+            else if (open)
+                blocks[^1] = blocks[^1] with { Text = blocks[^1].Text + (blocks[^1].Kind == BlockKind.Point ? " " : "\n") + line };
+            else
+                blocks.Add(new Block(BlockKind.Text, line));
             open = true;
         }
         return blocks;
@@ -65,11 +86,17 @@ public static partial class Markdown
         var at = 0;
         foreach (Match m in Mark().Matches(text))
         {
-            if (m.Index > at) spans.Add(new Marked(SpanKind.Plain, text[at..m.Index]));
-            spans.Add(m.Groups[1].Success ? new Marked(SpanKind.Bold, m.Groups[1].Value) : m.Groups[2].Success ? new Marked(SpanKind.Code, m.Groups[2].Value) : new Marked(SpanKind.Plain, m.Groups[3].Value));
+            if (m.Index > at)
+                spans.Add(new Marked(SpanKind.Plain, text[at..m.Index]));
+            spans.Add(
+                m.Groups[1].Success ? new Marked(SpanKind.Bold, m.Groups[1].Value)
+                : m.Groups[2].Success ? new Marked(SpanKind.Code, m.Groups[2].Value)
+                : new Marked(SpanKind.Plain, m.Groups[3].Value)
+            );
             at = m.Index + m.Length;
         }
-        if (at < text.Length) spans.Add(new Marked(SpanKind.Plain, text[at..]));
+        if (at < text.Length)
+            spans.Add(new Marked(SpanKind.Plain, text[at..]));
         return spans;
     }
 }

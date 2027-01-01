@@ -7,11 +7,11 @@ import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.data.newId
 import com.lostb053.argus.net.services.StatusChecker
+import org.json.JSONObject
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.util.Base64
-import org.json.JSONObject
 
 /** A phone's own login at an agent: its [token] with the agent's fingerprint, and the [secret] it signs with. */
 data class Login(val token: String, val secret: String)
@@ -21,7 +21,11 @@ data class Login(val token: String, val secret: String)
  * With it the phone gets a login of its own, over a connection that only the agent with that [fingerprint] can answer.
  */
 data class PairingCode(
-    val name: String, val port: Int, val addresses: List<Address>, val code: String, val fingerprint: String,
+    val name: String,
+    val port: Int,
+    val addresses: List<Address>,
+    val code: String,
+    val fingerprint: String,
     /** The login that an agent up to version 1.6 has in its code, the same for all phones. */
     val shared: Login? = null,
 ) {
@@ -65,7 +69,11 @@ data class PairingCode(
          * else. Up to version 1.6 of the agent, it was v=1 with token=… and secret=….
          */
         fun parse(text: String): PairingCode? {
-            val uri = try { URI(text.trim()) } catch (_: URISyntaxException) { return null }
+            val uri = try {
+                URI(text.trim())
+            } catch (_: URISyntaxException) {
+                return null
+            }
             if (uri.scheme != "argus-agent" || uri.host != "pair") return null
             val query = uri.rawQuery.orEmpty().split("&").map { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("=", ""), "UTF-8") }
             fun one(key: String) = query.firstOrNull { it.first == key }?.second.orEmpty()
@@ -78,7 +86,13 @@ data class PairingCode(
             val name = one("name").ifBlank { "Argus Agent" }
             return when {
                 one("v") == "1" && one("token").isNotBlank() -> PairingCode(name, port, addresses, "", "", Login(one("token"), one("secret")))
-                one("v") == "2" && one("code").isNotBlank() && Pin.split(Pin.join("", one("fp"))).second != null -> PairingCode(name, port, addresses, one("code"), one("fp"))
+                one("v") == "2" && one("code").isNotBlank() && Pin.split(Pin.join("", one("fp"))).second != null -> PairingCode(
+                    name,
+                    port,
+                    addresses,
+                    one("code"),
+                    one("fp"),
+                )
                 else -> null
             }
         }

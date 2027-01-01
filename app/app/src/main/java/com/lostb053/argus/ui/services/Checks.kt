@@ -58,7 +58,15 @@ internal fun CheckCard(c: Check, onClick: () -> Unit) {
                 // What is wrong takes up the line about where it is, so all cards are as high.
                 val lines = if (c.level.bad) 2 else 1
                 Text(c.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(noted(c.note), style = small, color = if (c.level.bad) colorOf(c.level) else Tok.InkSubtle, minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(
+                    noted(c.note),
+                    style = small,
+                    color = if (c.level.bad) colorOf(c.level) else Tok.InkSubtle,
+                    minLines = lines,
+                    maxLines = lines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 if (!c.level.bad) Text(where(c, Instant.now()), style = small, color = Tok.InkTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -66,8 +74,7 @@ internal fun CheckCard(c: Check, onClick: () -> Unit) {
 }
 
 /** The address without what goes without saying, or when the last backup came. */
-internal fun where(c: Check, now: Instant): String =
-    if (c.kind == Eye.LOGIN) address(c.url) else c.newestAt?.let { "Last one " + ago(it, now) } ?: c.path
+internal fun where(c: Check, now: Instant): String = if (c.kind == Eye.LOGIN) address(c.url) else c.newestAt?.let { "Last one " + ago(it, now) } ?: c.path
 
 private fun address(url: String) = url.substringAfter("://").trimEnd('/')
 
@@ -83,16 +90,20 @@ internal fun every(hours: Int): String = when (hours) {
 }
 
 /** What was found, and where, each with a word before it. */
-internal fun facts(c: Check, now: Instant, zone: ZoneId): List<Pair<String, String>> = if (c.kind == Eye.LOGIN) listOfNotNull(
-    "Address" to address(c.url),
-    c.by.takeIf { it.isNotEmpty() && it != address(c.url).substringBefore('/').substringBefore(':') }?.let { "Login at" to it },
-    c.checkedAt?.let { "Checked" to ago(it, now) },
-) else listOfNotNull(
-    "Folder" to listOf(c.host, c.path).filter { it.isNotEmpty() }.joinToString(" · "),
-    c.newest.takeIf { it.isNotEmpty() }?.let { "Newest file" to it },
-    c.newestAt?.let { "From" to whenText(it.epochSecond, maxOf(it, now).epochSecond, zone).first },
-    "Has to come" to every(c.hours),
-)
+internal fun facts(c: Check, now: Instant, zone: ZoneId): List<Pair<String, String>> = if (c.kind == Eye.LOGIN) {
+    listOfNotNull(
+        "Address" to address(c.url),
+        c.by.takeIf { it.isNotEmpty() && it != address(c.url).substringBefore('/').substringBefore(':') }?.let { "Login at" to it },
+        c.checkedAt?.let { "Checked" to ago(it, now) },
+    )
+} else {
+    listOfNotNull(
+        "Folder" to listOf(c.host, c.path).filter { it.isNotEmpty() }.joinToString(" · "),
+        c.newest.takeIf { it.isNotEmpty() }?.let { "Newest file" to it },
+        c.newestAt?.let { "From" to whenText(it.epochSecond, maxOf(it, now).epochSecond, zone).first },
+        "Has to come" to every(c.hours),
+    )
+}
 
 /** All about one check. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,15 +126,29 @@ internal fun CheckPage(c: Check, onOpen: (String) -> Unit, onOpenExternal: (Stri
             facts(c, Instant.now(), ZoneId.systemDefault()).forEach { (what, fact) ->
                 Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
                     Text(what, style = MaterialTheme.typography.bodyMedium, color = Tok.InkSubtle)
-                    Text(fact, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 16.dp))
+                    Text(
+                        fact,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(start = 16.dp),
+                    )
                 }
             }
         }
-        val how = if (c.kind == Eye.LOGIN) "The agent knocks here every ten minutes, like a stranger would." else "The agent looks here for a new file, and says so when none came in time."
+        val how = if (c.kind ==
+            Eye.LOGIN
+        ) {
+            "The agent knocks here every ten minutes, like a stranger would."
+        } else {
+            "The agent looks here for a new file, and says so when none came in time."
+        }
         Text("$how You set checks up on the agent's computer.", style = MaterialTheme.typography.bodySmall, color = Tok.InkTertiary)
-        if (c.kind == Eye.LOGIN) Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onOpen(c.url) }, modifier = Modifier.weight(1f)) { Text("Open in tab") }
-            OutlinedButton(onClick = { onOpenExternal(c.url) }) { Text("Chrome") }
+        if (c.kind == Eye.LOGIN) {
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onOpen(c.url) }, modifier = Modifier.weight(1f)) { Text("Open in tab") }
+                OutlinedButton(onClick = { onOpenExternal(c.url) }) { Text("Chrome") }
+            }
         }
     }
 }

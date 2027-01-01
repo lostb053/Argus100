@@ -13,6 +13,7 @@ public sealed class Session(AgentClient client) : IDisposable
     public Status? Status { get; private set; }
     public Catalog? Catalog { get; private set; }
     public List<ServiceType> Types { get; private set; } = [];
+
     /// <summary>Why the agent can't be asked, or null.</summary>
     public string? Lost { get; private set; }
 
@@ -24,8 +25,14 @@ public sealed class Session(AgentClient client) : IDisposable
     {
         get
         {
-            if (Lost is not null || Status is null) return "unknown";
-            return Levels.Worst(Status.Hosts.Where(h => Status.Paused?.Exists(p => p.Key == "machine:" + h.Name) != true).Select(h => h.Level).Concat(Status.Problems.Select(p => p.Level)));
+            if (Lost is not null || Status is null)
+                return "unknown";
+            return Levels.Worst(
+                Status
+                    .Hosts.Where(h => Status.Paused?.Exists(p => p.Key == "machine:" + h.Name) != true)
+                    .Select(h => h.Level)
+                    .Concat(Status.Problems.Select(p => p.Level))
+            );
         }
     }
 
@@ -34,8 +41,14 @@ public sealed class Session(AgentClient client) : IDisposable
         while (!stop.IsCancellationRequested)
         {
             await Refresh();
-            try { await Task.Delay(Every, stop.Token); }
-            catch (OperationCanceledException) { return; }
+            try
+            {
+                await Task.Delay(Every, stop.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
         }
     }
 
@@ -48,12 +61,14 @@ public sealed class Session(AgentClient client) : IDisposable
             limit.CancelAfter(TimeSpan.FromSeconds(10));
             var (status, catalog) = (Client.Get("/v1/status", Json.Default.Status, limit.Token), Client.Get("/v1/services", Json.Default.Catalog, limit.Token));
             await Task.WhenAll(status, catalog);
-            if (Types.Count == 0) Types = (await Client.Get("/v1/manage", Json.Default.ServiceTypes, limit.Token)).Types;
+            if (Types.Count == 0)
+                Types = (await Client.Get("/v1/manage", Json.Default.ServiceTypes, limit.Token)).Types;
             (Status, Catalog, Lost) = (await status, await catalog, null);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or AgentException)
         {
-            if (stop.IsCancellationRequested) return;
+            if (stop.IsCancellationRequested)
+                return;
             Lost = e is AgentException ? e.Message : "The agent is not answering. It may be restarting.";
         }
         Changed?.Invoke();

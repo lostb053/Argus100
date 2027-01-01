@@ -1,10 +1,10 @@
 package com.lostb053.argus.net.agent
 
 import com.lostb053.argus.net.services.StatusChecker
-import java.time.OffsetDateTime
-import java.time.format.DateTimeParseException
 import org.json.JSONException
 import org.json.JSONObject
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 
 /** Average CPU and memory, in percent, over the time step starting at [at] (Unix seconds). */
 @androidx.compose.runtime.Immutable
@@ -27,10 +27,9 @@ data class LoadHistory(val from: Long, val to: Long, val stepSec: Long, val poin
         private const val HOURS = 24
 
         /** Every host's last day by name, or null from an agent that is offline or too old to keep it. */
-        fun fetch(base: String, token: String): Map<String, LoadHistory>? =
-            Agent.attempt("reading the CPU and memory history") {
-                StatusChecker.get("$base/v1/history?hours=$HOURS", Agent.auth(token))?.let(::parse)
-            }
+        fun fetch(base: String, token: String): Map<String, LoadHistory>? = Agent.attempt("reading the CPU and memory history") {
+            StatusChecker.get("$base/v1/history?hours=$HOURS", Agent.auth(token))?.let(::parse)
+        }
 
         /** Parses the body of GET /v1/history. */
         fun parse(body: String): Map<String, LoadHistory> = parse(JSONObject(body))
@@ -43,9 +42,14 @@ data class LoadHistory(val from: Long, val to: Long, val stepSec: Long, val poin
             return (0 until hosts.length()).associate { i ->
                 val h = hosts.getJSONObject(i)
                 val points = h.getJSONArray("points")
-                h.getString("name") to LoadHistory(from, to, o.getLong("stepSec"), (0 until points.length()).map { n ->
-                    points.getJSONObject(n).let { LoadPoint(it.getLong("at"), it.getDouble("cpu"), it.getDouble("memory")) }
-                })
+                h.getString("name") to LoadHistory(
+                    from,
+                    to,
+                    o.getLong("stepSec"),
+                    (0 until points.length()).map { n ->
+                        points.getJSONObject(n).let { LoadPoint(it.getLong("at"), it.getDouble("cpu"), it.getDouble("memory")) }
+                    },
+                )
             }
         }
 

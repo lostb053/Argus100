@@ -15,12 +15,16 @@ import org.junit.Test
 
 class ControlsTest {
     private val agent = sampleConfig().services.last()
-    private val catalog = AgentServices.parse("""{"hosts":[{"id":"h","name":"Server","addresses":[{"address":"192.168.1.10"}]}],
-        "services":[{"id":"s1","name":"Sonarr","type":"sonarr","host":"h","port":8989,"path":"/sonarr"}]}""")
+    private val catalog = AgentServices.parse(
+        """{"hosts":[{"id":"h","name":"Server","addresses":[{"address":"192.168.1.10"}]}],
+        "services":[{"id":"s1","name":"Sonarr","type":"sonarr","host":"h","port":8989,"path":"/sonarr"}]}""",
+    )
 
     @Test fun readsWhatCanBeDone() {
-        val c = Controls.parse("""{"key":"service:s1","on":true,"kind":"docker","name":"sonarr","host":"Server","state":"running",
-            "do":["restart","stop","dance"],"auto":true,"canAuto":true,"logs":[{"id":"own","name":"sonarr"},{"id":"0","name":"sonarr.txt"}],"actions":[]}""")
+        val c = Controls.parse(
+            """{"key":"service:s1","on":true,"kind":"docker","name":"sonarr","host":"Server","state":"running",
+            "do":["restart","stop","dance"],"auto":true,"canAuto":true,"logs":[{"id":"own","name":"sonarr"},{"id":"0","name":"sonarr.txt"}],"actions":[]}""",
+        )
         assertEquals(listOf(ServiceAction.RESTART, ServiceAction.STOP), c.offers)
         assertEquals(listOf(LogName("own", "sonarr"), LogName("0", "sonarr.txt")), c.logs)
         assertEquals("Container", c.kindText)
@@ -32,8 +36,10 @@ class ControlsTest {
     }
 
     @Test fun readsTheFixesOfAService() {
-        val c = Controls.parse("""{"key":"service:s1","on":true,"kind":"docker","host":"Server","state":"running","do":["restart"],
-            "auto":false,"autoFix":"b","canAuto":true,"fixes":[{"id":"a","name":"Remove stale locks","can":true},{"id":"b","name":"Clear the cache","can":false}]}""")
+        val c = Controls.parse(
+            """{"key":"service:s1","on":true,"kind":"docker","host":"Server","state":"running","do":["restart"],
+            "auto":false,"autoFix":"b","canAuto":true,"fixes":[{"id":"a","name":"Remove stale locks","can":true},{"id":"b","name":"Clear the cache","can":false}]}""",
+        )
         val (locks, cache) = c.fixes
         assertEquals(OwnFix("a", "Remove stale locks", true), locks)
         assertEquals("fix:a", locks.word)
@@ -63,7 +69,9 @@ class ControlsTest {
 
     @Test fun asksNothingWithoutThePairingCode() {
         val k = Keeper(agent.copy(pairing = ""), "http://127.0.0.1:1", "s1")
-        listOf(Controls.ask(k, ServiceAction.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan a new code" in it.text) }
+        listOf(Controls.ask(k, ServiceAction.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach {
+            assertTrue(it.text, !it.well && "Scan a new code" in it.text)
+        }
     }
 
     private companion object {

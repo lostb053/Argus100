@@ -28,9 +28,12 @@ public sealed class AgentClient : IDisposable
     public Task<T> Get<T>(string path, JsonTypeInfo<T> type, CancellationToken stop = default) => Read(Send(HttpMethod.Get, path, null, stop), type, stop);
 
     public Task Do(HttpMethod method, string path) => Done(Send(method, path, null, default));
+
     public Task Do<T>(HttpMethod method, string path, T body, JsonTypeInfo<T> type) => Done(Send(method, path, JsonContent.Create(body, type), default));
+
     public Task<TOut> Do<TIn, TOut>(HttpMethod method, string path, TIn body, JsonTypeInfo<TIn> type, JsonTypeInfo<TOut> result) =>
         Read(Send(method, path, JsonContent.Create(body, type), default), result, default);
+
     public Task<T> Do<T>(HttpMethod method, string path, JsonTypeInfo<T> result) => Read(Send(method, path, null, default), result, default);
 
     /// <summary>Saves a backup to a file, which only exists once it is complete.</summary>
@@ -40,8 +43,15 @@ public sealed class AgentClient : IDisposable
         await answer.Content.CopyToAsync(to);
     }
 
-    public Task Restore(Stream file, string password) => Done(Send(HttpMethod.Post, "/v1/restore",
-        new MultipartFormDataContent { { new StringContent(password), "password" }, { new StreamContent(file), "file", "backup.zip" } }, default));
+    public Task Restore(Stream file, string password) =>
+        Done(
+            Send(
+                HttpMethod.Post,
+                "/v1/restore",
+                new MultipartFormDataContent { { new StringContent(password), "password" }, { new StreamContent(file), "file", "backup.zip" } },
+                default
+            )
+        );
 
     /// <summary>Waits until the agent has started again after <paramref name="before"/>.</summary>
     /// <returns>False if it did not come back in time.</returns>
@@ -53,7 +63,8 @@ public sealed class AgentClient : IDisposable
             try
             {
                 using var quick = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                if ((await Get("/v1/status", Json.Default.Status, quick.Token)).Agent.StartedAt > before) return true;
+                if ((await Get("/v1/status", Json.Default.Status, quick.Token)).Agent.StartedAt > before)
+                    return true;
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { } // still starting
         }
@@ -64,12 +75,17 @@ public sealed class AgentClient : IDisposable
     {
         using var request = new HttpRequestMessage(method, path) { Content = body };
         var answer = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop);
-        if (answer.IsSuccessStatusCode) return answer;
+        if (answer.IsSuccessStatusCode)
+            return answer;
         using (answer)
         {
-            if (answer.StatusCode == HttpStatusCode.Unauthorized) throw new AgentException("The agent has a new token. Close this window and open it again from the tray icon.");
+            if (answer.StatusCode == HttpStatusCode.Unauthorized)
+                throw new AgentException("The agent has a new token. Close this window and open it again from the tray icon.");
             string? why = null;
-            try { why = (await answer.Content.ReadFromJsonAsync(Json.Default.Failure, stop))?.Error; }
+            try
+            {
+                why = (await answer.Content.ReadFromJsonAsync(Json.Default.Failure, stop))?.Error;
+            }
             catch (JsonException) { } // not from the agent
             throw new AgentException(Text.Sentence(why ?? $"The agent answered {(int)answer.StatusCode}"));
         }

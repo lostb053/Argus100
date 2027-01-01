@@ -4,12 +4,12 @@ import com.lostb053.argus.ui.services.LogBit
 import com.lostb053.argus.ui.services.LogSearch
 import com.lostb053.argus.ui.services.logLines
 import com.lostb053.argus.ui.services.logSpans
-import java.io.File
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class LogLookTest {
     /** The same lines as in the tests of the agent's window and page. */

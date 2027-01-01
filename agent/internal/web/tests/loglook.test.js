@@ -19,7 +19,8 @@ for (const { line, parts } of samples) {
     const found = [];
     kinds.forEach((kind, i) => {
       if (!kind) return;
-      if (i > 0 && kinds[i - 1] === kind) found[found.length - 1] += line[i]; else found.push(`${kind} ${line[i]}`);
+      if (i > 0 && kinds[i - 1] === kind) found[found.length - 1] += line[i];
+      else found.push(`${kind} ${line[i]}`);
     });
     assert.deepStrictEqual(found, parts);
   });

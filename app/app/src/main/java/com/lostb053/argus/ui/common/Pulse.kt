@@ -24,13 +24,13 @@ import androidx.compose.ui.unit.dp
 import com.lostb053.argus.net.agent.Level
 import com.lostb053.argus.ui.overview.colorOf
 import com.lostb053.argus.ui.services.where
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
 
 /** How a heart beats: not at all, weakly and then stronger while something is being started, or well. */
 internal enum class Beat { NONE, WAKING, WELL }
@@ -90,7 +90,11 @@ private class Beating(private var level: Level, private var beat: Beat) {
 
     val color: Color get() = lerp(from, wanted, mix)
     private val wanted: Color get() = if (beat == Beat.WELL) Online else colorOf(level)
-    private val strongest: Float get() = when (beat) { Beat.NONE -> 0f; Beat.WAKING -> 0.75f; Beat.WELL -> 1f }
+    private val strongest: Float get() = when (beat) {
+        Beat.NONE -> 0f
+        Beat.WAKING -> 0.75f
+        Beat.WELL -> 1f
+    }
 
     fun show(level: Level, beat: Beat) {
         if (level == this.level && beat == this.beat) return
@@ -183,7 +187,16 @@ private fun DrawScope.draw(h: Beating) {
     // The longer ago it was drawn, the fainter it is, and right before the dot there is nothing.
     val head = h.at.coerceIn(0f, 1f)
     fun stop(where: Float, age: Float) = minOf(1f, where) to h.color.copy(alpha = 1 - h.moving * minOf(1f, age * 1.15f))
-    val ink = Brush.horizontalGradient(stop(0f, head), stop(head, 0f), stop(head + 0.001f, 1f), stop(head + 0.13f, 0.87f), stop(1f, head), startX = edge, endX = size.width - edge)
+    val ink =
+        Brush.horizontalGradient(
+            stop(0f, head),
+            stop(head, 0f),
+            stop(head + 0.001f, 1f),
+            stop(head + 0.13f, 0.87f),
+            stop(1f, head),
+            startX = edge,
+            endX = size.width - edge,
+        )
     drawPath(path, ink, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     val dot = on((head * end).roundToInt())
     drawCircle(h.color.copy(alpha = 0.28f), 4.6.dp.toPx(), dot)

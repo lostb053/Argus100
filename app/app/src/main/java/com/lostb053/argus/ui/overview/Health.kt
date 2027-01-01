@@ -73,7 +73,11 @@ private fun level(pct: Double): Color = when {
 internal fun HostHealthCard(h: HostHealth) {
     val issues = h.issues.size
     val accent = accentFor(h, issues)
-    val state = when { !h.ok -> "not reporting"; issues > 0 -> "$issues issue(s)"; else -> "healthy" }
+    val state = when {
+        !h.ok -> "not reporting"
+        issues > 0 -> "$issues issue(s)"
+        else -> "healthy"
+    }
     Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = state }, padding = 12.dp, accent = accent) {
         HealthHeader(h, accent)
         HealthSubline(h)
@@ -89,18 +93,42 @@ internal fun HostHealthCard(h: HostHealth) {
 private fun HealthExtras(h: HostHealth) {
     h.drives.forEach { d ->
         Row(Modifier.padding(start = 15.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(5.dp).background(when (d.ok) { true -> if (d.worn) Tok.Warning else Online; false -> Offline; null -> Tok.InkTertiary }, CircleShape))
+            Box(
+                Modifier.size(5.dp).background(
+                    when (d.ok) {
+                        true -> if (d.worn) Tok.Warning else Online
+                        false -> Offline
+                        null -> Tok.InkTertiary
+                    },
+                    CircleShape,
+                ),
+            )
             Spacer(Modifier.width(6.dp))
-            Text(d.name, style = MaterialTheme.typography.labelSmall, color = Tok.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(
+                d.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = Tok.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Spacer(Modifier.width(8.dp))
-            Text(d.facts, style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                d.facts,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+                color = Tok.InkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
     val (containers, services) = h.units.partition { it.container }
     if (containers.isNotEmpty()) Containers(h.name, containers)
     val line = listOfNotNull(
         if (services.isEmpty()) null else "${services.count { it.up }}/${services.size} services up",
-        h.reliability.takeIf { it.isNotEmpty() }?.joinToString(", ", postfix = " over 7 days") { (route, pct) -> "${if (route == "ssh") "SSH" else route} ${"%.1f".format(pct)}%" },
+        h.reliability.takeIf {
+            it.isNotEmpty()
+        }?.joinToString(", ", postfix = " over 7 days") { (route, pct) -> "${if (route == "ssh") "SSH" else route} ${"%.1f".format(pct)}%" },
     ).joinToString(" · ")
     if (line.isNotEmpty()) Note(line, Tok.InkSubtle)
 }
@@ -115,21 +143,38 @@ private fun Containers(host: String, containers: List<UnitHealth>) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Containers", style = MaterialTheme.typography.labelMedium, color = Tok.InkMuted, modifier = Modifier.weight(1f))
-        Text("${containers.count { it.up }}/${containers.size} up  ${if (open) "▴" else "▾"}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary)
+        Text(
+            "${containers.count { it.up }}/${containers.size} up  ${if (open) "▴" else "▾"}",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+            color = Tok.InkTertiary,
+        )
     }
     if (open) containers.sortedWith(compareBy({ !it.trouble }, { it.up }, { it.name })).forEach { ContainerRow(it) }
 }
 
 @Composable
 private fun ContainerRow(c: UnitHealth) {
-    val color = when { c.trouble -> Tok.Warning; c.up -> Online; c.watched -> Offline; else -> Tok.InkTertiary }
+    val color = when {
+        c.trouble -> Tok.Warning
+        c.up -> Online
+        c.watched -> Offline
+        else -> Tok.InkTertiary
+    }
     Row(Modifier.fillMaxWidth().padding(start = 15.dp, bottom = 10.dp).semantics(mergeDescendants = true) {}) {
         Box(Modifier.padding(top = 6.dp).size(5.dp).background(color, CircleShape))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(c.name, style = MaterialTheme.typography.labelMedium, color = Tok.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(c.facts, style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkSubtle)
-            if (c.origin.isNotEmpty()) Text(c.origin, style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (c.origin.isNotEmpty()) {
+                Text(
+                    c.origin,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Tok.InkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -152,23 +197,42 @@ private fun HealthHeader(h: HostHealth, accent: Color) {
         Spacer(Modifier.width(8.dp))
         Text(h.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.width(8.dp))
-        Badge(when (h.source) { "ssh" -> "via SSH"; "agent" -> "via agent"; else -> "local" }, color = if (h.source == "ssh") Tok.Sky else Tok.InkSubtle)
+        Badge(
+            when (h.source) {
+                "ssh" -> "via SSH"
+                "agent" -> "via agent"
+                else -> "local"
+            },
+            color = if (h.source == "ssh") Tok.Sky else Tok.InkSubtle,
+        )
         Spacer(Modifier.weight(1f))
-        if (h.uptimeSec > 0) Text("up " + Agent.uptimeText(h.uptimeSec), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary)
+        if (h.uptimeSec >
+            0
+        ) {
+            Text("up " + Agent.uptimeText(h.uptimeSec), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary)
+        }
     }
 }
 
 /** Platform and hostname when healthy; the error and the age of the data when not. */
-private fun sublineText(h: HostHealth): String =
-    if (h.ok) listOf(h.platform, h.hostname).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-    else listOfNotNull(h.error ?: "not reporting", h.lastOkAt?.let { "data from " + it.take(16).replace('T', ' ') }).joinToString(" · ")
+private fun sublineText(h: HostHealth): String = if (h.ok) {
+    listOf(h.platform, h.hostname).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+} else {
+    listOfNotNull(h.error ?: "not reporting", h.lastOkAt?.let { "data from " + it.take(16).replace('T', ' ') }).joinToString(" · ")
+}
 
 @Composable
 private fun HealthSubline(h: HostHealth) {
     val sub = sublineText(h)
     if (sub.isBlank()) return
-    Text(sub, style = MaterialTheme.typography.labelSmall, color = if (h.ok) Tok.InkSubtle else Offline,
-        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 15.dp, top = 3.dp))
+    Text(
+        sub,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (h.ok) Tok.InkSubtle else Offline,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 15.dp, top = 3.dp),
+    )
 }
 
 @Composable
@@ -181,7 +245,12 @@ private fun HealthMeters(h: HostHealth) {
             Meter(d.mount, "${humanBytes(d.used)} / ${humanBytes(d.total)}", d.percent, stale)
             // Sooner than the agent warns, which is a week ahead.
             d.soon?.takeIf { !stale }?.let { soon ->
-                Text(soon.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = if ((d.fullInDays ?: 0.0) <= 7) Tok.Warning else Tok.InkSubtle, modifier = Modifier.padding(bottom = 8.dp))
+                Text(
+                    soon.replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if ((d.fullInDays ?: 0.0) <= 7) Tok.Warning else Tok.InkSubtle,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
             }
         }
     }
@@ -192,11 +261,21 @@ private fun Meter(label: String, value: String, pct: Double, stale: Boolean) {
     val color = level(pct).let { if (stale) it.copy(alpha = 0.4f) else it }
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics(mergeDescendants = true) { contentDescription = "$label ${pct.toInt()} percent, $value" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = Tok.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Tok.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Text(value, style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), color = Tok.InkTertiary)
             Spacer(Modifier.width(8.dp))
-            Text("%.0f%%".format(pct), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono),
-                color = if (pct >= Agent.WARN_PERCENT && !stale) level(pct) else Tok.InkSubtle)
+            Text(
+                "%.0f%%".format(pct),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono),
+                color = if (pct >= Agent.WARN_PERCENT && !stale) level(pct) else Tok.InkSubtle,
+            )
         }
         Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).background(Tok.Surface3, RoundedCornerShape(2.dp))) {
             Box(Modifier.fillMaxWidth((pct / 100).toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(color, RoundedCornerShape(2.dp)))

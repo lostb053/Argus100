@@ -1,5 +1,7 @@
 package com.lostb053.argus.data
 
+import org.json.JSONException
+import org.json.JSONObject
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -9,8 +11,6 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
-import org.json.JSONException
-import org.json.JSONObject
 
 /**
  * Backup file format. With a password the config is AES-256-GCM encrypted (key from PBKDF2), and the
@@ -43,7 +43,11 @@ object Backup {
 
     /** Returns the restored config, or throws with a readable message. */
     fun import(text: String, password: String): Config {
-        val o = try { JSONObject(text) } catch (e: JSONException) { throw IllegalArgumentException("Not an Argus backup (file is damaged or the wrong file)", e) }
+        val o = try {
+            JSONObject(text)
+        } catch (e: JSONException) {
+            throw IllegalArgumentException("Not an Argus backup (file is damaged or the wrong file)", e)
+        }
         if (o.optString("format") != FORMAT) {
             // Accept an older plain config copied from the clipboard export.
             if (o.has("hosts") && o.has("services")) return Config.fromJson(o)
@@ -52,8 +56,16 @@ object Backup {
         val plain: ByteArray = if (o.optBoolean(ENCRYPTED)) {
             require(password.isNotEmpty()) { "This backup is password-protected" }
             val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, key(password, unb64(o.getString("salt")), o.optInt("iterations", ITER)), GCMParameterSpec(128, unb64(o.getString("iv"))))
-            try { c.doFinal(unb64(o.getString("data"))) } catch (e: GeneralSecurityException) { throw IllegalArgumentException("Wrong password, or the file is damaged", e) }
+            c.init(
+                Cipher.DECRYPT_MODE,
+                key(password, unb64(o.getString("salt")), o.optInt("iterations", ITER)),
+                GCMParameterSpec(128, unb64(o.getString("iv"))),
+            )
+            try {
+                c.doFinal(unb64(o.getString("data")))
+            } catch (e: GeneralSecurityException) {
+                throw IllegalArgumentException("Wrong password, or the file is damaged", e)
+            }
         } else {
             val data = o.getJSONObject("data").toString().toByteArray(Charsets.UTF_8)
             // org.json keeps key order, so re-serialising an untouched "data" object reproduces the checksummed bytes.

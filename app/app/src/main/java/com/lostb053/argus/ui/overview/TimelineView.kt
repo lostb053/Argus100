@@ -74,6 +74,10 @@ import com.lostb053.argus.ui.common.Look
 import com.lostb053.argus.ui.common.Tok
 import com.lostb053.argus.ui.services.every
 import com.lostb053.argus.ui.services.where
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -84,10 +88,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** Where in the time that passed the overview is, and how it gets there. */
 @Stable
@@ -126,14 +126,20 @@ internal class LookBack(private val scope: CoroutineScope) {
         val same = abs((now?.length ?: 0) - (past?.length ?: 0)) < 600
         if (same && at != null) return
         past = now
-        if (!same) { stop(); put(1f) }
+        if (!same) {
+            stop()
+            put(1f)
+        }
     }
 
     fun put(share: Float) {
         val r = past
         knob = share.coerceIn(0f, 1f)
         val t = if (r == null || knob >= 0.9985f) null else r.from + Math.round(knob.toDouble() * r.length)
-        if (t != at) { at = t; news = emptyList() }
+        if (t != at) {
+            at = t
+            news = emptyList()
+        }
     }
 
     /** Follows the finger. Close to something that happened, it goes exactly there. */
@@ -141,7 +147,11 @@ internal class LookBack(private val scope: CoroutineScope) {
         val r = past ?: return
         stop()
         val e = r.events.minByOrNull { abs(r.share(it.at) - share) }?.takeIf { abs(r.share(it.at) - share) < near }
-        if (e == null) put(share) else if (at != e.at) arrive(e.at)
+        if (e == null) {
+            put(share)
+        } else if (at != e.at) {
+            arrive(e.at)
+        }
     }
 
     /** Goes to [t], or back to now. */
@@ -165,14 +175,21 @@ internal class LookBack(private val scope: CoroutineScope) {
         }
     }
 
-    fun stop() { way?.cancel(); playing = false }
+    fun stop() {
+        way?.cancel()
+        playing = false
+    }
 
     private fun move(way: suspend () -> Unit) {
         stop()
-        this.way = scope.launch { way(); playing = false }
+        this.way = scope.launch {
+            way()
+            playing = false
+        }
     }
 
-    private suspend fun glide(to: Float, millis: Int) = animate(knob, to, animationSpec = tween(millis, easing = if (millis > 1000) LinearEasing else FastOutSlowInEasing)) { share, _ -> put(share) }
+    private suspend fun glide(to: Float, millis: Int) =
+        animate(knob, to, animationSpec = tween(millis, easing = if (millis > 1000) LinearEasing else FastOutSlowInEasing)) { share, _ -> put(share) }
 
     private fun arrive(t: Long) {
         val r = past ?: return
@@ -194,7 +211,9 @@ internal fun marks(r: Rewind, zone: ZoneId): List<Pair<Long, String>> {
         else -> Triple(7L, ChronoUnit.DAYS, "d MMM")
     }
     val write = DateTimeFormatter.ofPattern(format, Locale.ENGLISH)
-    return generateSequence(from.truncatedTo(ChronoUnit.DAYS)) { it.plus(count, unit) }.dropWhile { it <= from }.takeWhile { it.toEpochSecond() < r.to }.map { it.toEpochSecond() to write.format(it) }.toList()
+    return generateSequence(from.truncatedTo(ChronoUnit.DAYS)) {
+        it.plus(count, unit)
+    }.dropWhile { it <= from }.takeWhile { it.toEpochSecond() < r.to }.map { it.toEpochSecond() to write.format(it) }.toList()
 }
 
 /** Such as "Yesterday", "Saturday" or "3 December". */
@@ -209,7 +228,11 @@ internal fun whenText(at: Long, now: Long, zone: ZoneId): Pair<String, String> {
     val (then, today) = Instant.ofEpochSecond(at).atZone(zone) to Instant.ofEpochSecond(now).atZone(zone)
     val day = dayText(then.toLocalDate(), today.toLocalDate())
     val ago = Duration.ofSeconds(now - at)
-    val since = when { ago.toDays() > 0 -> "${ago.toDays()}d ${ago.toHours() % 24}h"; ago.toHours() > 0 -> "${ago.toHours()}h ${ago.toMinutes() % 60}m"; else -> "${ago.toMinutes()}m" }
+    val since = when {
+        ago.toDays() > 0 -> "${ago.toDays()}d ${ago.toHours() % 24}h"
+        ago.toHours() > 0 -> "${ago.toHours()}h ${ago.toMinutes() % 60}m"
+        else -> "${ago.toMinutes()}m"
+    }
     return "$day at ${DateTimeFormatter.ofPattern("HH:mm").format(then)}" to "$since ago"
 }
 
@@ -243,7 +266,10 @@ internal fun TimelineView(look: LookBack, level: Level, modifier: Modifier = Mod
                 contentDescription = "Look back"
                 stateDescription = told
                 progressBarRangeInfo = ProgressBarRangeInfo(look.knob, 0f..1f)
-                setProgress { look.drag(it, 0f); true }
+                setProgress {
+                    look.drag(it, 0f)
+                    true
+                }
             }
             .pointerInput(r) { detectTapGestures { look.drag(share(it.x, size.width, Side.toPx()), 8.dp.toPx() / size.width) } }
             .pointerInput(r) {
@@ -279,14 +305,26 @@ private fun DrawScope.bars(steps: List<Step>, knob: Float, wide: Float, middle: 
         val share = (i + 0.5f) / steps.size
         var high = when {
             s.level == Level.UNKNOWN -> 2.dp
-            else -> (4 + 34 * ((s.load ?: 0.0) / 100).coerceIn(0.0, 1.0).pow(0.7)).dp + if (s.level == Level.WARN) 5.dp else if (s.level.bad) 9.dp else 0.dp
+            else -> (4 + 34 * ((s.load ?: 0.0) / 100).coerceIn(0.0, 1.0).pow(0.7)).dp + if (s.level == Level.WARN) {
+                5.dp
+            } else if (s.level.bad) {
+                9.dp
+            } else {
+                0.dp
+            }
         }.toPx()
         val far = (share - knob) * wide / 22.dp.toPx()
         if (s.level != Level.UNKNOWN) high *= 1 + 0.45f * swell * exp(-far * far)
         // They rise from left to right.
         val left = 1 - (grown * 2 - share).coerceIn(0f, 1f)
         high = minOf(2 * middle, high * (1 - left * left * left))
-        drawRoundRect(brushes.getValue(s.level), Offset(Side.toPx() + share * wide - thick / 2, middle - high / 2), Size(thick, high), CornerRadius(thick / 2), alpha = if (share <= knob) 1f else 0.28f)
+        drawRoundRect(
+            brushes.getValue(s.level),
+            Offset(Side.toPx() + share * wide - thick / 2, middle - high / 2),
+            Size(thick, high),
+            CornerRadius(thick / 2),
+            alpha = if (share <= knob) 1f else 0.28f,
+        )
     }
 }
 
@@ -313,10 +351,21 @@ internal fun WaveControls(look: LookBack, back: Looking) {
         )
         Spacer(Modifier.width(10.dp))
         if (at == null) {
-            Row(Modifier.clip(RoundedCornerShape(9.dp)).background(Tok.Canvas).border(1.dp, Tok.Hairline, RoundedCornerShape(9.dp)).padding(2.dp).selectableGroup()) {
+            Row(
+                Modifier.clip(RoundedCornerShape(9.dp))
+                    .background(Tok.Canvas)
+                    .border(1.dp, Tok.Hairline, RoundedCornerShape(9.dp))
+                    .padding(2.dp)
+                    .selectableGroup(),
+            ) {
                 listOf(1 to "Day", 7 to "Week", 30 to "Month").forEach { (d, name) ->
                     val on = d == back.days
-                    Box(Modifier.clip(RoundedCornerShape(7.dp)).background(if (on) Tok.Surface4 else Color.Transparent).selectable(on, role = Role.RadioButton) { back.onDays(d) }.padding(horizontal = 12.dp, vertical = 7.dp)) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(7.dp))
+                            .background(if (on) Tok.Surface4 else Color.Transparent)
+                            .selectable(on, role = Role.RadioButton) { back.onDays(d) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
                         Text(name, style = MaterialTheme.typography.labelMedium, color = if (on) Tok.Ink else Tok.InkSubtle, maxLines = 1)
                     }
                 }
@@ -327,7 +376,11 @@ internal fun WaveControls(look: LookBack, back: Looking) {
                 Text(day, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(ago, style = MaterialTheme.typography.labelSmall, color = Tok.InkSubtle, maxLines = 1)
             }
-            Box(Modifier.clip(RoundedCornerShape(9.dp)).background(Tok.Surface2).border(1.dp, Tok.HairlineStrong, RoundedCornerShape(9.dp)).clickable(role = Role.Button) { look.go(null) }.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Box(
+                Modifier.clip(RoundedCornerShape(9.dp)).background(Tok.Surface2).border(1.dp, Tok.HairlineStrong, RoundedCornerShape(9.dp)).clickable(
+                    role = Role.Button,
+                ) { look.go(null) }.padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
                 Text("Back to now", style = MaterialTheme.typography.labelMedium, color = Tok.InkMuted, maxLines = 1)
             }
         }
@@ -335,7 +388,13 @@ internal fun WaveControls(look: LookBack, back: Looking) {
 }
 
 private fun DrawScope.play() {
-    val path = Path().apply { moveTo(size.width * 0.40f, size.height * 0.31f); lineTo(size.width * 0.70f, size.height / 2); lineTo(size.width * 0.40f, size.height * 0.69f); close() }
+    val path =
+        Path().apply {
+            moveTo(size.width * 0.40f, size.height * 0.31f)
+            lineTo(size.width * 0.70f, size.height / 2)
+            lineTo(size.width * 0.40f, size.height * 0.69f)
+            close()
+        }
     drawPath(path, Tok.InkMuted, style = Stroke(1.5.dp.toPx(), join = StrokeJoin.Round))
     drawPath(path, Tok.InkMuted, style = Fill)
 }

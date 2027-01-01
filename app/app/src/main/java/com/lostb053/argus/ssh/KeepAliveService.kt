@@ -21,9 +21,16 @@ class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { Sessions.closeAll(this); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) {
+            Sessions.closeAll(this)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val n = Sessions.tabs.value.size
-        if (n == 0) { stopSelf(); return START_NOT_STICKY }
+        if (n == 0) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, 42, notification(n), type)
         return START_NOT_STICKY
@@ -32,8 +39,12 @@ class KeepAliveService : Service() {
     private fun notification(n: Int): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "SSH sessions", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).putExtra("screen", "terminals"),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(
+            this,
+            1,
+            Intent(this, MainActivity::class.java).putExtra("screen", "terminals"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val stop = PendingIntent.getService(this, 2, Intent(this, KeepAliveService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -51,8 +62,13 @@ class KeepAliveService : Service() {
 
         fun sync(ctx: Context) {
             val i = Intent(ctx, KeepAliveService::class.java)
-            if (Sessions.tabs.value.isEmpty()) ctx.stopService(i)
-            else try { ContextCompat.startForegroundService(ctx, i) } catch (_: Exception) {}
+            if (Sessions.tabs.value.isEmpty()) {
+                ctx.stopService(i)
+            } else {
+                try {
+                    ContextCompat.startForegroundService(ctx, i)
+                } catch (_: Exception) {}
+            }
         }
     }
 }

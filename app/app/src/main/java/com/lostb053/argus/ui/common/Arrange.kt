@@ -36,7 +36,9 @@ internal class Arranging(val grid: LazyGridState, val reorder: ReorderableLazyGr
 }
 
 /** Whether the finger went anywhere since it touched the screen. Only read when it lifts, so not a Compose state. */
-internal class Finger { var moved = false }
+internal class Finger {
+    var moved = false
+}
 
 @Composable
 internal fun rememberArranging(onMove: (key: String, target: String) -> Unit): Arranging {

@@ -18,12 +18,19 @@ public sealed class Overview : Page
     static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
 
     readonly FeatherView tail = new();
-    readonly TextBlock headline = Ui.Label("Looking around…", "hero", wrap: true), about = Ui.Label("", "muted", wrap: true);
+    readonly TextBlock headline = Ui.Label("Looking around…", "hero", wrap: true),
+        about = Ui.Label("", "muted", wrap: true);
     readonly Counter[] counters = [new("Services"), new("Machines and disks"), new("Containers")];
     readonly Tiles counts = new() { MinTile = 110, Gap = 8 };
     readonly TimelineView wave = new();
-    readonly Grid timeline = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8, IsVisible = false };
-    readonly Button play, back;
+    readonly Grid timeline = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+        ColumnSpacing = 8,
+        IsVisible = false,
+    };
+    readonly Button play,
+        back;
     readonly HappeningRow[] rows;
     readonly StackPanel happenings;
     readonly HappeningList list;
@@ -42,18 +49,27 @@ public sealed class Overview : Page
     List<Pause> paused = [];
     (long At, DateTime When) last;
 
-    public Overview(Session session, MainWindow window) : base(session)
+    public Overview(Session session, MainWindow window)
+        : base(session)
     {
-        problemRows = new(problems, p => p.Key, p => new ProblemRow(p, p => Go(this, window, p), r => _ = Start(r), r => _ = Dismiss(r)), (v, p) => v.Show(p, Session.Status!.Problems.Contains(p)));
+        problemRows = new(
+            problems,
+            p => p.Key,
+            p => new ProblemRow(p, p => Go(this, window, p), r => _ = Start(r), r => _ = Dismiss(r)),
+            (v, p) => v.Show(p, Session.Status!.Problems.Contains(p))
+        );
         var machines = new Tiles { MinTile = 380 };
         machineCards = new(machines, m => m.Name, m => new MachineCard(m.Name, () => window.OpenMachine(m.Name)), (v, m) => v.Show(m, past?.History));
         welcome = Welcome(window);
 
         tail.Open = w =>
         {
-            if (w.Kind == "service") ServicePanel.Open(this, Session, w.Id);
-            else if (w.IsCheck) ((Checks)window.Open("Checks")).Edit(w.Id);
-            else if (w.Host is { } host) window.OpenMachine(host);
+            if (w.Kind == "service")
+                ServicePanel.Open(this, Session, w.Id);
+            else if (w.IsCheck)
+                ((Checks)window.Open("Checks")).Edit(w.Id);
+            else if (w.Host is { } host)
+                window.OpenMachine(host);
         };
         rows = [.. Enumerable.Range(0, 4).Select(_ => new HappeningRow(at => wave.Go(at)))];
         list = new HappeningList(at =>
@@ -64,7 +80,13 @@ public sealed class Overview : Page
         happenings = Ui.Column(1, rows);
         happenings.Margin = new Thickness(-8, 0, 0, 0);
         back = Ui.Button("Back to now", () => wave.Go(null));
-        play = Ui.IconButton(Icons.Play, "Play it back", () => { if (wave.Playing) wave.Stop(); else wave.Play(); });
+        play = Ui.IconButton(Icons.Play, "Play it back", () =>
+        {
+            if (wave.Playing)
+                wave.Stop();
+            else
+                wave.Play();
+        });
         play.Classes.Set("icon", false);
         play.Classes.Add("round");
         back.IsVisible = happenings.IsVisible = false;
@@ -89,18 +111,35 @@ public sealed class Overview : Page
         };
         wave.Reached += all =>
         {
-            foreach (var r in rows) r.Mark(all);
+            foreach (var r in rows)
+                r.Mark(all);
             list.Mark(all);
             tail.Tell(all.OrderByDescending(e => e.Kind == "worse").FirstOrDefault());
         };
 
-        var hero = Ui.Card(Ui.Column(14, Ui.Fill(new Tiles { MinTile = 380, Gap = 24, RowGap = 16 }, tail, words), timeline));
+        var hero = Ui.Card(
+            Ui.Column(
+                14,
+                Ui.Fill(
+                    new Tiles
+                    {
+                        MinTile = 380,
+                        Gap = 24,
+                        RowGap = 16,
+                    },
+                    tail,
+                    words
+                ),
+                timeline
+            )
+        );
         hero.Padding = new Thickness(18, 14, 18, 8);
         page = Ui.Column(14, hero, problems, pauses, welcome, list, machines);
         Show(page);
         KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || !looking) return;
+            if (e.Key != Key.Escape || !looking)
+                return;
             e.Handled = true;
             wave.Go(null);
         };
@@ -114,48 +153,73 @@ public sealed class Overview : Page
 
     static void Go(Overview page, MainWindow window, Problem p)
     {
-        if (p.Key.StartsWith("check:", StringComparison.Ordinal)) ((Checks)window.Open("Checks")).Edit(p.Key["check:".Length..]);
-        else if (p.Key.StartsWith("service:", StringComparison.Ordinal)) ServicePanel.Open(page, page.Session, p.Key["service:".Length..]);
-        else if (string.IsNullOrEmpty(p.Host)) window.Open("Services");
-        else window.OpenMachine(p.Host);
+        if (p.Key.StartsWith("check:", StringComparison.Ordinal))
+            ((Checks)window.Open("Checks")).Edit(p.Key["check:".Length..]);
+        else if (p.Key.StartsWith("service:", StringComparison.Ordinal))
+            ServicePanel.Open(page, page.Session, p.Key["service:".Length..]);
+        else if (string.IsNullOrEmpty(p.Host))
+            window.Open("Services");
+        else
+            window.OpenMachine(p.Host);
     }
 
     // Shown until there is more than this computer.
-    static Border Welcome(MainWindow window) => Ui.Card(Ui.Column(12,
-        Ui.Label("Make it yours", "heading"),
-        Ui.Label("Argus Agent is watching this computer. Add your servers over SSH, the services you run, and your phone.", "muted", wrap: true),
-        Ui.Row(8,
-            Ui.Button("Add a machine", () => ((Machines)window.Open("Machines")).Add(), "primary", Icons.Add),
-            Ui.Button("Add a service", () => ((Services)window.Open("Services")).Edit(null), icon: Icons.Services),
-            Ui.Button("Pair a phone", () => window.Open("Phone"), icon: Icons.Phone))));
+    static Border Welcome(MainWindow window) =>
+        Ui.Card(
+            Ui.Column(
+                12,
+                Ui.Label("Make it yours", "heading"),
+                Ui.Label("Argus Agent is watching this computer. Add your servers over SSH, the services you run, and your phone.", "muted", wrap: true),
+                Ui.Row(
+                    8,
+                    Ui.Button("Add a machine", () => ((Machines)window.Open("Machines")).Add(), "primary", Icons.Add),
+                    Ui.Button("Add a service", () => ((Services)window.Open("Services")).Edit(null), icon: Icons.Services),
+                    Ui.Button("Pair a phone", () => window.Open("Phone"), icon: Icons.Phone)
+                )
+            )
+        );
 
     public override void Refresh()
     {
-        if (looking) return; // until it is back to now
-        if (DateTime.UtcNow - readAt >= Every) _ = Read();
+        if (looking)
+            return; // until it is back to now
+        if (DateTime.UtcNow - readAt >= Every)
+            _ = Read();
         tail.Level = Session.Level;
         if (Session.Status is not { } s || Session.Catalog is not { } c)
         {
-            if (Session.Lost is not null) (headline.Text, about.Text) = ("Can't see anything", "The agent on this computer is not answering.");
+            if (Session.Lost is not null)
+                (headline.Text, about.Text) = ("Can't see anything", "The agent on this computer is not answering.");
             welcome.IsVisible = false;
             return;
         }
         // Amber starts at 80%, problems and alerts only at 90%. Then the reason stands below.
-        headline.Text = s.Problems.Count == 0 ? Session.Level is "warn" or "crit" ? "Worth a look" : "All is well" : Text.Count(s.Problems.Count, "thing needs", "things need") + " your attention";
+        headline.Text =
+            s.Problems.Count == 0
+                ? Session.Level is "warn" or "crit"
+                    ? "Worth a look"
+                    : "All is well"
+                : Text.Count(s.Problems.Count, "thing needs", "things need") + " your attention";
         var up = c.Services.Count(x => x.Status is { Down: false });
-        about.Text = string.Join("  ·  ", new[]
-        {
-            s.Problems.Count == 0 && s.Worth is { Count: > 0 } worth ? string.Join(", ", worth) : null,
-            Text.Count(s.Hosts.Count(h => h.Ok), "machine") + " reporting",
-            c.Services.Count > 0 ? $"{up} of {Text.Count(c.Services.Count, "service")} up" : null,
-            s.Hosts.Count > 0 ? "checked " + Text.Ago(s.Hosts.Max(h => h.CollectedAt), DateTimeOffset.Now) : null,
-        }.Where(x => x is not null));
+        about.Text = string.Join(
+            "  ·  ",
+            new[]
+            {
+                s.Problems.Count == 0 && s.Worth is { Count: > 0 } worth ? string.Join(", ", worth) : null,
+                Text.Count(s.Hosts.Count(h => h.Ok), "machine") + " reporting",
+                c.Services.Count > 0 ? $"{up} of {Text.Count(c.Services.Count, "service")} up" : null,
+                s.Hosts.Count > 0 ? "checked " + Text.Ago(s.Hosts.Max(h => h.CollectedAt), DateTimeOffset.Now) : null,
+            }.Where(x => x is not null)
+        );
         var eyes = s.Eyes ?? [];
         tail.Show(eyes);
-        for (var i = 0; i < counters.Length; i++) counters[i].Show([.. eyes.Where(e => e.Side == i)]);
+        for (var i = 0; i < counters.Length; i++)
+            counters[i].Show([.. eyes.Where(e => e.Side == i)]);
         counters[0].Call(eyes.Exists(e => e.IsCheck) ? "Services and checks" : "Services");
         List<Problem> now = [.. s.Problems];
-        foreach (var (what, at) in staying) if (!now.Exists(p => p.Key == what.Key)) now.Insert(Math.Min(at, now.Count), what);
+        foreach (var (what, at) in staying)
+            if (!now.Exists(p => p.Key == what.Key))
+                now.Insert(Math.Min(at, now.Count), what);
         problems.IsVisible = now.Count > 0;
         problemRows.Show(now);
         tail.Wake(s.Problems.Find(p => p.Fix == "busy")?.Key ?? staying.Find(x => problemRows.Views[x.What.Key].Asked).What?.Key);
@@ -168,7 +232,8 @@ public sealed class Overview : Page
     void Show(List<Pause> now)
     {
         pauses.IsVisible = now.Count > 0;
-        if (now.SequenceEqual(paused)) return;
+        if (now.SequenceEqual(paused))
+            return;
         paused = now;
         pauses.Children.Clear();
         foreach (var p in now)
@@ -189,7 +254,10 @@ public sealed class Overview : Page
             await Session.Client.Do(HttpMethod.Post, "/v1/dismiss", new DismissThis(row.Problem.Key), Json.Default.DismissThis);
             await Session.Refresh();
         }
-        catch (Exception e) when (Sheet.Expected(e)) { row.Regret(Sheet.Explain(e)); }
+        catch (Exception e) when (Sheet.Expected(e))
+        {
+            row.Regret(Sheet.Explain(e));
+        }
     }
 
     // Has the agent start it again. The row says how that goes.
@@ -207,7 +275,10 @@ public sealed class Overview : Page
             await Task.Delay(TimeSpan.FromSeconds(4.5));
             await row.Leave();
         }
-        catch (Exception e) when (Sheet.Expected(e)) { row.Regret(Sheet.Explain(e)); }
+        catch (Exception e) when (Sheet.Expected(e))
+        {
+            row.Regret(Sheet.Explain(e));
+        }
         staying.RemoveAll(x => x.What.Key == what.Key);
         Refresh();
     }
@@ -219,15 +290,20 @@ public sealed class Overview : Page
         try
         {
             var now = await Session.Client.Get($"/v1/rewind?hours={hours}", Json.Default.Rewind);
-            if (hours != Hours[range]) return; // another one was chosen meanwhile
+            if (hours != Hours[range])
+                return; // another one was chosen meanwhile
             wave.Show(now);
-            if (looking) return; // at the one before
+            if (looking)
+                return; // at the one before
             past = now;
             timeline.IsVisible = true;
             list.Show(now);
             Refresh();
         }
-        catch (Exception e) when (Sheet.Expected(e)) { readAt = default; } // the window says that the agent is gone
+        catch (Exception e) when (Sheet.Expected(e))
+        {
+            readAt = default;
+        } // the window says that the agent is gone
     }
 
     // Everything as it was at the time that the wave is at.
@@ -235,10 +311,12 @@ public sealed class Overview : Page
     {
         if (wave.At is not { } at || past is null)
         {
-            if (looking) Turn(false);
+            if (looking)
+                Turn(false);
             return;
         }
-        if (!looking) Turn(true);
+        if (!looking)
+            Turn(true);
         Sway(at);
         tail.Watch(wave.TranslatePoint(wave.Knob, tail));
 
@@ -250,17 +328,20 @@ public sealed class Overview : Page
         var when = DateTimeOffset.FromUnixTimeSeconds(at).ToLocalTime();
         about.Text = Text.When(when, DateTimeOffset.Now) + "  ·  " + Text.Ago(when, DateTimeOffset.Now);
         var around = past.Around(at, rows.Length);
-        for (var i = 0; i < rows.Length; i++) rows[i].Show(i < around.Count ? around[i] : null, at, past.Length / 86400.0);
+        for (var i = 0; i < rows.Length; i++)
+            rows[i].Show(i < around.Count ? around[i] : null, at, past.Length / 86400.0);
         list.Look(at);
-        foreach (var (name, card) in machineCards.Views) card.Show(past, at, name, [.. was.Where(w => w.Host == name)]);
+        foreach (var (name, card) in machineCards.Views)
+            card.Show(past, at, name, [.. was.Where(w => w.Host == name)]);
     }
 
-    static string Story(List<Watched> trouble, string level) => trouble switch
-    {
-        [] => level == "warn" ? "Worth a look" : "All was well",
-        [var one] => $"{one.Name} {Text.Was(one.Note)}",
-        _ => trouble.Count + " things needed attention",
-    };
+    static string Story(List<Watched> trouble, string level) =>
+        trouble switch
+        {
+            [] => level == "warn" ? "Worth a look" : "All was well",
+            [var one] => $"{one.Name} {Text.Was(one.Note)}",
+            _ => trouble.Count + " things needed attention",
+        };
 
     // What is only true now makes room, but the window stays as high as it is.
     void Turn(bool back)
@@ -275,7 +356,8 @@ public sealed class Overview : Page
         }
         // On one line, so that nothing moves while time goes by.
         (headline.TextWrapping, headline.TextTrimming) = back ? (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis) : (TextWrapping.Wrap, TextTrimming.None);
-        if (back) return;
+        if (back)
+            return;
         list.Look(null);
         tail.Asleep = false;
         tail.Watch(null);
@@ -288,7 +370,8 @@ public sealed class Overview : Page
     {
         var now = DateTime.UtcNow;
         var seconds = (now - last.When).TotalSeconds;
-        if (seconds < 0.2) tail.Push((last.At - at) / (double)past!.Length * 260);
+        if (seconds < 0.2)
+            tail.Push((last.At - at) / (double)past!.Length * 260);
         last = (at, now);
     }
 }
@@ -296,7 +379,8 @@ public sealed class Overview : Page
 /// <summary>How many of one kind there are, and whether they are fine.</summary>
 sealed class Counter : UserControl
 {
-    readonly TextBlock number = Ui.Label("", "big"), name = Ui.Label("", "muted small");
+    readonly TextBlock number = Ui.Label("", "big"),
+        name = Ui.Label("", "muted small");
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 6);
 
     public Counter(string name)
@@ -312,7 +396,11 @@ sealed class Counter : UserControl
     {
         number.Text = Text.Plain(watched.Count);
         number.Foreground = watched.Count > 0 ? Palette.Ink : Palette.InkTertiary;
-        dot.Fill = watched.Exists(w => w.Level is "crit" or "down") ? Palette.Red : watched.Exists(w => w.Level == "warn") ? Palette.Amber : watched.Exists(w => w.Level == "ok") ? Palette.Green : Palette.InkTertiary;
+        dot.Fill =
+            watched.Exists(w => w.Level is "crit" or "down") ? Palette.Red
+            : watched.Exists(w => w.Level == "warn") ? Palette.Amber
+            : watched.Exists(w => w.Level == "ok") ? Palette.Green
+            : Palette.InkTertiary;
     }
 }
 
@@ -322,14 +410,20 @@ public sealed class HappeningRow : Border
     protected override Type StyleKeyOverride => typeof(Border);
 
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 7);
-    readonly TextBlock time = Ui.Mono(""), text = Ui.Label("");
-    readonly Run name = new(), what = new();
+    readonly TextBlock time = Ui.Mono(""),
+        text = Ui.Label("");
+    readonly Run name = new(),
+        what = new();
     Happening? shown;
 
     public HappeningRow(Action<long> go)
     {
         (Padding, CornerRadius, Background) = (new Thickness(8, 3), new CornerRadius(6), Brushes.Transparent);
-        Ui.Clickable(this, "", () => { if (shown is { } s) go(s.At); });
+        Ui.Clickable(this, "", () =>
+        {
+            if (shown is { } s)
+                go(s.At);
+        });
         text.Inlines = [name, what];
         what.Foreground = Palette.InkSubtle;
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 10 };
@@ -344,10 +438,15 @@ public sealed class HappeningRow : Border
     {
         // An empty one keeps its room.
         (IsHitTestVisible, Focusable) = (h is not null, h is not null);
-        Opacity = h is null ? 0 : h.At <= at ? 1 : 0.45;
-        if (h == shown) return;
+        Opacity =
+            h is null ? 0
+            : h.At <= at ? 1
+            : 0.45;
+        if (h == shown)
+            return;
         shown = h;
-        if (h is null) return;
+        if (h is null)
+            return;
         dot.Fill = h.Colour;
         time.Text = Text.Clock(DateTimeOffset.FromUnixTimeSeconds(h.At).ToLocalTime(), days);
         (name.Text, what.Text) = (h.Title, "  " + h.Says);
@@ -377,12 +476,21 @@ public sealed class HappeningList : Card
     {
         this.go = go;
         (Padding, IsVisible) = (new Thickness(18, 14, 18, 10), false);
-        scroll = new ScrollViewer { Content = days, MaxHeight = 420, Margin = new Thickness(-8, 0, 0, 0) };
-        more = Ui.Button("", () =>
+        scroll = new ScrollViewer
         {
-            all = !all;
-            Fill();
-        }, "small");
+            Content = days,
+            MaxHeight = 420,
+            Margin = new Thickness(-8, 0, 0, 0),
+        };
+        more = Ui.Button(
+            "",
+            () =>
+            {
+                all = !all;
+                Fill();
+            },
+            "small"
+        );
         more.HorizontalAlignment = HorizontalAlignment.Left;
         Child = Ui.Column(8, Ui.Spread(Ui.Label("What happened", "heading"), count), scroll, more);
     }
@@ -390,21 +498,26 @@ public sealed class HappeningList : Card
     public void Show(Rewind now)
     {
         // Every minute there is a new one, and mostly with the same in it.
-        var same = past is not null && past.Events.SequenceEqual(now.Events) && past.To.ToLocalTime().Date == now.To.ToLocalTime().Date && Days(past) == Days(now);
+        var same =
+            past is not null && past.Events.SequenceEqual(now.Events) && past.To.ToLocalTime().Date == now.To.ToLocalTime().Date && Days(past) == Days(now);
         past = now;
-        if (!same) Fill();
+        if (!same)
+            Fill();
     }
 
     /// <summary>Dims what came after that time.</summary>
     public void Look(long? at)
     {
-        foreach (var (row, what) in rows) row.Show(what, at ?? long.MaxValue, 1);
-        if (at is null) Mark([]);
+        foreach (var (row, what) in rows)
+            row.Show(what, at ?? long.MaxValue, 1);
+        if (at is null)
+            Mark([]);
     }
 
     public void Mark(IReadOnlyList<Happening> which)
     {
-        foreach (var (row, _) in rows) row.Mark(which);
+        foreach (var (row, _) in rows)
+            row.Mark(which);
     }
 
     static double Days(Rewind r) => Math.Round(r.Length / 86400.0);
@@ -416,7 +529,10 @@ public sealed class HappeningList : Card
         days.Children.Clear();
         var events = past!.Events;
         count.Text = events.Count > 0 ? Text.Plain(events.Count) : "";
-        if (events.Count == 0) days.Children.Add(Named(Days(past) is 1 ? "Nothing happened in the last day" : $"Nothing happened in the last {Text.Plain((int)Days(past))} days", 0));
+        if (events.Count == 0)
+            days.Children.Add(
+                Named(Days(past) is 1 ? "Nothing happened in the last day" : $"Nothing happened in the last {Text.Plain((int)Days(past))} days", 0)
+            );
         foreach (var day in events.TakeLast(all ? events.Count : Latest).Reverse().GroupBy(e => Local(e.At).Date))
         {
             days.Children.Add(Named(Text.Day(Local(day.First().At), past.To.ToLocalTime()), days.Children.Count > 0 ? 8 : 0));
@@ -449,8 +565,12 @@ sealed class ProblemRow : Card
 {
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.Red);
     readonly Pulse pulse = new();
-    readonly TextBlock text = Ui.Label("", "", Palette.Ink), host = Ui.Label("", "muted"), why = Ui.Label("", "small", Palette.InkMuted, wrap: true), going = Ui.Label("Starting…", "muted small");
-    readonly Button start, dismiss;
+    readonly TextBlock text = Ui.Label("", "", Palette.Ink),
+        host = Ui.Label("", "muted"),
+        why = Ui.Label("", "small", Palette.InkMuted, wrap: true),
+        going = Ui.Label("Starting…", "muted small");
+    readonly Button start,
+        dismiss;
     string? said;
 
     public Problem Problem { get; private set; }
@@ -483,7 +603,8 @@ sealed class ProblemRow : Card
     /// <param name="still">Whether it is still a problem, and not only here to say how it went.</param>
     public void Show(Problem p, bool still)
     {
-        if (still) (Problem, said) = (p, null);
+        if (still)
+            (Problem, said) = (p, null);
         Dress();
     }
 
@@ -507,7 +628,8 @@ sealed class ProblemRow : Card
 
     public async Task Leave()
     {
-        if (said is null || !Motion.Allowed) return;
+        if (said is null || !Motion.Allowed)
+            return;
         Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(220) }];
         Opacity = 0;
         await Task.Delay(240);
@@ -518,13 +640,21 @@ sealed class ProblemRow : Card
     {
         var (p, well) = (Problem, said is not null);
         var waking = !well && (Asked || p.Fix == "busy");
-        Background = well ? Palette.GreenTint : p.Level is "crit" or "down" ? Palette.RedTint : Palette.AmberTint;
+        Background =
+            well ? Palette.GreenTint
+            : p.Level is "crit" or "down" ? Palette.RedTint
+            : Palette.AmberTint;
         text.Text = said ?? p.Text;
         AutomationProperties.SetName(this, text.Text);
         (host.IsVisible, host.Text) = (!well && !string.IsNullOrEmpty(p.Host) && !p.Text.Contains(p.Host, StringComparison.Ordinal), p.Host);
         pulse.IsVisible = well || waking || p.Fix is "start" or "restart";
         dot.Fill = Palette.ForLevel(well ? "ok" : p.Level);
-        pulse.Show(p.Level, well ? Beat.Well : waking ? Beat.Waking : Beat.None);
+        pulse.Show(
+            p.Level,
+            well ? Beat.Well
+                : waking ? Beat.Waking
+                : Beat.None
+        );
         going.IsVisible = waking;
         dismiss.IsVisible = !well && !waking && p.Dismiss;
         start.IsVisible = !well && !waking && p.Fix is "start" or "restart";
@@ -537,7 +667,11 @@ sealed class ProblemRow : Card
 /// <summary>One machine: is it fine, and how busy has it been.</summary>
 sealed class MachineCard : Card
 {
-    readonly TextBlock sub = Ui.Label("", "muted small"), cpu = Ui.Label("", "big"), memory = Ui.Label("", "big"), disk = Ui.Label("", "big"), diskName = Ui.Label("Disk", "muted small");
+    readonly TextBlock sub = Ui.Label("", "muted small"),
+        cpu = Ui.Label("", "big"),
+        memory = Ui.Label("", "big"),
+        disk = Ui.Label("", "big"),
+        diskName = Ui.Label("Disk", "muted small");
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 9);
     readonly Chart chart = new() { Height = 84 };
     readonly Grid numbers;
@@ -563,7 +697,11 @@ sealed class MachineCard : Card
     public void Show(Machine m, History? history)
     {
         dot.Fill = Palette.ForLevel(m.Ok ? m.Level : "down");
-        sub.Text = m.Ok ? string.Join("  ·  ", new[] { m.Host?.Platform, m.Host is { UptimeSec: > 0 } h ? "up " + Text.Duration(h.UptimeSec) : null }.Where(x => !string.IsNullOrEmpty(x)))
+        sub.Text = m.Ok
+            ? string.Join(
+                "  ·  ",
+                new[] { m.Host?.Platform, m.Host is { UptimeSec: > 0 } h ? "up " + Text.Duration(h.UptimeSec) : null }.Where(x => !string.IsNullOrEmpty(x))
+            )
             : Text.Sentence(m.Error ?? "Not reporting");
         ToolTip.SetTip(sub, m.Ok ? null : m.Error);
         Number(cpu, m.Cpu?.Percent);
@@ -572,7 +710,8 @@ sealed class MachineCard : Card
         Number(disk, fullest?.UsedPercent);
         diskName.Text = fullest is null || m.Disks!.Count == 1 ? "Disk" : "Fullest disk, " + fullest.Mount;
         numbers.Opacity = m.Ok ? 1 : 0.45;
-        if (history is not null) chart.Show(history, m.Name);
+        if (history is not null)
+            chart.Show(history, m.Name);
     }
 
     /// <summary>As it was at a time.</summary>
@@ -588,10 +727,12 @@ sealed class MachineCard : Card
         Number(disk, fullest.Full);
         diskName.Text = fullest.Full is null ? "Disk" : "Fullest disk, " + fullest.Name;
         numbers.Opacity = self?.Level is "ok" or "warn" or "crit" ? 1 : 0.45;
-        if (past.History is not null) chart.Show(past.History, name, at);
+        if (past.History is not null)
+            chart.Show(past.History, name, at);
     }
 
-    static double? Full(string note) => note.Split('%') is [var percent, _, ..] && double.TryParse(percent, System.Globalization.CultureInfo.InvariantCulture, out var p) ? p : null;
+    static double? Full(string note) =>
+        note.Split('%') is [var percent, _, ..] && double.TryParse(percent, System.Globalization.CultureInfo.InvariantCulture, out var p) ? p : null;
 
     static void Number(TextBlock t, double? percent)
     {

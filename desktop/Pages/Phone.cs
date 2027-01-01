@@ -11,35 +11,70 @@ namespace Argus.Desktop.Pages;
 /// <summary>Pairs the Argus app: one code, scanned once.</summary>
 public sealed class Phone : Page
 {
-    readonly Image code = new() { Width = 300, Height = 300, Stretch = Stretch.Fill };
+    readonly Image code = new()
+    {
+        Width = 300,
+        Height = 300,
+        Stretch = Stretch.Fill,
+    };
     readonly Border paper;
     readonly Button show;
-    readonly StackPanel addresses = new() { Spacing = 2 }, offPart, onPart;
+    readonly StackPanel addresses = new() { Spacing = 2 },
+        offPart,
+        onPart;
     readonly ToggleSwitch keys;
-    readonly TextBlock copied = Ui.Label("", "muted small"), until = Ui.Label("", "muted small");
+    readonly TextBlock copied = Ui.Label("", "muted small"),
+        until = Ui.Label("", "muted small");
     string link = "";
     bool settingKeys;
 
-    public Phone(Session session) : base(session)
+    public Phone(Session session)
+        : base(session)
     {
         RenderOptions.SetBitmapInterpolationMode(code, BitmapInterpolationMode.None); // sharp squares
         AutomationProperties.SetName(code, "Pairing code");
         show = Ui.Button("Show the code", () => Try(Pair), "primary");
         (show.HorizontalAlignment, show.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
         code.IsVisible = false;
-        paper = new Border { Width = 332, Height = 332, CornerRadius = new CornerRadius(16), Background = Palette.Surface2, Child = new Panel { Children = { show, code } } };
+        paper = new Border
+        {
+            Width = 332,
+            Height = 332,
+            CornerRadius = new CornerRadius(16),
+            Background = Palette.Surface2,
+            Child = new Panel { Children = { show, code } },
+        };
 
         keys = new ToggleSwitch { OnContent = null, OffContent = null };
         AutomationProperties.SetName(keys, "Share API keys and SSH logins");
-        keys.IsCheckedChanged += (_, _) => { if (!settingKeys) Try(() => Session.Client.Do(HttpMethod.Put, "/v1/keys/sharing", new Switch(keys.IsChecked == true), Json.Default.Switch)); };
+        keys.IsCheckedChanged += (_, _) =>
+        {
+            if (!settingKeys)
+                Try(() => Session.Client.Do(HttpMethod.Put, "/v1/keys/sharing", new Switch(keys.IsChecked == true), Json.Default.Switch));
+        };
 
-        var steps = Ui.Column(14,
-            Step("1", "Open Argus on your phone"), Step("2", "Settings, then Scan agent code"), Step("3", "Point it at this code"),
-            Ui.Label("The code lets one phone in, once, within ten minutes. That phone can read the agent, and start things again where you allow that. Access lists every phone, and removes one.", "muted small", wrap: true));
-        var side = Ui.Column(20, steps,
+        var steps = Ui.Column(
+            14,
+            Step("1", "Open Argus on your phone"),
+            Step("2", "Settings, then Scan agent code"),
+            Step("3", "Point it at this code"),
+            Ui.Label(
+                "The code lets one phone in, once, within ten minutes. That phone can read the agent, and start things again where you allow that. Access lists every phone, and removes one.",
+                "muted small",
+                wrap: true
+            )
+        );
+        var side = Ui.Column(
+            20,
+            steps,
             Ui.Column(8, Ui.Label("Addresses your phone will try", "section"), addresses),
-            Ui.Setting("Share API keys and SSH logins", "Only with phones you paired. Keys are sent encrypted, and each phone logs in to your machines with a key of its own.", keys),
-            Ui.Row(8, Ui.Button("Copy as text", () => Try(Copy)), copied, until));
+            Ui.Setting(
+                "Share API keys and SSH logins",
+                "Only with phones you paired. Keys are sent encrypted, and each phone logs in to your machines with a key of its own.",
+                keys
+            ),
+            Ui.Row(8, Ui.Button("Copy as text", () => Try(Copy)), copied, until)
+        );
         var both = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 32 };
         both.Children.Add(paper);
         paper.VerticalAlignment = VerticalAlignment.Top;
@@ -47,17 +82,46 @@ public sealed class Phone : Page
         both.Children.Add(side);
         onPart = Ui.Column(0, Ui.Card(both));
         ((Border)onPart.Children[0]).Padding = new Thickness(26);
-        offPart = Ui.Column(0, Ui.Card(Ui.Column(14,
-            Ui.Label("Your phone can't reach the agent yet", "heading"),
-            Ui.Label("It only answers this computer. Let it answer your home network or VPN too, and every phone needs a code from here first. Never forward its port to the internet.", "muted", wrap: true),
-            Ui.Row(8, Ui.Button("Let phones connect", () => Try(LetIn), "primary")))));
+        offPart = Ui.Column(
+            0,
+            Ui.Card(
+                Ui.Column(
+                    14,
+                    Ui.Label("Your phone can't reach the agent yet", "heading"),
+                    Ui.Label(
+                        "It only answers this computer. Let it answer your home network or VPN too, and every phone needs a code from here first. Never forward its port to the internet.",
+                        "muted",
+                        wrap: true
+                    ),
+                    Ui.Row(8, Ui.Button("Let phones connect", () => Try(LetIn), "primary"))
+                )
+            )
+        );
         Show(Ui.Column(18, Header("Phone"), offPart, onPart));
         offPart.IsVisible = onPart.IsVisible = false;
     }
 
-    static StackPanel Step(string number, string text) => Ui.Row(12,
-        new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Palette.GreenTint, Child = new TextBlock { Text = number, Foreground = Palette.Green, FontWeight = FontWeight.SemiBold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } },
-        Ui.Label(text, "", Palette.Ink));
+    static StackPanel Step(string number, string text) =>
+        Ui.Row(
+            12,
+            new Border
+            {
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(13),
+                Background = Palette.GreenTint,
+                Child = new TextBlock
+                {
+                    Text = number,
+                    Foreground = Palette.Green,
+                    FontWeight = FontWeight.SemiBold,
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+            Ui.Label(text, "", Palette.Ink)
+        );
 
     public override void Opened()
     {
@@ -78,8 +142,17 @@ public sealed class Phone : Page
         addresses.Children.Clear();
         foreach (var a in known)
         {
-            var box = new CheckBox { IsChecked = true, Tag = a.Value, Content = Ui.Row(10, Ui.Mono(a.Value, 13, Palette.InkMuted), Ui.Label(a.Label, "muted small")) };
-            box.IsCheckedChanged += (_, _) => { if (code.IsVisible) Try(Pair); };
+            var box = new CheckBox
+            {
+                IsChecked = true,
+                Tag = a.Value,
+                Content = Ui.Row(10, Ui.Mono(a.Value, 13, Palette.InkMuted), Ui.Label(a.Label, "muted small")),
+            };
+            box.IsCheckedChanged += (_, _) =>
+            {
+                if (code.IsVisible)
+                    Try(Pair);
+            };
             addresses.Children.Add(box);
         }
     }
@@ -99,8 +172,10 @@ public sealed class Phone : Page
 
     async Task Copy()
     {
-        if (link.Length == 0) await Pair();
-        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(link);
+        if (link.Length == 0)
+            await Pair();
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(link);
         copied.Text = "Copied";
     }
 
@@ -112,7 +187,8 @@ public sealed class Phone : Page
 
     public override void Refresh()
     {
-        if (Session.Catalog is not { } c || keys.IsPointerOver) return;
+        if (Session.Catalog is not { } c || keys.IsPointerOver)
+            return;
         settingKeys = true;
         keys.IsChecked = c.KeysShared;
         settingKeys = false;

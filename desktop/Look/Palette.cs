@@ -10,27 +10,70 @@ public static class Palette
     /// <summary>One set of colours. App.axaml takes them from here too, as "Argus" and their name.</summary>
     sealed record Look(IReadOnlyDictionary<string, string> Colours)
     {
-        readonly Dictionary<string, ImmutableSolidColorBrush> brushes = Colours.ToDictionary(c => c.Key, c => new ImmutableSolidColorBrush(Color.Parse(c.Value)));
+        readonly Dictionary<string, ImmutableSolidColorBrush> brushes = Colours.ToDictionary(
+            c => c.Key,
+            c => new ImmutableSolidColorBrush(Color.Parse(c.Value))
+        );
         public ImmutableSolidColorBrush this[string name] => brushes[name];
     }
 
-    static readonly Look Dark = new(new Dictionary<string, string>
-    {
-        ["Canvas"] = "#0A0F14", ["Rail"] = "#0D141A", ["RailHover"] = "#131C24", ["Surface1"] = "#111920", ["Surface2"] = "#16212A",
-        ["Surface3"] = "#1C2934", ["Surface4"] = "#22313D", ["Hairline"] = "#1F2C36", ["HairlineStrong"] = "#2C3D4A", ["HairlineHover"] = "#3A4E5D",
-        ["Ink"] = "#F2F6F8", ["InkMuted"] = "#C9D5DD", ["InkSubtle"] = "#93A3AF", ["InkTertiary"] = "#7D8E9B", ["Green"] = "#2EC4A0",
-        ["GreenHover"] = "#5FDDBE", ["GreenTint"] = "#0F2E2A", ["OnGreen"] = "#00201A", ["Sky"] = "#4FC3F7", ["Red"] = "#F2545B",
-        ["RedTint"] = "#2B171B", ["Amber"] = "#F5B841", ["AmberTint"] = "#2A2315",
-    });
+    static readonly Look Dark = new(
+        new Dictionary<string, string>
+        {
+            ["Canvas"] = "#0A0F14",
+            ["Rail"] = "#0D141A",
+            ["RailHover"] = "#131C24",
+            ["Surface1"] = "#111920",
+            ["Surface2"] = "#16212A",
+            ["Surface3"] = "#1C2934",
+            ["Surface4"] = "#22313D",
+            ["Hairline"] = "#1F2C36",
+            ["HairlineStrong"] = "#2C3D4A",
+            ["HairlineHover"] = "#3A4E5D",
+            ["Ink"] = "#F2F6F8",
+            ["InkMuted"] = "#C9D5DD",
+            ["InkSubtle"] = "#93A3AF",
+            ["InkTertiary"] = "#7D8E9B",
+            ["Green"] = "#2EC4A0",
+            ["GreenHover"] = "#5FDDBE",
+            ["GreenTint"] = "#0F2E2A",
+            ["OnGreen"] = "#00201A",
+            ["Sky"] = "#4FC3F7",
+            ["Red"] = "#F2545B",
+            ["RedTint"] = "#2B171B",
+            ["Amber"] = "#F5B841",
+            ["AmberTint"] = "#2A2315",
+        }
+    );
 
-    static readonly Look Light = new(new Dictionary<string, string>
-    {
-        ["Canvas"] = "#F3F6F8", ["Rail"] = "#EAEFF3", ["RailHover"] = "#E0E8ED", ["Surface1"] = "#FFFFFF", ["Surface2"] = "#EDF2F5",
-        ["Surface3"] = "#DFE7EC", ["Surface4"] = "#D3DDE4", ["Hairline"] = "#DCE4EA", ["HairlineStrong"] = "#C2CED7", ["HairlineHover"] = "#A9B8C3",
-        ["Ink"] = "#101A21", ["InkMuted"] = "#33444F", ["InkSubtle"] = "#4D5E6A", ["InkTertiary"] = "#596A76", ["Green"] = "#0A7560",
-        ["GreenHover"] = "#075A4A", ["GreenTint"] = "#DDF3ED", ["OnGreen"] = "#FFFFFF", ["Sky"] = "#0A6A9C", ["Red"] = "#C22B38",
-        ["RedTint"] = "#FBE6E8", ["Amber"] = "#8A5600", ["AmberTint"] = "#FAEFD9",
-    });
+    static readonly Look Light = new(
+        new Dictionary<string, string>
+        {
+            ["Canvas"] = "#F3F6F8",
+            ["Rail"] = "#EAEFF3",
+            ["RailHover"] = "#E0E8ED",
+            ["Surface1"] = "#FFFFFF",
+            ["Surface2"] = "#EDF2F5",
+            ["Surface3"] = "#DFE7EC",
+            ["Surface4"] = "#D3DDE4",
+            ["Hairline"] = "#DCE4EA",
+            ["HairlineStrong"] = "#C2CED7",
+            ["HairlineHover"] = "#A9B8C3",
+            ["Ink"] = "#101A21",
+            ["InkMuted"] = "#33444F",
+            ["InkSubtle"] = "#4D5E6A",
+            ["InkTertiary"] = "#596A76",
+            ["Green"] = "#0A7560",
+            ["GreenHover"] = "#075A4A",
+            ["GreenTint"] = "#DDF3ED",
+            ["OnGreen"] = "#FFFFFF",
+            ["Sky"] = "#0A6A9C",
+            ["Red"] = "#C22B38",
+            ["RedTint"] = "#FBE6E8",
+            ["Amber"] = "#8A5600",
+            ["AmberTint"] = "#FAEFD9",
+        }
+    );
 
     static Look look = Dark;
 
@@ -42,9 +85,11 @@ public static class Palette
     /// <summary>Takes the light colours or the dark ones, for the styles as well.</summary>
     public static void Use(bool light, IResourceDictionary styles)
     {
-        if (light != IsLight) Version++;
+        if (light != IsLight)
+            Version++;
         look = light ? Light : Dark;
-        foreach (var name in look.Colours.Keys) styles["Argus" + name] = look[name];
+        foreach (var name in look.Colours.Keys)
+            styles["Argus" + name] = look[name];
     }
 
     public static IImmutableBrush Canvas => look["Canvas"];
@@ -80,18 +125,37 @@ public static class Palette
 
     public static readonly FontFamily Mono = new("avares://ArgusAgent/Assets#JetBrains Mono");
 
-    public const double Warn = 80, Critical = 90;
+    public const double Warn = 80,
+        Critical = 90;
 
-    public static IBrush ForPercent(double p) => p >= Critical ? Red : p >= Warn ? Amber : Green;
+    public static IBrush ForPercent(double p) =>
+        p >= Critical ? Red
+        : p >= Warn ? Amber
+        : Green;
 
     /// <summary>The agent's levels: ok, warn, crit, down and unknown.</summary>
-    public static IBrush ForLevel(string level) => level switch { "ok" => Green, "warn" => Amber, "crit" or "down" => Red, _ => InkTertiary };
+    public static IBrush ForLevel(string level) =>
+        level switch
+        {
+            "ok" => Green,
+            "warn" => Amber,
+            "crit" or "down" => Red,
+            _ => InkTertiary,
+        };
 
-    public static Color ColorFor(string level) => level switch { "ok" => GreenColor, "warn" => AmberColor, "crit" or "down" => RedColor, _ => GreyColor };
+    public static Color ColorFor(string level) =>
+        level switch
+        {
+            "ok" => GreenColor,
+            "warn" => AmberColor,
+            "crit" or "down" => RedColor,
+            _ => GreyColor,
+        };
 }
 
 /// <summary>Something made of the colours of the palette, and made again once those change.</summary>
-public sealed class PerLook<T>(Func<T> make) where T : class
+public sealed class PerLook<T>(Func<T> make)
+    where T : class
 {
     T? made;
     int version;
@@ -100,7 +164,8 @@ public sealed class PerLook<T>(Func<T> make) where T : class
     {
         get
         {
-            if (made is null || version != Palette.Version) (made, version) = (make(), Palette.Version);
+            if (made is null || version != Palette.Version)
+                (made, version) = (make(), Palette.Version);
             return made;
         }
     }

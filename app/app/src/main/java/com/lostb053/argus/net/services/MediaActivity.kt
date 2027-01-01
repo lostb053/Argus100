@@ -2,12 +2,6 @@ package com.lostb053.argus.net.services
 
 import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.ServiceType
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -15,17 +9,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /** One line of the "Now" strip. */
 @androidx.compose.runtime.Immutable
-data class NowItem(
-    val title: String,
-    val subtitle: String,
-    val progress: Float? = null,
-    val tag: String = "",
-    val serviceId: String,
-    val sortKey: Long = 0,
-)
+data class NowItem(val title: String, val subtitle: String, val progress: Float? = null, val tag: String = "", val serviceId: String, val sortKey: Long = 0)
 
 @androidx.compose.runtime.Immutable
 data class NowData(
@@ -57,7 +50,9 @@ object Activity {
                             ServiceType.RADARR -> Triple(emptyList(), emptyList(), radarr(base, s.apiKey.trim(), s.id))
                             else -> Triple(emptyList(), emptyList(), emptyList())
                         }
-                    } catch (_: Exception) { Triple(emptyList(), emptyList(), emptyList()) }
+                    } catch (_: Exception) {
+                        Triple(emptyList(), emptyList(), emptyList())
+                    }
                 }
             }.awaitAll()
             NowData(
@@ -83,7 +78,9 @@ object Activity {
                 title = o.optString("filename"),
                 subtitle = listOf(o.optString("sizeleft") + " left", if (paused) "paused" else o.optString("timeleft"), if (i == 0 && !paused) speed else "")
                     .filter { it.isNotBlank() }.joinToString(" · "),
-                progress = pct, tag = "SAB", serviceId = id,
+                progress = pct,
+                tag = "SAB",
+                serviceId = id,
             )
         }
     }
@@ -101,14 +98,25 @@ object Activity {
             val title = if (series.isNotBlank()) {
                 val se = "S%02dE%02d".format(item.optInt("ParentIndexNumber"), item.optInt("IndexNumber"))
                 "$series $se"
-            } else item.optString("Name")
-            val method = ps?.optString("PlayMethod").orEmpty().let { if (it == "Transcode") "transcoding" else if (it.isNotBlank()) "direct" else "" }
+            } else {
+                item.optString("Name")
+            }
+            val method = ps?.optString("PlayMethod").orEmpty().let {
+                if (it == "Transcode") {
+                    "transcoding"
+                } else if (it.isNotBlank()) {
+                    "direct"
+                } else {
+                    ""
+                }
+            }
             NowItem(
                 title = title,
                 subtitle = listOf(s.optString("UserName"), s.optString("DeviceName"), if (ps?.optBoolean("IsPaused") == true) "paused" else method)
                     .filter { it.isNotBlank() }.joinToString(" · "),
                 progress = if (len > 0) (pos.toFloat() / len).coerceIn(0f, 1f) else null,
-                tag = "Jellyfin", serviceId = id,
+                tag = "Jellyfin",
+                serviceId = id,
             )
         }
     }
@@ -121,7 +129,11 @@ object Activity {
     private fun whenText(at: Instant): String {
         val d = at.atZone(ZoneId.systemDefault()).toLocalDate()
         val days = ChronoUnit.DAYS.between(LocalDate.now(), d)
-        return when (days) { 0L -> "Today"; 1L -> "Tomorrow"; else -> d.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())) }
+        return when (days) {
+            0L -> "Today"
+            1L -> "Tomorrow"
+            else -> d.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault()))
+        }
     }
 
     private fun sonarr(base: String, key: String, id: String): List<NowItem> {
@@ -136,7 +148,9 @@ object Activity {
             NowItem(
                 title = series.ifBlank { e.optString("title") },
                 subtitle = "S%02dE%02d · %s".format(e.optInt("seasonNumber"), e.optInt("episodeNumber"), e.optString("title")),
-                tag = whenText(at), serviceId = id, sortKey = at.toEpochMilli(),
+                tag = whenText(at),
+                serviceId = id,
+                sortKey = at.toEpochMilli(),
             )
         }
     }
@@ -155,7 +169,9 @@ object Activity {
             NowItem(
                 title = m.optString("title"),
                 subtitle = "${m.optInt("year")} · $kind release",
-                tag = whenText(at), serviceId = id, sortKey = at.toEpochMilli(),
+                tag = whenText(at),
+                serviceId = id,
+                sortKey = at.toEpochMilli(),
             )
         }
     }

@@ -11,8 +11,6 @@ import com.lostb053.argus.ui.overview.quiet
 import com.lostb053.argus.ui.overview.story
 import com.lostb053.argus.ui.overview.was
 import com.lostb053.argus.ui.overview.whenText
-import java.time.Instant
-import java.time.ZoneId
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +18,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 
 class RewindTest {
     /** A day in which a service failed, a container came, and nobody looked for the first two hours. */
@@ -33,7 +33,15 @@ class RewindTest {
             {"at":${from + 43_600},"key":"service:a1","kind":"better","level":"ok","name":"Sonarr","host":"desktop","text":"up"},
             {"at":${from + 80_000},"key":"machine:desktop","kind":"restart","level":"unknown","name":"desktop","host":"desktop","text":"restarted"}],
         "blind":[{"from":$from,"to":${from + 7_200}}],
-        "steps":[${(0 until 144).joinToString(",") { """{"level":"${if (it < 12) "unknown" else if (it in 66..72) "crit" else "ok"}","load":${if (it < 12) "null" else "$it"}}""" }}]$history}"""
+        "steps":[${(0 until 144).joinToString(",") {
+        """{"level":"${if (it < 12) {
+            "unknown"
+        } else if (it in 66..72) {
+            "crit"
+        } else {
+            "ok"
+        }}","load":${if (it < 12) "null" else "$it"}}"""
+    }}]$history}"""
 
     private val sonarr = Eye("service:phone1", Eye.SERVICE, "My Sonarr", PC, Level.OK, "up")
     private val new = Eye("service:new", Eye.SERVICE, "New", "", Level.OK, "up")
@@ -43,7 +51,11 @@ class RewindTest {
 
     @Test fun everythingIsAsItWas() {
         fun then(after: Long) = rewind.at(FROM + after, listOf(sonarr, new)).map { "${it.name}: ${it.level} ${it.note}" }
-        assertEquals("the phone's own names and order, then what is gone", listOf("My Sonarr: OK up", "New: UNKNOWN nobody remembers", "redis: NONE not watched yet"), then(8_000))
+        assertEquals(
+            "the phone's own names and order, then what is gone",
+            listOf("My Sonarr: OK up", "New: UNKNOWN nobody remembers", "redis: NONE not watched yet"),
+            then(8_000),
+        )
         assertEquals(listOf("My Sonarr: CRIT down: connection refused", "New: UNKNOWN nobody remembers", "redis: WARN is unhealthy"), then(41_000))
         assertEquals("taken off the list", "redis: NONE not watched yet", then(60_000)[2])
         assertEquals("nobody looked", "My Sonarr: UNKNOWN nobody was looking", then(100)[0])
@@ -66,7 +78,10 @@ class RewindTest {
     @Test fun theLatestComesFirstOnEachDay() {
         // It is from 13:30 to 13:30 there, so everything after 37,800 seconds was today.
         val days = byDay(rewind.events, rewind.to, zone)
-        assertEquals(listOf("Today" to listOf(80_000L, 43_600L, 40_060L, 40_000L), "Yesterday" to listOf(7_200L)), days.map { (day, those) -> day to those.map { it.at - FROM } })
+        assertEquals(
+            listOf("Today" to listOf(80_000L, 43_600L, 40_060L, 40_000L), "Yesterday" to listOf(7_200L)),
+            days.map { (day, those) -> day to those.map { it.at - FROM } },
+        )
         assertEquals(emptyList<Any>(), byDay(emptyList(), rewind.to, zone))
         assertEquals("Nothing happened in the last day", quiet(rewind))
     }
@@ -80,7 +95,8 @@ class RewindTest {
     }
 
     @Test fun severalAgentsAreOne() {
-        val other = Rewind.parse(body(eyes = """{"key":"service:b7","kind":"service","name":"Radarr","host":"server","was":[{"at":$FROM,"level":"ok","note":"up"}]}"""))
+        val other =
+            Rewind.parse(body(eyes = """{"key":"service:b7","kind":"service","name":"Radarr","host":"server","was":[{"at":$FROM,"level":"ok","note":"up"}]}"""))
         val both = Rewind.merge(listOf(rewind, other)) ?: error("nothing left")
         assertEquals(listOf("My Sonarr", "redis", "Radarr"), both.at(FROM + 41_000, listOf(sonarr)).map { it.name })
         // Both told of the same machine, and of a service that is another one on this phone.
@@ -91,7 +107,9 @@ class RewindTest {
     }
 
     @Test fun anAnswerWithoutTimeIsRefused() {
-        assertThrows(JSONException::class.java) { Rewind.parse("""{"from":"2026-12-22T12:00:00Z","to":"2026-12-22T12:00:00Z","eyes":[],"events":[],"blind":[],"steps":[]}""") }
+        assertThrows(JSONException::class.java) {
+            Rewind.parse("""{"from":"2026-12-22T12:00:00Z","to":"2026-12-22T12:00:00Z","eyes":[],"events":[],"blind":[],"steps":[]}""")
+        }
         assertThrows(JSONException::class.java) { Rewind.parse(body().replace(Regex(""""steps":\[.*]""", RegexOption.DOT_MATCHES_ALL), """"steps":[]}""")) }
     }
 
@@ -105,9 +123,12 @@ class RewindTest {
         assertEquals("2 things needed attention", story(listOf(eye(Level.CRIT, "down"), eye(Level.WARN, SICK, "redis", "container")), true))
 
         mapOf(
-            SICK to "was unhealthy", "is failing (SMART)" to "was failing (SMART)", "has 8 unreadable sectors" to "had 8 unreadable sectors", "had 3 uncorrectable errors" to "had 3 uncorrectable errors",
-            "did not answer: timeout" to "did not answer", "not reporting" to "was not reporting", "memory 93% full" to "was short of memory", "94% full, and completely in about 5 days" to "was 94% full",
-            "will be full in about 5 days" to "was filling up", "is open to everyone, without a login" to "was open to everyone", "has not changed for 3 days" to "had not changed for 3 days",
+            SICK to "was unhealthy", "is failing (SMART)" to "was failing (SMART)", "has 8 unreadable sectors" to "had 8 unreadable sectors",
+            "had 3 uncorrectable errors" to "had 3 uncorrectable errors",
+            "did not answer: timeout" to "did not answer", "not reporting" to "was not reporting", "memory 93% full" to "was short of memory",
+            "94% full, and completely in about 5 days" to "was 94% full",
+            "will be full in about 5 days" to "was filling up", "is open to everyone, without a login" to "was open to everyone",
+            "has not changed for 3 days" to "had not changed for 3 days",
             "can't be checked: no news" to "couldn't be checked",
         ).forEach { (now, then) -> assertEquals(then, was(now)) }
         assertEquals(listOf("Unhealthy", "8 unreadable sectors", "Down: timeout"), listOf(SICK, "has 8 unreadable sectors", "down: timeout").map(::noted))
@@ -128,7 +149,10 @@ class RewindTest {
 
     @Test fun aDiskSaysWhenItIsFull() {
         fun soon(days: Double?) = DiskHealth("D:", 9, 10, 90.0, days).soon
-        assertEquals(listOf("full in about 5 days", "full in about 1 hour", "full in about 36 hours", "full within the hour", null, null), listOf(5.2, 0.04, 1.49, 0.01, 31.0, null).map(::soon))
+        assertEquals(
+            listOf("full in about 5 days", "full in about 1 hour", "full in about 36 hours", "full within the hour", null, null),
+            listOf(5.2, 0.04, 1.49, 0.01, 31.0, null).map(::soon),
+        )
     }
 
     private companion object {

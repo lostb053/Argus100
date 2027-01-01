@@ -88,6 +88,8 @@ private fun colour(bit: LogBit): Color = when (bit) {
 
 internal fun LogLine.coloured(): AnnotatedString = buildAnnotatedString {
     spans.forEach { s ->
-        withStyle(SpanStyle(color = colour(s.bit), background = if (s.found) Tok.Warning.copy(alpha = 0.35f) else Color.Unspecified)) { append(text.substring(s.start, s.end)) }
+        withStyle(SpanStyle(color = colour(s.bit), background = if (s.found) Tok.Warning.copy(alpha = 0.35f) else Color.Unspecified)) {
+            append(text.substring(s.start, s.end))
+        }
     }
 }

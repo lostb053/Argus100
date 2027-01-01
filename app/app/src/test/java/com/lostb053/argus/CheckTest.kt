@@ -6,20 +6,22 @@ import com.lostb053.argus.net.agent.Level
 import com.lostb053.argus.ui.services.every
 import com.lostb053.argus.ui.services.facts
 import com.lostb053.argus.ui.services.where
-import java.time.Instant
-import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneOffset
 
 private const val PHOTOS = "photos.example.com"
 
 class CheckTest {
     // As argus-agent sends them with GET /v1/status.
-    private val checks = Check.parse("""{"checks":[
+    private val checks = Check.parse(
+        """{"checks":[
         {"id":"c1","kind":"login","name":"Photos","url":"https://$PHOTOS/","by":"auth.example.com","level":"crit","note":"is open to everyone, without a login","checkedAt":"2026-12-23T19:00:00.123456789+01:00"},
         {"id":"c2","kind":"backup","name":"Vault","host":"server","path":"/srv/vault","hours":24,"newest":{"name":"vault.tar","modified":"2026-12-23T06:00:00Z"},"level":"ok","note":"up to date"},
-        {"id":"c3","kind":"backup","name":"New","host":"server","path":"/srv/new","hours":36,"level":"sideways","note":"not checked yet"}]}""")
+        {"id":"c3","kind":"backup","name":"New","host":"server","path":"/srv/new","hours":36,"level":"sideways","note":"not checked yet"}]}""",
+    )
     private val now = Instant.parse("2026-12-23T18:05:00Z")
 
     @Test fun readsWhatTheAgentFound() {
@@ -41,9 +43,16 @@ class CheckTest {
     @Test fun saysItInWords() {
         assertEquals(listOf(PHOTOS, "Last one 12h 5m ago", "/srv/new"), checks.map { where(it, now) })
         assertEquals(listOf("Address" to PHOTOS, "Login at" to "auth.example.com", "Checked" to "5m ago"), facts(checks[0], now, ZoneOffset.UTC))
-        assertEquals(listOf("Folder" to "server · /srv/vault", "Newest file" to "vault.tar", "From" to "Today at 06:00", "Has to come" to "every day"), facts(checks[1], now, ZoneOffset.UTC))
+        assertEquals(
+            listOf("Folder" to "server · /srv/vault", "Newest file" to "vault.tar", "From" to "Today at 06:00", "Has to come" to "every day"),
+            facts(checks[1], now, ZoneOffset.UTC),
+        )
         assertEquals(listOf("Folder" to "server · /srv/new", "Has to come" to "every 36 hours"), facts(checks[2], now, ZoneOffset.UTC))
-        assertEquals("a login of its own needs no word", listOf("Address"), facts(checks[0].copy(by = PHOTOS, checkedAt = null), now, ZoneOffset.UTC).map { it.first })
+        assertEquals(
+            "a login of its own needs no word",
+            listOf("Address"),
+            facts(checks[0].copy(by = PHOTOS, checkedAt = null), now, ZoneOffset.UTC).map { it.first },
+        )
         assertEquals(listOf("every hour", "every week", "every month"), listOf(1, 168, 744).map(::every))
     }
 }

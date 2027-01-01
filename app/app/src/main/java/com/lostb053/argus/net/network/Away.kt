@@ -16,7 +16,8 @@ enum class Away {
     VPN_OFF,
 
     /** It is on a network they can't be reached from. */
-    ELSEWHERE;
+    ELSEWHERE,
+    ;
 
     companion object {
         /**

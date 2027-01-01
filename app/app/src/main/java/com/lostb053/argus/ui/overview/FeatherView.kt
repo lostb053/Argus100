@@ -40,6 +40,9 @@ import com.lostb053.argus.ui.common.Online
 import com.lostb053.argus.ui.common.Tok
 import com.lostb053.argus.ui.common.Unknown
 import com.lostb053.argus.ui.services.where
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -47,9 +50,6 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 
 /** Where the feathers of the tail are. The agent's window has the same (FeatherView.cs). */
 internal object Plumage {
@@ -138,16 +138,30 @@ private val Heart = Offset(54f, 56f)
  */
 @Composable
 internal fun FeatherView(
-    eyes: List<Eye>, picked: String?, asleep: Boolean, onPick: (Eye?) -> Unit, onOpen: (Eye) -> Unit,
-    modifier: Modifier = Modifier, waking: String? = null, past: () -> Float? = { null },
+    eyes: List<Eye>,
+    picked: String?,
+    asleep: Boolean,
+    onPick: (Eye?) -> Unit,
+    onOpen: (Eye) -> Unit,
+    modifier: Modifier = Modifier,
+    waking: String? = null,
+    past: () -> Float? = { null },
 ) {
     val fan = remember(eyes) { Fan(eyes) }
     // Unfolds once, not every time it scrolls into view.
     var unfolded by rememberSaveable { mutableStateOf(false) }
     val tail = remember { Moving(fan, unfolded, asleep) }
-    LaunchedEffect(Unit) { unfolded = true; tail.run() }
+    LaunchedEffect(Unit) {
+        unfolded = true
+        tail.run()
+    }
     // Without a frame to draw nobody is looking.
-    LaunchedEffect(Unit) { while (true) { delay(9_000 + Random.nextLong(9_000)); withFrameNanos { tail.blink() } } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(9_000 + Random.nextLong(9_000))
+            withFrameNanos { tail.blink() }
+        }
+    }
     LaunchedEffect(fan, asleep) { tail.show(fan, asleep, news = past() == null) }
     LaunchedEffect(picked, fan.keys) { tail.pick(picked) }
     LaunchedEffect(waking, fan.keys) { tail.wake(waking) }
@@ -157,7 +171,11 @@ internal fun FeatherView(
     val tap by rememberUpdatedState { e: Eye? -> if (e != null && e.key == picked) onOpen(e) else onPick(e) }
     val watched = eyes.count { it.level != Level.NONE }
     val bad = eyes.count { it.level.bad }
-    val summary = "$watched things watched, " + when { asleep -> "none can be seen"; bad == 0 -> "all fine"; else -> "$bad in trouble" }
+    val summary = "$watched things watched, " + when {
+        asleep -> "none can be seen"
+        bad == 0 -> "all fine"
+        else -> "$bad in trouble"
+    }
     Box(modifier.aspectRatio(fan.across / fan.high).semantics { contentDescription = summary }) {
         // The free places never move, so they are recorded once.
         Canvas(Modifier.matchParentSize().graphicsLayer()) { inFan(fan) { fan.free.forEach { emptyFeather(it, it.angle, 1f) } } }
@@ -167,7 +185,12 @@ internal fun FeatherView(
                 .pointerInput(fan.keys) {
                     fun at(p: Offset) = p * (tail.fan.across / size.width) - tail.fan.root
                     detectHorizontalDragGestures(
-                        onDragStart = { tail.lookAt(at(it)); pick(tail.fan.near(it, size.width, 60.dp.toPx())) }, onDragEnd = { tail.lookAt(null) }, onDragCancel = { tail.lookAt(null) },
+                        onDragStart = {
+                            tail.lookAt(at(it))
+                            pick(tail.fan.near(it, size.width, 60.dp.toPx()))
+                        },
+                        onDragEnd = { tail.lookAt(null) },
+                        onDragCancel = { tail.lookAt(null) },
                     ) { change, _ ->
                         change.consume()
                         tail.lookAt(at(change.position))
@@ -180,7 +203,10 @@ internal fun FeatherView(
 
 private inline fun DrawScope.inFan(fan: Fan, crossinline draw: DrawScope.() -> Unit) {
     val unit = size.width / fan.across
-    withTransform({ scale(unit, unit, Offset.Zero); translate(fan.root.x, fan.root.y) }) { draw() }
+    withTransform({
+        scale(unit, unit, Offset.Zero)
+        translate(fan.root.x, fan.root.y)
+    }) { draw() }
 }
 
 /** One feather, and what is going on with it. */
@@ -281,15 +307,28 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
 
     private fun feathersOf(f: Fan) = f.eyes.zip(f.taken) { e, p -> Feather(p, e) }
 
-    private fun worst() = feathers.map { it.eye.level }.filter { it.bad }.maxOrNull() ?: if (feathers.any { it.eye.level == Level.OK }) Level.OK else Level.UNKNOWN
+    private fun worst() =
+        feathers.map { it.eye.level }.filter { it.bad }.maxOrNull() ?: if (feathers.any { it.eye.level == Level.OK }) Level.OK else Level.UNKNOWN
 
     /** Shows how things are now. With [news], what got worse or better draws attention. */
     fun show(now: Fan, asleep: Boolean, news: Boolean) {
-        if (now.keys != fan.keys) feathers = feathersOf(now).also { picked = null; waking = null }
-        else feathers.forEachIndexed { i, f -> f.show(now.eyes[i], news && !asleep && !this.asleep) }
+        if (now.keys != fan.keys) {
+            feathers = feathersOf(now).also {
+                picked = null
+                waking = null
+            }
+        } else {
+            feathers.forEachIndexed { i, f -> f.show(now.eyes[i], news && !asleep && !this.asleep) }
+        }
         fan = now
         this.asleep = asleep
-        worst().let { if (it != worst) { worstBefore = worst; worst = it; worstMix = 0f } }
+        worst().let {
+            if (it != worst) {
+                worstBefore = worst
+                worst = it
+                worstMix = 0f
+            }
+        }
         stir()
     }
 
@@ -305,7 +344,10 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
     }
 
     /** The point that all eyes look at, seen from where the feathers start, or null for straight ahead. */
-    fun lookAt(p: Offset?) { target = p; stir() }
+    fun lookAt(p: Offset?) {
+        target = p
+        stir()
+    }
 
     /** The knob of the time below is at [share]. Time that rushes past makes the feathers sway. */
     fun lookBack(share: Float?) {
@@ -315,9 +357,17 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
         lookAt(share?.let { Offset((it - 0.5f) * fan.across, 150f) })
     }
 
-    fun blink() { if (!asleep) { wave = 0f; lid = 0f; stir() } }
+    fun blink() {
+        if (!asleep) {
+            wave = 0f
+            lid = 0f
+            stir()
+        }
+    }
 
-    private fun stir() { wake.trySend(Unit) }
+    private fun stir() {
+        wake.trySend(Unit)
+    }
 
     /** Moves everything on for as long as the tail is shown. */
     suspend fun run() {
@@ -329,7 +379,11 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
                 val more = withFrameNanos { now ->
                     val seconds = if (still) 60f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                     last = now
-                    if (still) { lean = 0f; leaning = 0f; waking = null }
+                    if (still) {
+                        lean = 0f
+                        leaning = 0f
+                        waking = null
+                    }
                     step(seconds).also { frame++ }
                 }
             } while (more)
@@ -347,7 +401,8 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
         waking?.let { if (it.flare < 0) it.flare(STIRRING) }
         // Each of these has to happen, whatever the others say.
         val moves = swing(seconds) or gaze(seconds) or feathers.fold(false) { more, f -> f.step(seconds) or more }
-        return moves || opened < OPENING + LATER * 6 + RATTLING || wave < WAVING + BLINKING || lid < BLINKING || awake != (if (asleep) 0f else 1f) || worstMix < 1f
+        return moves || opened < OPENING + LATER * 6 + RATTLING || wave < WAVING + BLINKING || lid < BLINKING || awake != (if (asleep) 0f else 1f) ||
+            worstMix < 1f
     }
 
     /** A spring: the tail swings back after every push. */
@@ -355,7 +410,10 @@ private class Moving(fan: Fan, unfolded: Boolean, private var asleep: Boolean) {
         leaning += (-70 * lean - 7.5f * leaning) * seconds
         lean += leaning * seconds
         val swings = abs(lean) > 0.02f || abs(leaning) > 0.2f
-        if (!swings) { lean = 0f; leaning = 0f }
+        if (!swings) {
+            lean = 0f
+            leaning = 0f
+        }
         return swings
     }
 
@@ -476,8 +534,11 @@ private fun DrawScope.feather(f: Feather, tail: Moving, picked: Boolean) {
     on(f.place, angle, scale) {
         if (picked || f.to.bad) drawPath(Shape, color.copy(alpha = 0.35f * there), style = Stroke(7f)) // not by colour alone
         plume(color, sky, there)
-        if (f.to == Level.UNKNOWN || awake < 0.5f) drawPath(Lid, Tok.InkSubtle, there, Stroke(2.4f, cap = StrokeCap.Round)) // shut
-        else iris(color, sky, tail.look(f.place.at(angle), angle, 2.8f), tail.open(f.place))
+        if (f.to == Level.UNKNOWN || awake < 0.5f) {
+            drawPath(Lid, Tok.InkSubtle, there, Stroke(2.4f, cap = StrokeCap.Round)) // shut
+        } else {
+            iris(color, sky, tail.look(f.place.at(angle), angle, 2.8f), tail.open(f.place))
+        }
     }
 }
 

@@ -1,13 +1,13 @@
 package com.lostb053.argus
 
 import com.lostb053.argus.data.Encryption
-import java.security.GeneralSecurityException
-import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.security.GeneralSecurityException
+import javax.crypto.spec.SecretKeySpec
 
 class EncryptionTest {
     private fun seal(first: Int) = Encryption(SecretKeySpec(ByteArray(32) { (it + first).toByte() }, "AES"))
@@ -35,7 +35,9 @@ class EncryptionTest {
             { seal(1).open(NAME, sealed.take(12)) },
             { seal(1).open(NAME, "not sealed at all") },
             { seal(1).open(NAME, "") },
-        )) assertThrows(GeneralSecurityException::class.java) { attempt() }
+        )) {
+            assertThrows(GeneralSecurityException::class.java) { attempt() }
+        }
     }
 
     private companion object {

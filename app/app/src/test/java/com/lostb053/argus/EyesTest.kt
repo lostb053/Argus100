@@ -59,8 +59,10 @@ class EyesTest {
         assertTrue(Eyes.fromCache(null).isEmpty())
     }
 
-    @Test fun leavesNothingWithoutAName() =
-        assertEquals(listOf("NAS", "10.0.0.2", "Machine"), listOf(named(" NAS ", "10.0.0.2", "Machine"), named(" ", "10.0.0.2", "Machine"), named("", "", "Machine")))
+    @Test fun leavesNothingWithoutAName() = assertEquals(
+        listOf("NAS", "10.0.0.2", "Machine"),
+        listOf(named(" NAS ", "10.0.0.2", "Machine"), named(" ", "10.0.0.2", "Machine"), named("", "", "Machine")),
+    )
 
     @Test fun saysItInWords() {
         fun service(l: Level, note: String = "") = Eye("service:$l$note", Eye.SERVICE, "s", "", l, note)
@@ -75,7 +77,10 @@ class EyesTest {
         assertEquals("Nothing answers", headline(listOf(service(Level.CRIT), service(Level.CRIT, "2"), machine.copy(level = Level.UNKNOWN))))
         assertEquals("1 machine · all 2 services up · 1 out of sight", subline(fine + service(Level.UNKNOWN, Eyes.HIDDEN)))
         assertEquals("1 machine · 1 out of sight", subline(listOf(machine, service(Level.UNKNOWN, Eyes.HIDDEN))))
-        assertEquals(listOf("1 machine", "1 disk", "2 machines, disks"), listOf(listOf(machine), listOf(machine.copy(kind = "disk")), listOf(machine, machine)).map { tally(it, "machines, disks") })
+        assertEquals(
+            listOf("1 machine", "1 disk", "2 machines, disks"),
+            listOf(listOf(machine), listOf(machine.copy(kind = "disk")), listOf(machine, machine)).map { tally(it, "machines, disks") },
+        )
         assertEquals("Your VPN is off", headline(fine, Away.VPN_OFF))
     }
 }

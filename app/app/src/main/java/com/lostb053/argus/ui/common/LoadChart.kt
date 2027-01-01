@@ -47,7 +47,9 @@ private val clock = DateTimeFormatter.ofPattern("HH:mm")
 internal fun LoadChart(h: LoadHistory, modifier: Modifier = Modifier) {
     var pickedAt by remember { mutableStateOf<Long?>(null) }
     val picked = pickedAt?.let { at -> h.points.minByOrNull { abs(it.at - at) } }
-    val summary = "Last 24 hours: CPU ${h.points.map { it.cpu }.average().toInt()} percent, RAM ${h.points.map { it.memory }.average().toInt()} percent on average"
+    val cpu = h.points.map { it.cpu }.average().toInt()
+    val memory = h.points.map { it.memory }.average().toInt()
+    val summary = "Last 24 hours: CPU $cpu percent, RAM $memory percent on average"
     Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = summary }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Key(Tok.Cpu, "CPU", picked?.cpu)
@@ -55,7 +57,8 @@ internal fun LoadChart(h: LoadHistory, modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
             Text(
                 picked?.let { clock.format(Instant.ofEpochSecond(it.at).atZone(ZoneId.systemDefault())) } ?: "last 24 hours",
-                style = MaterialTheme.typography.labelSmall, color = Tok.InkTertiary,
+                style = MaterialTheme.typography.labelSmall,
+                color = Tok.InkTertiary,
             )
         }
         Canvas(

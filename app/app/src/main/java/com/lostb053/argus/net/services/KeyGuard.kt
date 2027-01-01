@@ -1,10 +1,10 @@
 package com.lostb053.argus.net.services
 
-import java.io.IOException
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
 
 /**
  * Keeps keys and logins with the computer they are meant for. When a service redirects to another one, OkHttp itself

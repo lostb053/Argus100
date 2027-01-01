@@ -9,10 +9,15 @@ import org.json.JSONObject
 
 /** How a thing is. The agent sends these names in lower case. */
 enum class Level {
-    OK, WARN, CRIT, DOWN, UNKNOWN,
+    OK,
+    WARN,
+    CRIT,
+    DOWN,
+    UNKNOWN,
 
     /** It wasn't watched at the time that is looked back at. */
-    NONE;
+    NONE,
+    ;
 
     val bad: Boolean get() = this == WARN || this == CRIT || this == DOWN
 
@@ -37,7 +42,8 @@ data class Eye(
     val title: String get() = if (host.isEmpty() || host == name) name else "$name on $host"
 
     /** Whether it is in trouble, as the agent sees it, and not only worth a look: a disk above 80% isn't yet, one that will soon be full is. */
-    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN || level == Level.WARN && (side == 2 || kind == "drive" || checked || note == Eyes.STRANGER || note.startsWith("will "))
+    val trouble: Boolean get() = level == Level.CRIT || level == Level.DOWN ||
+        level == Level.WARN && (side == 2 || kind == "drive" || checked || note == Eyes.STRANGER || note.startsWith("will "))
 
     /** Whether it is a [Check]. */
     val checked: Boolean get() = kind == LOGIN || kind == BACKUP
@@ -99,16 +105,15 @@ object Eyes {
      * Everything the dashboard watches: its services as this phone sees them, then what the [agents] watch besides.
      * A machine that two agents watch counts once.
      */
-    fun all(cfg: Config, status: Map<String, ServiceStatus>, agents: Collection<List<Eye>>): List<Eye> =
-        cfg.services.map { s ->
-            val st = status[s.id]
-            val (level, note) = when {
-                st == null -> Level.UNKNOWN to CHECKING
-                st.hidden -> Level.UNKNOWN to HIDDEN
-                st.stranger -> Level.WARN to STRANGER
-                st.online -> Level.OK to "up" + st.latencyMs?.let { ", $it ms" }.orEmpty()
-                else -> Level.CRIT to "down" + st.error?.let { ": $it" }.orEmpty()
-            }
-            Eye(keyOf(s), Eye.SERVICE, s.name, cfg.host(s.hostId)?.name.orEmpty(), level, note)
-        } + agents.flatten().filter { it.kind != Eye.SERVICE }.distinctBy { it.key }
+    fun all(cfg: Config, status: Map<String, ServiceStatus>, agents: Collection<List<Eye>>): List<Eye> = cfg.services.map { s ->
+        val st = status[s.id]
+        val (level, note) = when {
+            st == null -> Level.UNKNOWN to CHECKING
+            st.hidden -> Level.UNKNOWN to HIDDEN
+            st.stranger -> Level.WARN to STRANGER
+            st.online -> Level.OK to "up" + st.latencyMs?.let { ", $it ms" }.orEmpty()
+            else -> Level.CRIT to "down" + st.error?.let { ": $it" }.orEmpty()
+        }
+        Eye(keyOf(s), Eye.SERVICE, s.name, cfg.host(s.hostId)?.name.orEmpty(), level, note)
+    } + agents.flatten().filter { it.kind != Eye.SERVICE }.distinctBy { it.key }
 }

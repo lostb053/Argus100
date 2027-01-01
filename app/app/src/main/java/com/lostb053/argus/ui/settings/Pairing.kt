@@ -39,28 +39,51 @@ internal fun PairAgentPanel(vm: MainViewModel) {
     var result by remember { mutableStateOf<PairResult?>(null) }
     fun pair(text: String) {
         val code = PairingCode.parse(text)
-        if (code == null) Toast.makeText(ctx, "That is not an Argus Agent code", Toast.LENGTH_LONG).show()
-        else vm.pair(code) { result = it }
+        if (code == null) {
+            Toast.makeText(ctx, "That is not an Argus Agent code", Toast.LENGTH_LONG).show()
+        } else {
+            vm.pair(code) { result = it }
+        }
     }
     val cfg by vm.config.collectAsStateWithLifecycle()
     val old = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() && it.scheme == "http" && Pin.split(it.apiKey).second == null }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(::pair) }
     Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
         Text("Argus Agent", style = MaterialTheme.typography.labelLarge)
-        Text("Optional. On the agent's computer, open its window and choose Phone, or its page and choose Access, or run argus-agent pair. Argus then gets the health of your machines, services, uptime, terminals and shared keys from that one agent.",
-            style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
-        if (old.isNotEmpty()) Text("${old.joinToString { it.name }}: paired before version 1.7, so the connection isn't encrypted and the login is the same for all phones. Update the agent and scan a new code.",
-            style = MaterialTheme.typography.bodySmall, color = Tok.Warning)
+        Text(
+            "Optional. On the agent's computer, open its window and choose Phone, or its page and choose Access, or run argus-agent pair. Argus then gets the health of your machines, services, uptime, terminals and shared keys from that one agent.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Tok.InkSubtle,
+        )
+        if (old.isNotEmpty()) {
+            Text(
+                "${old.joinToString { it.name }}: paired before version 1.7, so the connection isn't encrypted and the login is the same for all phones. Update the agent and scan a new code.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.Warning,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
-                scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code that the agent shows")
-                    .setBeepEnabled(false).setOrientationLocked(false))
+                scanner.launch(
+                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code that the agent shows")
+                        .setBeepEnabled(false).setOrientationLocked(false),
+                )
             }) { Text("Scan agent code") }
             TextButton(onClick = { typing = true }) { Text("Paste code") }
         }
     }
-    if (typing) PasteDialog(onDismiss = { typing = false }) { typing = false; pair(it) }
-    result?.let { r -> PairResultDialog(r, onDismiss = { result = null }) { vm.removeServices(r.replaceable); result = null } }
+    if (typing) {
+        PasteDialog(onDismiss = { typing = false }) {
+            typing = false
+            pair(it)
+        }
+    }
+    result?.let { r ->
+        PairResultDialog(r, onDismiss = { result = null }) {
+            vm.removeServices(r.replaceable)
+            result = null
+        }
+    }
 }
 
 /** How pairing went. [replaceable] are the phone's own services that the agent covers too. */
@@ -87,12 +110,20 @@ private fun PairResultDialog(r: PairResult, onDismiss: () -> Unit, onReplace: ()
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(r.message)
-                if (names.isNotEmpty()) Text("You also set these up here: $names. Remove those copies and use the agent's?", style = MaterialTheme.typography.bodySmall)
+                if (names.isNotEmpty()) {
+                    Text(
+                        "You also set these up here: $names. Remove those copies and use the agent's?",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
-            if (names.isEmpty()) TextButton(onClick = onDismiss) { Text("OK") }
-            else TextButton(onClick = onReplace) { Text("Use the agent's") }
+            if (names.isEmpty()) {
+                TextButton(onClick = onDismiss) { Text("OK") }
+            } else {
+                TextButton(onClick = onReplace) { Text("Use the agent's") }
+            }
         },
         dismissButton = { if (names.isNotEmpty()) TextButton(onClick = onDismiss) { Text("Keep both") } },
     )

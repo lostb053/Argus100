@@ -59,9 +59,13 @@ class Lock(private val activity: ComponentActivity, private val guard: () -> Gua
             return
         }
         BiometricPrompt.Builder(activity).setTitle("Argus").setSubtitle(why).setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build()
-            .authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = passed()
-            })
+            .authenticate(
+                CancellationSignal(),
+                activity.mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = passed()
+                },
+            )
     }
 }
 
@@ -75,7 +79,11 @@ fun Locked(why: String, onOpen: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) { lifecycle.withResumed { lock.ask(why, onOpen) } } // Android shows no question for an app that isn't in front yet
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text("Argus is locked", style = MaterialTheme.typography.titleLarge)
             Text(why, style = MaterialTheme.typography.bodyMedium, color = Tok.InkSubtle)
             Button(onClick = { lock.ask(why, onOpen) }) { Text("Unlock") }

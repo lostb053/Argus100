@@ -47,38 +47,51 @@ class Store(private val context: Context) {
 
     var alertsEnabled: Boolean
         get() = vault["alerts"].toBoolean()
-        set(v) { vault["alerts"] = v.toString() }
+        set(v) {
+            vault["alerts"] = v.toString()
+        }
 
     /** Whether the app asks for a fingerprint or the PIN when it opens. */
     var locked: Boolean
         get() = vault["locked"].toBoolean()
-        set(v) { vault["locked"] = v.toString() }
+        set(v) {
+            vault["locked"] = v.toString()
+        }
 
     /** The size of the text in the terminal. */
     var termSize: Float
         get() = vault["term_size"]?.toFloatOrNull() ?: 12f
-        set(v) { vault["term_size"] = v.toString() }
+        set(v) {
+            vault["term_size"] = v.toString()
+        }
 
     /** Whether to look for a new version once a day. */
     var updateCheck: Boolean
         get() = vault["update_check"].toBoolean()
-        set(v) { vault["update_check"] = v.toString() }
+        set(v) {
+            vault["update_check"] = v.toString()
+        }
 
     /** When that was last done, in epoch milliseconds. */
     var updateCheckedAt: Long
         get() = vault["update_checked_at"]?.toLongOrNull() ?: 0
-        set(v) { vault["update_checked_at"] = v.toString() }
+        set(v) {
+            vault["update_checked_at"] = v.toString()
+        }
 
     /** The version last notified about, so each is announced once. */
     var updateAnnounced: String
         get() = vault["update_announced"].orEmpty()
-        set(v) { vault["update_announced"] = v }
+        set(v) {
+            vault["update_announced"] = v
+        }
 
     /** Last known online state per service id, used by the background checker to detect changes. */
     fun lastStates(): Map<String, Boolean> {
         val raw = vault["last_states"] ?: return emptyMap()
         return try {
-            val o = JSONObject(raw); o.keys().asSequence().associateWith { o.getBoolean(it) }
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.getBoolean(it) }
         } catch (e: JSONException) {
             android.util.Log.w("Argus", "last states are unreadable", e)
             // Only used to detect changes: a bad copy just means one round without change alerts.
@@ -95,7 +108,8 @@ class Store(private val context: Context) {
         // Up to version 1.6 only the keys were kept.
         val raw = vault[KEY_PROBLEMS] ?: return vault.getSet(KEY_HEALTH).associateWith { it.substringAfter('/') }
         return try {
-            val o = JSONObject(raw); o.keys().asSequence().associateWith { o.getString(it) }
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.getString(it) }
         } catch (e: JSONException) {
             android.util.Log.w("Argus", "last problems are unreadable", e)
             emptyMap() // then they are said once more
@@ -110,19 +124,28 @@ class Store(private val context: Context) {
     /** What to be silent about, and until when in epoch milliseconds. By a service's ID, or "host:" and a host's. */
     var pauses: Map<String, Long>
         get() = try {
-            val o = JSONObject(vault[KEY_PAUSES] ?: "{}"); o.keys().asSequence().associateWith { o.getLong(it) }
-        } catch (_: JSONException) { emptyMap() } // then nothing is paused
-        set(v) { vault[KEY_PAUSES] = JSONObject(v as Map<*, *>).toString() }
+            val o = JSONObject(vault[KEY_PAUSES] ?: "{}")
+            o.keys().asSequence().associateWith { o.getLong(it) }
+        } catch (_: JSONException) {
+            emptyMap()
+        } // then nothing is paused
+        set(v) {
+            vault[KEY_PAUSES] = JSONObject(v as Map<*, *>).toString()
+        }
 
     /** What the agents last reported (see AgentServices.toCache). It holds API keys, so it is only kept in encrypted storage. */
     var agentCache: String?
         get() = encrypted?.get("agent_cache")
-        set(v) { encrypted?.set("agent_cache", v) }
+        set(v) {
+            encrypted?.set("agent_cache", v)
+        }
 
     /** What the agents were last seen to watch (see Eyes.toCache), so the dashboard starts with it. */
     var eyesCache: String?
         get() = encrypted?.get("eyes_cache")
-        set(v) { encrypted?.set("eyes_cache", v) }
+        set(v) {
+            encrypted?.set("eyes_cache", v)
+        }
 
     /** The SSH key that this phone made for itself, or null where it can't be kept safe. It is in no backup. */
     @Synchronized
@@ -152,7 +175,9 @@ class Store(private val context: Context) {
     /** The services were reached through a VPN before. */
     var vpnWorked: Boolean
         get() = vault[KEY_VPN_WORKED].toBoolean()
-        set(v) { vault[KEY_VPN_WORKED] = v.toString() }
+        set(v) {
+            vault[KEY_VPN_WORKED] = v.toString()
+        }
 
     /** Removes everything, also what earlier versions left. */
     fun erase() {

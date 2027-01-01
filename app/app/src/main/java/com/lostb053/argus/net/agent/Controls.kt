@@ -10,10 +10,13 @@ import org.json.JSONObject
 
 /** What can be done with something that runs, or should. An agent knows them by their names in lower case. */
 enum class ServiceAction(val label: String) {
-    START("Start"), RESTART("Restart"), STOP("Stop"),
+    START("Start"),
+    RESTART("Restart"),
+    STOP("Stop"),
 
     /** Runs one of the fixes that somebody wrote for the service. */
-    FIX("Run");
+    FIX("Run"),
+    ;
 
     val word: String get() = name.lowercase()
 
@@ -45,8 +48,19 @@ data class LogName(val id: String, val name: String)
 /** How a service runs, and what its agent can do with it. [running] is null when that isn't known. */
 @Immutable
 data class Control(
-    val key: String, val on: Boolean, val kind: String, val name: String, val host: String, val running: Boolean?,
-    val offers: List<ServiceAction>, val byItself: ByItself, val canAuto: Boolean, val gaveUp: Boolean, val note: String, val logs: List<LogName>, val fixes: List<OwnFix> = emptyList(),
+    val key: String,
+    val on: Boolean,
+    val kind: String,
+    val name: String,
+    val host: String,
+    val running: Boolean?,
+    val offers: List<ServiceAction>,
+    val byItself: ByItself,
+    val canAuto: Boolean,
+    val gaveUp: Boolean,
+    val note: String,
+    val logs: List<LogName>,
+    val fixes: List<OwnFix> = emptyList(),
 ) {
     /** What it can do by itself. */
     val choices: List<ByItself> get() =
@@ -88,7 +102,11 @@ object Controls {
         val auto = fixes.firstOrNull { it.id == o.optString("autoFix") }?.let(ByItself::run)
         return Control(
             key = o.getString("key"), on = o.optBoolean("on"), kind = o.optString("kind"), name = o.optString("name"), host = o.optString("host"),
-            running = when (o.optString("state")) { "running" -> true; "stopped" -> false; else -> null },
+            running = when (o.optString("state")) {
+                "running" -> true
+                "stopped" -> false
+                else -> null
+            },
             offers = o.optJSONArray("do").strings().mapNotNull(ServiceAction::from),
             byItself = auto ?: if (o.optBoolean("auto")) ByItself.RESTART else ByItself.NOTHING, canAuto = o.optBoolean("canAuto"),
             gaveUp = o.optBoolean("gaveUp"), note = o.optString("note"),
@@ -115,7 +133,9 @@ object Controls {
     /** The end of a log. It comes encrypted, as anything may be in it. */
     fun log(k: Keeper, log: String): Outcome = Fixes.signed(k.base, k.agent, "$PREFIX${k.id}\u0000log:$log") { proof ->
         proof.put("service", k.id).put("log", log)
-        Agent.attempt("reading a log") { opened(StatusChecker.post("${k.base}/v1/log", proof.toString(), Agent.auth(k.agent.apiKey), PATIENCE_SECONDS), k.agent.pairing) }
+        Agent.attempt("reading a log") {
+            opened(StatusChecker.post("${k.base}/v1/log", proof.toString(), Agent.auth(k.agent.apiKey), PATIENCE_SECONDS), k.agent.pairing)
+        }
             ?: Outcome(false, "The log couldn't be read.")
     }
 

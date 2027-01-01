@@ -31,7 +31,11 @@ public sealed class Sheet : Panel
         this.onSave = onSave;
         this.before = before;
         var dim = new Border { Background = new SolidColorBrush(Color.FromArgb(170, 4, 7, 10)) };
-        dim.PointerPressed += (_, _) => { if (onSave is null) Close(); }; // a form is not lost to a stray click
+        dim.PointerPressed += (_, _) =>
+        {
+            if (onSave is null)
+                Close();
+        }; // a form is not lost to a stray click
         body.Children.Add(content);
         error.IsVisible = false;
         if (saveText is not null)
@@ -50,11 +54,14 @@ public sealed class Sheet : Panel
         actions.Children.Add(end);
 
         scroll = new ScrollViewer { Content = body };
-        box = Ui.Card(new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 16,
-            Children = { Ui.Label(title, "heading"), At(scroll, 1), At(error, 2), At(actions, 3) },
-        });
+        box = Ui.Card(
+            new Grid
+            {
+                RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"),
+                RowSpacing = 16,
+                Children = { Ui.Label(title, "heading"), At(scroll, 1), At(error, 2), At(actions, 3) },
+            }
+        );
         ((TextBlock)((Grid)box.Child!).Children[0]).FontSize = 18;
         box.Width = width;
         box.Padding = new Thickness(22);
@@ -74,7 +81,8 @@ public sealed class Sheet : Panel
         }
         KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape) return;
+            if (e.Key != Key.Escape)
+                return;
             e.Handled = true;
             Close();
         };
@@ -90,7 +98,15 @@ public sealed class Sheet : Panel
 
     /// <param name="onSave">Returns false to keep it open. An error it throws is shown in the sheet.</param>
     /// <param name="extra">Shown at the other end, such as a delete button.</param>
-    public static Sheet Open(Visual from, string title, Control content, string? save = null, Func<Task<bool>>? onSave = null, Control? extra = null, double width = 460)
+    public static Sheet Open(
+        Visual from,
+        string title,
+        Control content,
+        string? save = null,
+        Func<Task<bool>>? onSave = null,
+        Control? extra = null,
+        double width = 460
+    )
     {
         var layer = Layer(from) ?? throw new InvalidOperationException("no window");
         var sheet = new Sheet(title, content, save, onSave, extra, width, TopLevel.GetTopLevel(from)?.FocusManager?.GetFocusedElement() as Control);
@@ -98,11 +114,14 @@ public sealed class Sheet : Panel
         layer.IsVisible = true;
         sheet.Opacity = 1;
         // Once it is laid out: before that, its fields are not there yet.
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            var first = sheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsEffectivelyVisible && t.IsEffectivelyEnabled) as Control;
-            (first ?? sheet.save ?? sheet.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus();
-        }, Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () =>
+            {
+                var first = sheet.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsEffectivelyVisible && t.IsEffectivelyEnabled) as Control;
+                (first ?? sheet.save ?? sheet.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus();
+            },
+            Avalonia.Threading.DispatcherPriority.Loaded
+        );
         return sheet;
     }
 
@@ -124,7 +143,8 @@ public sealed class Sheet : Panel
 
     public void Close()
     {
-        if (busy || Parent is not Panel layer) return;
+        if (busy || Parent is not Panel layer)
+            return;
         layer.Children.Remove(this);
         layer.IsVisible = layer.Children.Count > 0;
         before?.Focus();
@@ -133,12 +153,16 @@ public sealed class Sheet : Panel
 
     async Task Save()
     {
-        if (busy || onSave is null) return;
+        if (busy || onSave is null)
+            return;
         error.IsVisible = false;
         busy = true;
         save!.IsEnabled = body.IsEnabled = false;
         var done = false;
-        try { done = await onSave(); }
+        try
+        {
+            done = await onSave();
+        }
         catch (Exception e) when (Expected(e))
         {
             error.Text = Explain(e);
@@ -149,10 +173,12 @@ public sealed class Sheet : Panel
             busy = false;
             save.IsEnabled = body.IsEnabled = true;
         }
-        if (done) Close();
+        if (done)
+            Close();
     }
 
-    public static bool Expected(Exception e) => e is AgentException or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException;
+    public static bool Expected(Exception e) =>
+        e is AgentException or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException;
 
     public static string Explain(Exception e) => e is HttpRequestException or OperationCanceledException ? "The agent is not answering." : e.Message;
 }

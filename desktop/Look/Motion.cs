@@ -12,7 +12,8 @@ public static partial class Motion
 
     static bool Read()
     {
-        if (!OperatingSystem.IsWindows()) return true;
+        if (!OperatingSystem.IsWindows())
+            return true;
         var on = 1;
         return !SystemParametersInfo(GetClientAreaAnimation, 0, ref on, 0) || on != 0;
     }
@@ -36,14 +37,16 @@ public sealed class Frames
             var now = DateTime.UtcNow;
             var passed = Math.Clamp((now - last).TotalSeconds, 0, 0.05);
             last = now;
-            if (!step(passed)) timer!.Stop();
+            if (!step(passed))
+                timer!.Stop();
         }) { IsEnabled = false };
         timer.Stop();
     }
 
     public void Start()
     {
-        if (timer.IsEnabled) return;
+        if (timer.IsEnabled)
+            return;
         last = DateTime.UtcNow;
         timer.Start();
     }

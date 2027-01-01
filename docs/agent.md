@@ -327,7 +327,7 @@ The agent makes a certificate for itself at the first start and answers HTTPS an
 
 ### Sharing keys and SSH logins
 
-Nothing is shared until you switch **Share keys and SSH logins** on. Paired phones then get:
+Nothing is shared until you switch **Share API keys and SSH logins** on. Paired phones then get:
 
 - **The API keys** of your services, encrypted for each phone with a secret from its pairing. Tick **Don't share this key with phones** at a service to leave its key out.
 - **Terminals** for the machines that the agent reads over SSH. Each phone makes an SSH key of its own and sends the public half. The agent adds that to `~/.ssh/authorized_keys` of its SSH user there, with the phone's name, and takes it away when you remove the phone or switch sharing off. The agent's own key stays where it is. Where the line can't be added, the Access list says why and shows it, to add it by hand; the agent tries again every 15 minutes.

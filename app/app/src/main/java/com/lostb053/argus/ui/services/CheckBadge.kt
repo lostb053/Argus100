@@ -29,14 +29,14 @@ import com.lostb053.argus.net.agent.Eye
 import com.lostb053.argus.net.agent.Level
 import com.lostb053.argus.ui.common.Tok
 import com.lostb053.argus.ui.overview.colorOf
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import java.time.Instant
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
 
 // In units of the picture, which is SIDE wide and high. The agent's window has the same one (CheckBadge.cs).
 private const val SIDE = 60f
@@ -57,7 +57,10 @@ internal fun CheckBadge(check: Check, modifier: Modifier = Modifier, knock: Bool
     // It moves into place once, not every time it scrolls into view.
     var seen by rememberSaveable { mutableStateOf(false) }
     val seal = remember { Sealing(check, seen, knock) }
-    LaunchedEffect(Unit) { seen = true; seal.run() }
+    LaunchedEffect(Unit) {
+        seen = true
+        seal.run()
+    }
     LaunchedEffect(check) { seal.show(check) }
     Canvas(modifier) {
         val unit = size.minDimension / SIDE
@@ -144,7 +147,11 @@ private class Sealing(private var check: Check, seen: Boolean, knock: Boolean) {
         knocked = minOf(KNOCKING, knocked + seconds)
         if (knocked < FOUND) return true
         if (hidden && backup && check.newestAt != null) fallen = 0f
-        if (check.level != level) { before = level; level = check.level; mix = 0f }
+        if (check.level != level) {
+            before = level
+            level = check.level
+            mix = 0f
+        }
         mix = minOf(1f, mix + 3 * seconds)
         ring += (wanted - ring) * (1 - exp(-6 * seconds))
         fallen = minOf(1f, fallen + seconds / FALLING)
@@ -196,7 +203,11 @@ private fun onRing(degrees: Float): Offset {
 }
 
 private fun DrawScope.arc(color: Color, start: Float, sweep: Float) {
-    if (sweep >= 1) drawArc(color, start - 90, sweep, false, Center - Offset(RADIUS, RADIUS), Size(2 * RADIUS, 2 * RADIUS), style = Stroke(3f, cap = StrokeCap.Round))
+    if (sweep >=
+        1
+    ) {
+        drawArc(color, start - 90, sweep, false, Center - Offset(RADIUS, RADIUS), Size(2 * RADIUS, 2 * RADIUS), style = Stroke(3f, cap = StrokeCap.Round))
+    }
 }
 
 /** Runs around the ring once, in search of a file. */

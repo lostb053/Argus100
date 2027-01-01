@@ -60,10 +60,16 @@ internal fun LazyGridScope.customSection(all: List<Runnable>, folded: Boolean, t
         }
         asked?.let { r ->
             AlertDialog(
-                onDismissRequest = { asked = null }, containerColor = Tok.Surface1,
+                onDismissRequest = { asked = null },
+                containerColor = Tok.Surface1,
                 title = { Text("Run ${r.fix.name}?") },
                 text = { Text("Its script runs on ${r.fix.host}. You can read and change it on the agent's computer.") },
-                confirmButton = { TextButton(onClick = { asked = null; onRun(r) }) { Text("Run") } },
+                confirmButton = {
+                    TextButton(onClick = {
+                        asked = null
+                        onRun(r)
+                    }) { Text("Run") }
+                },
                 dismissButton = { TextButton(onClick = { asked = null }) { Text("Cancel") } },
             )
         }

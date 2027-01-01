@@ -36,7 +36,10 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
         if (outcome.well) forget(store, fix)
         NotificationManagerCompat.from(applicationContext).cancel(going(fix))
         AlertWorker.notify(
-            applicationContext, gone(fix), if (outcome.well) "${fix.name} is back" else "${fix.name} is still down", outcome.text,
+            applicationContext,
+            gone(fix),
+            if (outcome.well) "${fix.name} is back" else "${fix.name} is still down",
+            outcome.text,
             if (outcome.well) emptyList() else listOf("Try again" to fix),
         )
         return Result.success()
@@ -91,7 +94,10 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
             fun text(name: String) = tap.getStringExtra(name).orEmpty()
             val data = workDataOf(AGENT to text(AGENT), KEY to text(KEY), NAME to text(NAME), WAY to text(WAY))
             val fix = data.toFix() ?: return
-            NotificationManagerCompat.from(ctx).apply { cancel(tap.getIntExtra(FROM, 0)); cancel(gone(fix)) }
+            NotificationManagerCompat.from(ctx).apply {
+                cancel(tap.getIntExtra(FROM, 0))
+                cancel(gone(fix))
+            }
             AlertWorker.show(ctx, going(fix), starting(ctx, fix))
             val work = OneTimeWorkRequestBuilder<FixWorker>().setInputData(data).setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
             WorkManager.getInstance(ctx).enqueueUniqueWork("fix ${fix.id}", ExistingWorkPolicy.KEEP, work)

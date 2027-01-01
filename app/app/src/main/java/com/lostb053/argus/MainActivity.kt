@@ -90,10 +90,18 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         var screen by shown
         val requested by requestedScreen
-        LaunchedEffect(requested) { requested?.let { screen = it; requestedScreen.value = null } }
+        LaunchedEffect(requested) {
+            requested?.let {
+                screen = it
+                requestedScreen.value = null
+            }
+        }
         val termTabs by Sessions.tabs.collectAsState()
         val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
-        fun go(s: String) { screen = s; scope.launch { drawer.close() } }
+        fun go(s: String) {
+            screen = s
+            scope.launch { drawer.close() }
+        }
         AskOnceNeeded()
         BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
         ModalNavigationDrawer(
@@ -112,7 +120,11 @@ class MainActivity : ComponentActivity() {
                             label = { Text(label) },
                             icon = { Icon(icon, null) },
                             badge = {
-                                val n = when (id) { "browse" -> BrowserTabs.tabs.count { !it.isEmpty }; "terminals" -> termTabs.size; else -> 0 }
+                                val n = when (id) {
+                                    "browse" -> BrowserTabs.tabs.count { !it.isEmpty }
+                                    "terminals" -> termTabs.size
+                                    else -> 0
+                                }
                                 if (n > 0) Text("$n")
                             },
                             selected = screen == id,
@@ -125,13 +137,20 @@ class MainActivity : ComponentActivity() {
         ) {
             when (screen) {
                 "settings" -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
-                "terminals" -> if (vm.guard.shell) TerminalsScreen(vm, openDrawer = openDrawer)
-                    else Locked("To use the terminals") { vm.guard.enterShell() }
+                "terminals" -> if (vm.guard.shell) {
+                    TerminalsScreen(vm, openDrawer = openDrawer)
+                } else {
+                    Locked("To use the terminals") { vm.guard.enterShell() }
+                }
                 "browse" -> BrowseScreen(vm, openDrawer = openDrawer)
                 else -> DashboardScreen(
                     vm,
                     openDrawer = openDrawer,
-                    onOpenInTab = { url -> BrowserTabs.restore(this@MainActivity); BrowserTabs.openUrl(this@MainActivity, url, vm.addresses()); screen = "browse" },
+                    onOpenInTab = { url ->
+                        BrowserTabs.restore(this@MainActivity)
+                        BrowserTabs.openUrl(this@MainActivity, url, vm.addresses())
+                        screen = "browse"
+                    },
                     onTerminals = { screen = "terminals" },
                     onSettings = { screen = "settings" },
                 )
@@ -163,7 +182,8 @@ class MainActivity : ComponentActivity() {
 
     private fun askNotifications() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }

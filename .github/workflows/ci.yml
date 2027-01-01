@@ -28,6 +28,36 @@ env:
   ARGUS_VERSION: ${{ inputs.version }}
 
 jobs:
+  # How to put files in this form is in CONTRIBUTING.md.
+  formatting:
+    name: formatting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Go
+        if: always()
+        run: test -z "$(gofmt -l agent | tee /dev/stderr)"
+      - name: C#
+        if: always()
+        run: dotnet tool restore && dotnet csharpier check desktop
+      - name: Kotlin
+        if: always()
+        env:
+          VERSION: 2.0.0
+          SHA256: 863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/ktlint" "https://github.com/pinterest/ktlint/releases/download/$VERSION/ktlint"
+          echo "$SHA256  $RUNNER_TEMP/ktlint" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/ktlint" && "$RUNNER_TEMP/ktlint"
+      - name: JavaScript
+        if: always()
+        run: npx --yes prettier@3.6.2 --check "agent/internal/web/**/*.js"
+
   app:
     name: app
     runs-on: ubuntu-latest
@@ -95,6 +125,9 @@ jobs:
           cache-dependency-path: agent/go.sum
       - run: go vet ./...
       - run: go test -count=1 ./...
+      - name: Test the page's scripts
+        if: runner.os == 'Linux'
+        run: node --test internal/web/tests/*.test.js
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16

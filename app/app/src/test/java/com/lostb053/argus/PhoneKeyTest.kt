@@ -3,12 +3,12 @@ package com.lostb053.argus
 import com.lostb053.argus.ssh.PhoneKey
 import com.lostb053.argus.ssh.SshSession
 import com.lostb053.argus.ssh.addKeyScript
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.nio.file.Files
 
 class PhoneKeyTest {
     @Test fun staysTheSameKey() {
@@ -20,7 +20,10 @@ class PhoneKeyTest {
 
     @Test fun addsItsLineOnce() {
         val home = Files.createTempDirectory("home").toFile()
-        val file = home.resolve(".ssh/authorized_keys").apply { parentFile.mkdirs(); writeText("ssh-x MINE me@pc") }
+        val file = home.resolve(".ssh/authorized_keys").apply {
+            parentFile.mkdirs()
+            writeText("ssh-x MINE me@pc")
+        }
         val line = PhoneKey.make().line("Kek's phone")
         repeat(2) {
             val p = ProcessBuilder("/bin/sh", "-c", addKeyScript(line)).redirectErrorStream(true).apply { environment()["HOME"] = home.path }.start()
@@ -32,14 +35,18 @@ class PhoneKeyTest {
 
     /** Only where ARGUS_SSH names a server as user:password@host:port that doesn't know this key. */
     @Test fun logsInWithAPasswordOnce() {
-        val (user, password, host, port) = Regex("(.+):(.+)@(.+):(\\d+)").matchEntire(System.getenv("ARGUS_SSH").orEmpty())?.destructured?.toList() ?: listOf("", "", "", "")
+        val (user, password, host, port) = Regex("(.+):(.+)@(.+):(\\d+)").matchEntire(System.getenv("ARGUS_SSH").orEmpty())?.destructured?.toList()
+            ?: listOf("", "", "", "")
         assumeTrue(host.isNotEmpty())
         val key = PhoneKey.make()
         var pinned = ""
         val works = mutableListOf<Boolean>()
         fun open() = SshSession(host, port.toInt(), user, "", "", pinned, { pinned = it }, key, { works += it }).also { it.connect() }
         fun <T> wait(what: String, get: () -> T?): T {
-            repeat(200) { get()?.let { return it }; Thread.sleep(50) }
+            repeat(200) {
+                get()?.let { return it }
+                Thread.sleep(50)
+            }
             error("no $what")
         }
         val first = open()

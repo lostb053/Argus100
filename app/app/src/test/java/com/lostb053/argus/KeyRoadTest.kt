@@ -8,25 +8,32 @@ import com.lostb053.argus.net.network.OpenRoadException
 import com.lostb053.argus.net.network.Road
 import com.lostb053.argus.net.services.StatusChecker
 import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 
 class KeyRoadTest {
     private val before = KeyRoad.road
     private val asked = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-        createContext("/") { asked.incrementAndGet(); it.sendResponseHeaders(200, 2); it.responseBody.use { b -> b.write("ok".toByteArray()) } }
+        createContext("/") {
+            asked.incrementAndGet()
+            it.sendResponseHeaders(200, 2)
+            it.responseBody.use { b -> b.write("ok".toByteArray()) }
+        }
         start()
     }
     private val base = "http://127.0.0.1:${server.address.port}"
 
-    @After fun stop() { KeyRoad.road = before; server.stop(0) }
+    @After fun stop() {
+        KeyRoad.road = before
+        server.stop(0)
+    }
 
     @Test fun keysStayHereInANetworkNobodyKnows() {
         for (road in listOf(Road.NEW, Road.OUTSIDE)) {

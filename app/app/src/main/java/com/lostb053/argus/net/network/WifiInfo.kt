@@ -57,8 +57,14 @@ object WifiInfo {
         if (answered && !vpn && here != null) store.addHome(here)
         if (answered && vpn && !store.vpnWorked && homeAddress(cfg, st)?.let { throughVpn(cm, it) } == true) store.vpnWorked = true
         val home = here != null && here in store.homes || cfg.hosts.any { h -> h.addresses.any { it.ssid.isNotBlank() && it.ssid.equals(ssid, true) } }
-        return Away.judge(answered, online = cm.activeNetwork != null, vpn = vpn, home = home,
-            vpnWorked = store.vpnWorked || cfg.vpnTunnel.isNotBlank(), allowed = !onLocalNetwork(cm) || mayReachLocalNetwork(context))
+        return Away.judge(
+            answered,
+            online = cm.activeNetwork != null,
+            vpn = vpn,
+            home = home,
+            vpnWorked = store.vpnWorked || cfg.vpnTunnel.isNotBlank(),
+            allowed = !onLocalNetwork(cm) || mayReachLocalNetwork(context),
+        )
     }
 
     /** The network the phone is on, or null on mobile data. */
@@ -96,7 +102,11 @@ object WifiInfo {
     /** Whether [address] can only have answered through the VPN: there is no other way from mobile data, or the VPN has a route just for it. */
     private fun throughVpn(cm: ConnectivityManager, address: String): Boolean {
         if (!onLocalNetwork(cm)) return true
-        val ip = try { InetAddress.getByName(Resolver.stripHost(address)) } catch (_: UnknownHostException) { return false }
+        val ip = try {
+            InetAddress.getByName(Resolver.stripHost(address))
+        } catch (_: UnknownHostException) {
+            return false
+        }
         return vpns(cm).any { vpn -> cm.getLinkProperties(vpn)?.routes.orEmpty().any { !it.isDefaultRoute && it.matches(ip) } }
     }
 
@@ -105,8 +115,16 @@ object WifiInfo {
         val cm = manager(context)
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var now: Network? = cm.activeNetwork
-            override fun onAvailable(network: Network) { if (network != now) { now = network; changed() } }
-            override fun onLost(network: Network) { now = null; changed() }
+            override fun onAvailable(network: Network) {
+                if (network != now) {
+                    now = network
+                    changed()
+                }
+            }
+            override fun onLost(network: Network) {
+                now = null
+                changed()
+            }
         }
         cm.registerDefaultNetworkCallback(callback)
         return { cm.unregisterNetworkCallback(callback) }

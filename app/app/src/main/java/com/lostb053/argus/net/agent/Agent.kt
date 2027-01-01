@@ -73,7 +73,11 @@ data class UnitHealth(
 
 /** What one agent reports: its machines, an eye for each thing it watches, more about the checks among those, and what is wrong. */
 @androidx.compose.runtime.Immutable
-data class Report(val hosts: List<HostHealth>, val eyes: List<Eye>, val checks: List<Check> = emptyList(), val problems: List<Problem> = emptyList(),
+data class Report(
+    val hosts: List<HostHealth>,
+    val eyes: List<Eye>,
+    val checks: List<Check> = emptyList(),
+    val problems: List<Problem> = emptyList(),
     /** Fixes that somebody wrote on the agent's computer. */
     val custom: List<CustomFix> = emptyList(),
     /** What it leaves alone for now, by the keys that problems have. It doesn't list the problems of those. */
@@ -95,6 +99,7 @@ object Agent {
     /** At or above this, a disk or memory bar turns amber. */
     const val WARN_PERCENT = 80.0
     private const val WORN_PERCENT = 90
+
     /** At or above this, it turns red and (with alerts on) notifies. */
     const val CRIT_PERCENT = 90.0
 
@@ -104,7 +109,14 @@ object Agent {
         val body = StatusChecker.get("$base/v1/status", auth(token)) ?: return null
         return try {
             val hosts = parse(body)
-            Report(hosts, Eyes.parse(body), Check.parse(body), reported(body) ?: problems(hosts).map { Problem(it.key, it.value) }, CustomFix.parse(body), paused(body))
+            Report(
+                hosts,
+                Eyes.parse(body),
+                Check.parse(body),
+                reported(body) ?: problems(hosts).map { Problem(it.key, it.value) },
+                CustomFix.parse(body),
+                paused(body),
+            )
         } catch (e: org.json.JSONException) {
             android.util.Log.w("Argus", "argus-agent at $base sent an unreadable status", e)
             null
@@ -146,8 +158,9 @@ object Agent {
         }.groupBy({ it.first }, { it.second })
 
     /** The agent's own list of problems in the body of GET /v1/status, or null from an agent too old to send one. */
-    fun reported(body: String): List<Problem>? =
-        JSONObject(body).optJSONArray("problems")?.objects()?.map { Problem(it.optString("key"), it.optString("text"), FixKind.from(it.optString("fix")), it.optJSONArray("covers").strings()) }
+    fun reported(body: String): List<Problem>? = JSONObject(body).optJSONArray("problems")?.objects()?.map {
+        Problem(it.optString("key"), it.optString("text"), FixKind.from(it.optString("fix")), it.optJSONArray("covers").strings())
+    }
 
     private fun paused(body: String): Set<String> =
         JSONObject(body).optJSONArray("paused").objects().flatMap { it.optJSONArray("covers").strings() + it.optString("key") }.toSet()
@@ -176,14 +189,22 @@ object Agent {
         val container = u.optString("kind") == "docker"
         val ports = u.optJSONArray("ports")
         return UnitHealth(
-            name = u.optString(NAME), up = u.optBoolean("up"), watched = u.optBoolean("watched"), trouble = u.optBoolean("trouble"),
-            state = state, container = container,
-            facts = if (!container) "" else listOfNotNull(
-                u.optString("detail").ifBlank { state },
-                u.optDouble("cpuPercent").takeUnless { it.isNaN() }?.let { "CPU %.1f%%".format(it) },
-                u.optLong("memory").takeIf { it > 0 }?.let { "RAM ${StatusChecker.humanBytes(it)}" },
-                (0 until (ports?.length() ?: 0)).joinToString { ports?.optString(it).orEmpty() }.ifBlank { null },
-            ).joinToString(" · "),
+            name = u.optString(NAME),
+            up = u.optBoolean("up"),
+            watched = u.optBoolean("watched"),
+            trouble = u.optBoolean("trouble"),
+            state = state,
+            container = container,
+            facts = if (!container) {
+                ""
+            } else {
+                listOfNotNull(
+                    u.optString("detail").ifBlank { state },
+                    u.optDouble("cpuPercent").takeUnless { it.isNaN() }?.let { "CPU %.1f%%".format(it) },
+                    u.optLong("memory").takeIf { it > 0 }?.let { "RAM ${StatusChecker.humanBytes(it)}" },
+                    (0 until (ports?.length() ?: 0)).joinToString { ports?.optString(it).orEmpty() }.ifBlank { null },
+                ).joinToString(" · ")
+            },
             origin = listOf(u.optString("project"), u.optString("image")).filter { it.isNotBlank() }.joinToString(" · "),
         )
     }
@@ -211,7 +232,13 @@ object Agent {
                 memTotal = mem?.optLong("total") ?: 0,
                 memPercent = mem?.optDouble("usedPercent")?.takeUnless { it.isNaN() },
                 disks = h.optJSONArray("disks").objects().map { d ->
-                    DiskHealth(d.optString("mount"), d.optLong("used"), d.optLong("total"), d.optDouble("usedPercent", 0.0), d.optDouble("fullInDays").takeUnless { it.isNaN() })
+                    DiskHealth(
+                        d.optString("mount"),
+                        d.optLong("used"),
+                        d.optLong("total"),
+                        d.optDouble("usedPercent", 0.0),
+                        d.optDouble("fullInDays").takeUnless { it.isNaN() },
+                    )
                 },
                 drives = h.optJSONArray("drives").objects().map(::drive),
                 units = h.optJSONArray("units").objects().map(::unit),
@@ -245,10 +272,15 @@ object Agent {
     }
 
     fun uptimeText(sec: Long): String {
-        val d = sec / 86_400; val h = sec % 86_400 / 3600; val m = sec % 3600 / 60
-        return when { d > 0 -> "${d}d ${h}h"; h > 0 -> "${h}h ${m}m"; else -> "${m}m" }
+        val d = sec / 86_400
+        val h = sec % 86_400 / 3600
+        val m = sec % 3600 / 60
+        return when {
+            d > 0 -> "${d}d ${h}h"
+            h > 0 -> "${h}h ${m}m"
+            else -> "${m}m"
+        }
     }
 
-    private fun JSONArray?.objects(): List<JSONObject> =
-        if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+    private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 }

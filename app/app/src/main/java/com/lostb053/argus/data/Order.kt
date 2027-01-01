@@ -11,7 +11,13 @@ val SshTarget.orderKey: String get() = "t:$id"
 
 /** The parts of the dashboard, in the order they come in at first. What is wrong always stands above them. */
 enum class Part(val title: String) {
-    NOW("Now"), SERVICES("Services"), TERMINALS("Terminals"), MACHINES("Machines"), CHECKS("Checks"), FIXES("Custom fixes");
+    NOW("Now"),
+    SERVICES("Services"),
+    TERMINALS("Terminals"),
+    MACHINES("Machines"),
+    CHECKS("Checks"),
+    FIXES("Custom fixes"),
+    ;
 
     val orderKey: String get() = "p:${name.lowercase()}"
 }
@@ -47,5 +53,4 @@ fun Config.orderAfterMove(key: String, target: String): List<String>? {
 }
 
 /** The key before (-1) or after (+1) [key] among those it is arranged with, or null at the end. */
-fun Config.orderNeighbour(key: String, step: Int): String? =
-    orderGroups().firstOrNull { key in it }?.let { it.getOrNull(it.indexOf(key) + step) }
+fun Config.orderNeighbour(key: String, step: Int): String? = orderGroups().firstOrNull { key in it }?.let { it.getOrNull(it.indexOf(key) + step) }

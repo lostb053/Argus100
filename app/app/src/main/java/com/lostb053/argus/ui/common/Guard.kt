@@ -32,11 +32,18 @@ class Guard(wanted: Boolean, private val now: () -> Long) {
         open = true
     }
 
-    fun enterShell() { shell = true }
+    fun enterShell() {
+        shell = true
+    }
 
-    fun want(on: Boolean) { wanted = on; if (!on) open = true }
+    fun want(on: Boolean) {
+        wanted = on
+        if (!on) open = true
+    }
 
-    fun left() { leftAt = now() }
+    fun left() {
+        leftAt = now()
+    }
 
     fun back() {
         if ((leftAt ?: return).let { now() - it < AWAY_MILLIS }) return

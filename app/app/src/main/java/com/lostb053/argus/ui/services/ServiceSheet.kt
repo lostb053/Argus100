@@ -70,7 +70,15 @@ import kotlinx.coroutines.withContext
 
 /** How a service runs, with everything its agent can do about that. [fixing] is set when a button to start it is above already. */
 @Composable
-internal fun ControlPart(name: String, h: ServiceState, fixing: Boolean, onAction: (ServiceAction) -> Unit, onRun: (OwnFix) -> Unit, onAuto: (ByItself) -> Unit, onLogs: () -> Unit) {
+internal fun ControlPart(
+    name: String,
+    h: ServiceState,
+    fixing: Boolean,
+    onAction: (ServiceAction) -> Unit,
+    onRun: (OwnFix) -> Unit,
+    onAuto: (ByItself) -> Unit,
+    onLogs: () -> Unit,
+) {
     val c = h.control ?: return
     var asking by remember { mutableStateOf<ServiceAction?>(null) }
     Spacer(Modifier.height(16.dp))
@@ -91,14 +99,23 @@ internal fun ControlPart(name: String, h: ServiceState, fixing: Boolean, onActio
             onDismissRequest = { asking = null },
             title = { Text("${action.label} $name?") },
             text = { Text(question(c, action)) },
-            confirmButton = { TextButton(onClick = { asking = null; onAction(action) }) { Text(action.label) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    onAction(action)
+                }) { Text(action.label) }
+            },
             dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
         )
     }
 }
 
 private fun aboutControl(c: Control): String {
-    val state = when (c.running) { true -> "Running"; false -> "Stopped"; null -> "" }
+    val state = when (c.running) {
+        true -> "Running"
+        false -> "Stopped"
+        null -> ""
+    }
     return listOf(c.kindText, c.host, state).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
@@ -117,18 +134,29 @@ private fun question(c: Control, action: ServiceAction): String {
 @Composable
 private fun ActionsPart(h: ServiceState, offers: List<ServiceAction>, onAction: (ServiceAction) -> Unit) {
     Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-        if (offers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-            offers.forEach { d -> FilledTonalButton(onClick = { onAction(d) }, enabled = h.doing == null) { Text(d.label) } }
+        if (offers.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                offers.forEach { d -> FilledTonalButton(onClick = { onAction(d) }, enabled = h.doing == null) { Text(d.label) } }
+            }
         }
         if (h.doing != null) Pulse(if (h.doing == ServiceAction.STOP) Level.WARN else Level.OK, Beat.WAKING, Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        h.outcome?.let { Text(it.text.trimEnd('.') + ".", style = MaterialTheme.typography.bodySmall, color = if (it.well) Tok.Primary else Offline, modifier = Modifier.padding(top = 4.dp)) }
+        h.outcome?.let {
+            Text(
+                it.text.trimEnd('.') + ".",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (it.well) Tok.Primary else Offline,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 
-private fun aboutByItself(c: Control): String = when (c.byItself) {
-    ByItself.NOTHING -> "Argus only tells you."
-    ByItself.RESTART -> if (c.gaveUp) "Three tries didn't help, so it is left alone until it runs again." else "Ten seconds after it stops, three times at most. Not if you stop it here."
-    else -> if (c.gaveUp) "That fix didn't help, so it is left alone until it runs again." else "That fix is run once, as soon as it counts as down. Not if you stop it here."
+private fun aboutByItself(c: Control): String = when {
+    c.byItself == ByItself.NOTHING -> "Argus only tells you."
+    c.byItself == ByItself.RESTART && c.gaveUp -> "Three tries didn't help, so it is left alone until it runs again."
+    c.byItself == ByItself.RESTART -> "Ten seconds after it stops, three times at most. Not if you stop it here."
+    c.gaveUp -> "That fix didn't help, so it is left alone until it runs again."
+    else -> "That fix is run once, as soon as it counts as down. Not if you stop it here."
 }
 
 /** The fixes that somebody wrote for this service, each with a button that runs it. */
@@ -140,7 +168,9 @@ private fun FixesPart(c: Control, idle: Boolean, onRun: (OwnFix) -> Unit) {
         c.fixes.forEach { f ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Tok.InkMuted)
-                TextButton(onClick = { asked = f }, enabled = idle && f.can, modifier = Modifier.semantics { contentDescription = "Run ${f.name}" }) { Text(ServiceAction.FIX.label) }
+                TextButton(onClick = {
+                    asked = f
+                }, enabled = idle && f.can, modifier = Modifier.semantics { contentDescription = "Run ${f.name}" }) { Text(ServiceAction.FIX.label) }
             }
         }
     }
@@ -149,7 +179,12 @@ private fun FixesPart(c: Control, idle: Boolean, onRun: (OwnFix) -> Unit) {
             onDismissRequest = { asked = null },
             title = { Text("Run ${f.name}?") },
             text = { Text("Its script runs on ${c.host}. You can read and change it on the agent's computer.") },
-            confirmButton = { TextButton(onClick = { asked = null; onRun(f) }) { Text(ServiceAction.FIX.label) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    asked = null
+                    onRun(f)
+                }) { Text(ServiceAction.FIX.label) }
+            },
             dismissButton = { TextButton(onClick = { asked = null }) { Text("Cancel") } },
         )
     }
@@ -163,7 +198,14 @@ private fun AutoPart(c: Control, onAuto: (ByItself) -> Unit) {
         Text("When it goes down", style = MaterialTheme.typography.bodyMedium, color = Tok.Ink)
         Text(aboutByItself(c), style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            c.choices.forEach { w -> FilterChip(selected = w == c.byItself, onClick = { onAuto(w) }, label = { Text(w.label) }, modifier = Modifier.semantics { role = Role.RadioButton }) }
+            c.choices.forEach { w ->
+                FilterChip(
+                    selected = w == c.byItself,
+                    onClick = { onAuto(w) },
+                    label = { Text(w.label) },
+                    modifier = Modifier.semantics { role = Role.RadioButton },
+                )
+            }
         }
     }
 }
@@ -183,15 +225,35 @@ internal fun LogPart(name: String, logs: List<LogName>, page: LogPage, onPick: (
     val want = remember(search) { runCatching { search.regex() } }
     Column(Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp).navigationBarsPadding()) {
         Text("Logs of $name", style = MaterialTheme.typography.titleLarge, color = Tok.Ink)
-        if (logs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            logs.forEach { l -> FilterChip(selected = l.id == page.id, onClick = { onPick(l.id) }, label = { Text(l.name) }) }
+        if (logs.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                logs.forEach { l -> FilterChip(selected = l.id == page.id, onClick = { onPick(l.id) }, label = { Text(l.name) }) }
+            }
         }
         OutlinedTextField(
-            search.words, { search = search.copy(words = it) }, singleLine = true, isError = want.isFailure, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            label = { Text(if (want.isFailure) "Not a complete regular expression yet" else if (search.pattern) "Lines that match" else "Only lines with") },
+            search.words,
+            { search = search.copy(words = it) },
+            singleLine = true,
+            isError = want.isFailure,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            label = {
+                Text(
+                    if (want.isFailure) {
+                        "Not a complete regular expression yet"
+                    } else if (search.pattern) {
+                        "Lines that match"
+                    } else {
+                        "Only lines with"
+                    },
+                )
+            },
             trailingIcon = {
-                FilterChip(selected = search.pattern, onClick = { search = search.copy(pattern = !search.pattern) }, label = { Text(".*", fontFamily = Mono) },
-                    modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Regular expression" })
+                FilterChip(
+                    selected = search.pattern,
+                    onClick = { search = search.copy(pattern = !search.pattern) },
+                    label = { Text(".*", fontFamily = Mono) },
+                    modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Regular expression" },
+                )
             },
         )
         Box(Modifier.fillMaxWidth().weight(1f).background(Tok.Canvas, RoundedCornerShape(10.dp)).padding(vertical = 8.dp)) { Lines(page, want.getOrNull()) }
@@ -251,7 +313,10 @@ private fun Line(line: LogLine) {
         else -> (if (line.shaded) Tok.Surface2 else Color.Transparent) to Color.Transparent
     }
     Text(
-        remember(line) { line.coloured() }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono, fontSize = 11.sp, lineHeight = 16.sp),
-        modifier = Modifier.fillMaxWidth().background(shade).drawBehind { drawRect(edge, size = Size(3.dp.toPx(), size.height)) }.padding(horizontal = 12.dp, vertical = 1.dp),
+        remember(line) { line.coloured() },
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono, fontSize = 11.sp, lineHeight = 16.sp),
+        modifier = Modifier.fillMaxWidth().background(shade).drawBehind {
+            drawRect(edge, size = Size(3.dp.toPx(), size.height))
+        }.padding(horizontal = 12.dp, vertical = 1.dp),
     )
 }

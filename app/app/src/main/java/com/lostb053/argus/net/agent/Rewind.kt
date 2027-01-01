@@ -2,10 +2,10 @@ package com.lostb053.argus.net.agent
 
 import androidx.compose.runtime.Immutable
 import com.lostb053.argus.net.services.StatusChecker
-import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import kotlin.math.abs
 
 /** Something that happened at [at] (Unix seconds). [kind] is restart, update, worse, better, fix, unfixed, asleep or awake. */
 @Immutable
@@ -29,7 +29,14 @@ data class Step(val level: Level, val load: Double?)
 
 /** How everything was from [from] to [to] (Unix seconds), as the agents remember it. */
 @Immutable
-class Rewind private constructor(val from: Long, val to: Long, private val pasts: List<Past>, val events: List<Happening>, val steps: List<Step>, private val load: Map<String, LoadHistory>) {
+class Rewind private constructor(
+    val from: Long,
+    val to: Long,
+    private val pasts: List<Past>,
+    val events: List<Happening>,
+    val steps: List<Step>,
+    private val load: Map<String, LoadHistory>,
+) {
     /** How it was from [at] until the next one. Without a [level] it was not watched. */
     private data class Was(val at: Long, val level: Level?, val note: String)
 
@@ -81,7 +88,10 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
         const val DAY = 86_400L
         private const val STEPS = 144
 
-        /** What the agent at [base] remembers of the last [hours], or null from one that is offline or too old. [idOf] names its services as this phone does. */
+        /**
+         * What the agent at [base] remembers of the last [hours], or null from one that is offline or too old.
+         * [idOf] names its services as this phone does.
+         */
         fun fetch(base: String, token: String, hours: Int, idOf: (String) -> String): Rewind? =
             Agent.attempt("reading how it was") { StatusChecker.get("$base/v1/rewind?hours=$hours", Agent.auth(token))?.let { parse(it, idOf) } }
 
@@ -97,12 +107,15 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
             if (steps.isEmpty()) throw JSONException("the time has no steps")
             val blind = o.getJSONArray("blind").map { it.getLong("from") until it.getLong("to") }
             return Rewind(
-                from, to,
+                from,
+                to,
                 o.getJSONArray("eyes").map { e ->
                     val eye = Eye(key(e.getString("key")), e.optString("kind"), e.optString("name"), e.optString("host"), Level.UNKNOWN, "")
                     Past(eye, e.getJSONArray("was").map { Was(it.getLong(AT), if (it.optBoolean("gone")) null else level(it), it.optString("note")) }, blind)
                 },
-                o.getJSONArray("events").map { Happening(it.getLong(AT), key(it.optString("key")), it.optString("kind"), level(it), title(it), it.optString("text")) },
+                o.getJSONArray("events").map {
+                    Happening(it.getLong(AT), key(it.optString("key")), it.optString("kind"), level(it), title(it), it.optString("text"))
+                },
                 steps,
                 o.optJSONObject("history")?.let(LoadHistory::parse).orEmpty(),
             )
@@ -113,10 +126,13 @@ class Rewind private constructor(val from: Long, val to: Long, private val pasts
             val first = all.firstOrNull() ?: return null
             if (all.size == 1) return first
             return Rewind(
-                all.minOf { it.from }, all.maxOf { it.to },
+                all.minOf { it.from },
+                all.maxOf { it.to },
                 all.flatMap { it.pasts }.distinctBy { it.eye.key },
                 all.flatMap { it.events }.distinctBy { Triple(it.key, it.kind, it.at / 60) }.sortedBy { it.at },
-                first.steps.indices.map { i -> all.mapNotNull { it.steps.getOrNull(i) }.reduce { a, b -> Step(worse(a.level, b.level), listOfNotNull(a.load, b.load).maxOrNull()) } },
+                first.steps.indices.map { i ->
+                    all.mapNotNull { it.steps.getOrNull(i) }.reduce { a, b -> Step(worse(a.level, b.level), listOfNotNull(a.load, b.load).maxOrNull()) }
+                },
                 all.fold(emptyMap()) { sum, r -> r.load + sum },
             )
         }

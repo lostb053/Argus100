@@ -53,8 +53,7 @@ class BackupTest {
         assertEquals(c.services.size, back.services.size)
     }
 
-    private fun plainBackup(data: JSONObject, sha: String, format: String = "argus-backup") =
-        JSONObject().put("format", format).put("version", 1).put("data", data).put("sha256", sha).toString(2)
+    private fun plainBackup(data: JSONObject, sha: String, format: String = "argus-backup") = JSONObject().put("format", format).put("version", 1).put("data", data).put("sha256", sha).toString(2)
 
     private fun sha256(s: String) = java.security.MessageDigest.getInstance("SHA-256")
         .digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
