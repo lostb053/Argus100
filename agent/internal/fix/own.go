@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 // DoFix has one of the fixes run that somebody wrote for a service. The ID of that
@@ -215,14 +215,14 @@ func (f *Fixer) beginOwn(key, own string) (*job, *Own, collect.Scripter, error) 
 }
 
 func (f *Fixer) endOwn(j *job, o *Own, from string, ran *Outcome, err error) {
-	kind, text := eyes.EventFix, fmt.Sprintf("had its fix %q run by Argus", o.Name)
+	kind, text := watched.EventFix, fmt.Sprintf("had its fix %q run by Argus", o.Name)
 	if err != nil {
-		kind, text = eyes.EventUnfixed, fmt.Sprintf("wasn't helped by its fix %q, run by Argus", o.Name)
+		kind, text = watched.EventUnfixed, fmt.Sprintf("wasn't helped by its fix %q, run by Argus", o.Name)
 	}
 	text += from
 	// Not what it printed: there may be a password in it.
 	f.log.Info("fix", "what", j.thing.name, "host", o.Host, "kind", "script", "result", text)
-	if err := eyes.Add(f.db, eyes.Event{At: j.began.Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
+	if err := watched.Add(f.db, watched.Event{At: j.began.Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
 		f.log.Error("remembering a fix", "err", err)
 	}
 	f.mu.Lock()

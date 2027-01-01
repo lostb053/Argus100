@@ -15,16 +15,12 @@ data class Address(
     val ssid: String = "",
 )
 
-data class Host(
-    val id: String,
-    val name: String,
-    val addresses: List<Address>,
-)
+data class Host(val id: String, val name: String, val addresses: List<Address>)
 
 private const val API_KEY = "API key"
 
 enum class ServiceType(val label: String, val keyHint: String) {
-    GENERIC("Generic (online check only)", ""),
+    GENERIC("Other", ""),
     SONARR("Sonarr", API_KEY),
     RADARR("Radarr", API_KEY),
     PROWLARR("Prowlarr", API_KEY),
@@ -41,7 +37,8 @@ enum class ServiceType(val label: String, val keyHint: String) {
     FILEBROWSER("File Browser", ""),
     NOTIFIARR("Notifiarr", ""),
     ARIA2("Aria2", "RPC secret"),
-    AGENT("Argus Agent", "Token");
+    AGENT("Argus Agent", "Token"),
+    ;
 
     companion object {
         fun from(s: String?): ServiceType = entries.firstOrNull { it.name.equals(s, true) } ?: GENERIC
@@ -111,8 +108,7 @@ data class Config(
                     },
                 )
             }
-            fun hostRef(v: String): String =
-                hosts.firstOrNull { it.id == v }?.id ?: hosts.firstOrNull { it.name.equals(v, true) }?.id ?: v
+            fun hostRef(v: String): String = hosts.firstOrNull { it.id == v }?.id ?: hosts.firstOrNull { it.name.equals(v, true) }?.id ?: v
             val services = o.optJSONArray("services").objects().map { s ->
                 Service(
                     id = s.optString("id").ifBlank { newId() },
@@ -141,13 +137,20 @@ data class Config(
                 )
             }
             fun strings(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
-            return Config(hosts, services, ssh, strings("snippets") ?: DEFAULT_SNIPPETS, strings("order").orEmpty(), o.optString("vpnTunnel"), strings("folded").orEmpty())
+            return Config(
+                hosts,
+                services,
+                ssh,
+                strings("snippets") ?: DEFAULT_SNIPPETS,
+                strings("order").orEmpty(),
+                o.optString("vpnTunnel"),
+                strings("folded").orEmpty(),
+            )
         }
 
         val DEFAULT_SNIPPETS = listOf("uptime", "df -h", "free -h", "top", "journalctl -f")
 
-        private fun JSONArray?.objects(): List<JSONObject> =
-            if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+        private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
         /** What a new installation starts with. */
         fun empty() = Config(emptyList(), emptyList(), emptyList())
@@ -156,9 +159,12 @@ data class Config(
 
 private fun <T> List<T>.jsonArray(json: (T) -> JSONObject): JSONArray = JSONArray().also { a -> forEach { a.put(json(it)) } }
 
-private fun Host.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("addresses", addresses.jsonArray { a ->
-    JSONObject().put("label", a.label).put("address", a.address).put("priority", a.priority).put("ssid", a.ssid)
-})
+private fun Host.toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put(
+    "addresses",
+    addresses.jsonArray { a ->
+        JSONObject().put("label", a.label).put("address", a.address).put("priority", a.priority).put("ssid", a.ssid)
+    },
+)
 
 private fun Service.toJson(includeSecrets: Boolean): JSONObject = JSONObject().also { o ->
     o.put("id", id).put("name", name).put("type", type.name.lowercase())

@@ -68,17 +68,21 @@ async function loadPast(force) {
 function renderPast() {
   const from = secondsOf(past.from);
   const to = secondsOf(past.to);
-  $("#wave").replaceChildren(...past.steps.map((s) => {
-    const bar = el("span", { class: s.level === "unknown" ? "blind" : levelClass(s.level) });
-    bar.style.height = `${s.level === "unknown" ? 8 : 22 + 0.78 * Math.min(100, s.load || 0)}%`;
-    return bar;
-  }));
+  $("#wave").replaceChildren(
+    ...past.steps.map((s) => {
+      const bar = el("span", { class: s.level === "unknown" ? "blind" : levelClass(s.level) });
+      bar.style.height = `${s.level === "unknown" ? 8 : 22 + 0.78 * Math.min(100, s.load || 0)}%`;
+      return bar;
+    }),
+  );
   const share = (at) => `${(100 * (at - from)) / Math.max(1, to - from)}%`;
-  $("#marks").replaceChildren(...past.events.map((e) => {
-    const mark = el("span", { class: happeningClass(e) });
-    mark.style.left = share(e.at);
-    return mark;
-  }));
+  $("#marks").replaceChildren(
+    ...past.events.map((e) => {
+      const mark = el("span", { class: happeningClass(e) });
+      mark.style.left = share(e.at);
+      return mark;
+    }),
+  );
   const knob = $("#knob");
   knob.min = from;
   knob.max = to;
@@ -101,16 +105,20 @@ function renderHappenings() {
   $("#happening-count").textContent = past.events.length || "";
   $("#happenings-more").hidden = past.events.length <= 6;
   $("#happenings-more").textContent = allHappenings ? "Show the latest" : `Show all ${past.events.length}`;
-  if (box.dataset.shown !== now) { // keeps the focus
+  if (box.dataset.shown !== now) {
+    // keeps the focus
     box.dataset.shown = now;
     const rows = [];
     let day = "";
     for (const e of [...events].reverse()) {
-      if (dayOf(e.at) !== day) rows.push(el("h3", {}, day = dayOf(e.at)));
+      if (dayOf(e.at) !== day) rows.push(el("h3", {}, (day = dayOf(e.at))));
       const again = e.kind === "better" && !/^\d/.test(e.text) ? " again" : "";
       const row = button("", `happening ${happeningClass(e)}`, () => lookAt(e.at), null);
-      row.append(el("span", { class: "dot" }), el("span", { class: "mono" }, clock(e.at * 1000)),
-        el("span", {}, titleOf(e), el("span", { class: "muted" }, ` ${e.text}${again}`)));
+      row.append(
+        el("span", { class: "dot" }),
+        el("span", { class: "mono" }, clock(e.at * 1000)),
+        el("span", {}, titleOf(e), el("span", { class: "muted" }, ` ${e.text}${again}`)),
+      );
       row.dataset.at = e.at;
       rows.push(row);
     }
@@ -141,14 +149,34 @@ function renderWas() {
   const bad = eyes.filter(wasTrouble);
   const worth = eyes.filter((e) => e.level === "warn" && !wasTrouble(e));
   $("#past-at").textContent = clockOf(lookingAt);
-  const head = !awake ? "The agent wasn't running" : bad.length ? `${count(bad.length, "thing")} needed attention` : worth.length ? "Worth a look" : "All was well";
+  const head = !awake
+    ? "The agent wasn't running"
+    : bad.length
+      ? `${count(bad.length, "thing")} needed attention`
+      : worth.length
+        ? "Worth a look"
+        : "All was well";
   const machines = eyes.filter((e) => e.kind === "machine").map((e) => [e, loadAt(e.name, lookingAt)]);
   $("#was").className = `panel ${!awake ? "" : bad.length ? "down" : worth.length ? "warn" : "ok"}`;
   $("#was").replaceChildren(
     el("h3", {}, head),
-    ...(awake ? [...bad, ...worth].map((e) => el("p", { class: levelClass(e.level) }, el("span", { class: "dot" }), `${titleOf(e)} `, el("span", { class: "muted" }, e.note))) : []),
-    ...(awake ? machines.map(([e, p]) => el("p", { class: levelClass(e.level) }, el("span", { class: "dot" }), `${e.name} `,
-      el("span", { class: "muted" }, p ? `CPU ${Math.round(p.cpu)}%, RAM ${Math.round(p.memory)}%` : e.note))) : []));
+    ...(awake
+      ? [...bad, ...worth].map((e) =>
+          el("p", { class: levelClass(e.level) }, el("span", { class: "dot" }), `${titleOf(e)} `, el("span", { class: "muted" }, e.note)),
+        )
+      : []),
+    ...(awake
+      ? machines.map(([e, p]) =>
+          el(
+            "p",
+            { class: levelClass(e.level) },
+            el("span", { class: "dot" }),
+            `${e.name} `,
+            el("span", { class: "muted" }, p ? `CPU ${Math.round(p.cpu)}%, RAM ${Math.round(p.memory)}%` : e.note),
+          ),
+        )
+      : []),
+  );
 }
 
 function stopPlaying() {
@@ -159,14 +187,20 @@ function stopPlaying() {
 
 // Rests at everything that happened, from where it is or else from the start.
 function play() {
-  if (playing !== null) { stopPlaying(); return; }
+  if (playing !== null) {
+    stopPlaying();
+    return;
+  }
   if (!past) return;
   const apart = (secondsOf(past.to) - secondsOf(past.from)) / 144;
   const next = () => {
     const at = lookingAt ?? secondsOf(past.from);
     const e = past.events.find((x) => x.at > at + (lookingAt === null ? -1 : apart));
     lookAt(e ? e.at : null);
-    if (!e) { stopPlaying(); return; }
+    if (!e) {
+      stopPlaying();
+      return;
+    }
     playing = setTimeout(next, 1500);
   };
   $("#past-play").textContent = "Pause";
@@ -174,9 +208,22 @@ function play() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  $("#knob").addEventListener("input", (ev) => { stopPlaying(); lookAt(Number(ev.target.value)); });
-  $("#past-range").addEventListener("change", () => { stopPlaying(); lookingAt = null; void loadPast(true); });
-  $("#past-now").addEventListener("click", () => { stopPlaying(); lookAt(null); });
+  $("#knob").addEventListener("input", (ev) => {
+    stopPlaying();
+    lookAt(Number(ev.target.value));
+  });
+  $("#past-range").addEventListener("change", () => {
+    stopPlaying();
+    lookingAt = null;
+    void loadPast(true);
+  });
+  $("#past-now").addEventListener("click", () => {
+    stopPlaying();
+    lookAt(null);
+  });
   $("#past-play").addEventListener("click", play);
-  $("#happenings-more").addEventListener("click", () => { allHappenings = !allHappenings; renderHappenings(); });
+  $("#happenings-more").addEventListener("click", () => {
+    allHappenings = !allHappenings;
+    renderHappenings();
+  });
 });

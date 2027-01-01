@@ -11,10 +11,11 @@ import (
 	"sync"
 )
 
-// Discover looks for known services at their default ports on every host and
+// Discover looks for known services at their default ports on every host,
+// and on more that are not in the list yet, and
 // returns those not in the list yet. Nothing is saved: a port is only a hint
 // at what is there.
-func (m *Monitor) Discover(ctx context.Context) []Service {
+func (m *Monitor) Discover(ctx context.Context, more []Host) []Service {
 	d := m.store.snapshot()
 	byPort := map[int][]Type{}
 	for _, t := range Types {
@@ -26,7 +27,7 @@ func (m *Monitor) Discover(ctx context.Context) []Service {
 	var found []Service
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 16)
-	for _, h := range d.Hosts {
+	for _, h := range slices.Concat(d.Hosts, more) {
 		for port, types := range byPort {
 			if slices.ContainsFunc(d.Services, func(s Service) bool { return s.Host == h.ID && s.Port == port }) {
 				continue
@@ -105,8 +106,11 @@ func pageTitle(page string) string {
 func freeID(d list, kind, host string) string {
 	id := kind
 	for n := 1; slices.ContainsFunc(d.Services, func(s Service) bool { return s.ID == id }); n++ {
-		id = kind + "-" + host
-		if n > 1 {
+		id = kind
+		if idPattern.MatchString(host) {
+			id += "-" + host
+		}
+		if n > 1 || id == kind {
 			id += fmt.Sprint(n)
 		}
 	}

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 type got struct {
@@ -104,14 +104,14 @@ func (w *world) put(kind string, c Channel) {
 func (w *world) set(key string, l health.Level, problem string) {
 	w.drop(key)
 	name, _, _ := strings.Cut(key, ":")
-	w.scene.Eyes = append(w.scene.Eyes, eyes.Eye{Key: key, Name: key, Host: name, Level: l, Note: l.String()})
+	w.scene.Eyes = append(w.scene.Eyes, watched.Item{Key: key, Name: key, Host: name, Level: l, Note: l.String()})
 	if problem != "" {
 		w.scene.Problems = append(w.scene.Problems, health.Problem{Key: key, Level: l, Text: problem})
 	}
 }
 
 func (w *world) drop(key string) {
-	var e []eyes.Eye
+	var e []watched.Item
 	for _, x := range w.scene.Eyes {
 		if x.Key != key {
 			e = append(e, x)

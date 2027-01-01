@@ -10,5 +10,7 @@ private const val HMAC = "HmacSHA256"
 internal fun derive(secret: String, salt: ByteArray, purpose: String): ByteArray =
     hmac(hmac(salt, Base64.getUrlDecoder().decode(secret)), purpose.toByteArray() + 1.toByte())
 
-internal fun hmac(key: ByteArray, data: ByteArray): ByteArray =
-    Mac.getInstance(HMAC).run { init(SecretKeySpec(key, HMAC)); doFinal(data) }
+internal fun hmac(key: ByteArray, data: ByteArray): ByteArray = Mac.getInstance(HMAC).run {
+    init(SecretKeySpec(key, HMAC))
+    doFinal(data)
+}

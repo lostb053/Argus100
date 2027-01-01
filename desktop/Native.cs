@@ -8,7 +8,8 @@ static partial class Native
 
     public static void Message(string text)
     {
-        if (OperatingSystem.IsWindows()) MessageBox(0, text, "Argus Agent", Information);
+        if (OperatingSystem.IsWindows())
+            MessageBox(0, text, "Argus Agent", Information);
     }
 
     [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]

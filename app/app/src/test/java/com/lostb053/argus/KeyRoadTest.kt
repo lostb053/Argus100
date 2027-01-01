@@ -2,11 +2,11 @@ package com.lostb053.argus
 
 import com.lostb053.argus.data.Address
 import com.lostb053.argus.data.Host
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.KeyRoad
-import com.lostb053.argus.net.OpenRoadException
-import com.lostb053.argus.net.Road
-import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.network.KeyRoad
+import com.lostb053.argus.net.network.OpenRoadException
+import com.lostb053.argus.net.network.Road
+import com.lostb053.argus.net.services.StatusChecker
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,12 +21,19 @@ class KeyRoadTest {
     private val before = KeyRoad.road
     private val asked = AtomicInteger()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-        createContext("/") { asked.incrementAndGet(); it.sendResponseHeaders(200, 2); it.responseBody.use { b -> b.write("ok".toByteArray()) } }
+        createContext("/") {
+            asked.incrementAndGet()
+            it.sendResponseHeaders(200, 2)
+            it.responseBody.use { b -> b.write("ok".toByteArray()) }
+        }
         start()
     }
     private val base = "http://127.0.0.1:${server.address.port}"
 
-    @After fun stop() { KeyRoad.road = before; server.stop(0) }
+    @After fun stop() {
+        KeyRoad.road = before
+        server.stop(0)
+    }
 
     @Test fun keysStayHereInANetworkNobodyKnows() {
         for (road in listOf(Road.NEW, Road.OUTSIDE)) {

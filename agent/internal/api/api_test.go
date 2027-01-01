@@ -13,9 +13,9 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/access"
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 type staticSource []collect.Snapshot
@@ -113,9 +113,9 @@ func TestStatusBody(t *testing.T) {
 	}
 }
 
-type pastFunc func(period time.Duration, live []eyes.Eye) *eyes.Rewind
+type pastFunc func(period time.Duration, live []watched.Item) *watched.Rewind
 
-func (f pastFunc) Rewind(_ context.Context, period time.Duration, live []eyes.Eye) (*eyes.Rewind, error) {
+func (f pastFunc) Rewind(_ context.Context, period time.Duration, live []watched.Item) (*watched.Rewind, error) {
 	return f(period, live), nil
 }
 
@@ -133,9 +133,9 @@ func TestRewind(t *testing.T) {
 	var asked time.Duration
 	from := time.Unix(1000, 0)
 	logs := Logs{
-		Past: pastFunc(func(period time.Duration, live []eyes.Eye) *eyes.Rewind {
+		Past: pastFunc(func(period time.Duration, live []watched.Item) *watched.Rewind {
 			asked = period
-			return &eyes.Rewind{From: from, Eyes: []eyes.Past{{Key: live[0].Key}}, Steps: make([]eyes.Step, 4)}
+			return &watched.Rewind{From: from, Eyes: []watched.Past{{Key: live[0].Key}}, Steps: make([]watched.Step, 4)}
 		}),
 		Reliability: &fakeLog{reliability.History{From: from, StepSec: 60, Hosts: []reliability.HostHistory{
 			{Name: "a", Points: []reliability.Point{{At: 1000, CPU: 10}, {At: 1960, CPU: 20}}},
@@ -153,7 +153,7 @@ func TestRewind(t *testing.T) {
 		}
 		return r
 	}
-	for query, want := range map[string]time.Duration{"": 24 * time.Hour, "?hours=168": 168 * time.Hour, "?hours=0": time.Hour, "?hours=99999": eyes.MaxPeriod} {
+	for query, want := range map[string]time.Duration{"": 24 * time.Hour, "?hours=168": 168 * time.Hour, "?hours=0": time.Hour, "?hours=99999": watched.MaxPeriod} {
 		if r := get(query); asked != want || r.Eyes[0].Key != "server:machine" {
 			t.Errorf("%q asked for %v, want %v: %+v", query, asked, want, r)
 		}

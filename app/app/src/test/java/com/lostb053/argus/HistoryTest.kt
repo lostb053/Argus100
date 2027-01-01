@@ -11,7 +11,8 @@ class HistoryTest {
 
     @Test fun emptyHistoryHasNoNumbers() {
         val r = History.summarize(emptyList(), now)
-        assertNull(r.day); assertNull(r.week)
+        assertNull(r.day)
+        assertNull(r.week)
         assertEquals(24, r.buckets.size)
         assertEquals(24, r.buckets.count { it == null })
     }

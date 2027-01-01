@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lostb053/Argus100/agent/internal/calm"
+	"github.com/lostb053/Argus100/agent/internal/checks"
 	"github.com/lostb053/Argus100/agent/internal/collect"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/fix"
-	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
+	"github.com/lostb053/Argus100/agent/internal/pause"
 	"github.com/lostb053/Argus100/agent/internal/reliability"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 	"github.com/lostb053/Argus100/agent/internal/web"
 )
 
@@ -32,7 +32,7 @@ type ReliabilitySource interface {
 
 // PastSource supplies how everything was.
 type PastSource interface {
-	Rewind(ctx context.Context, period time.Duration, live []eyes.Eye) (*eyes.Rewind, error)
+	Rewind(ctx context.Context, period time.Duration, live []watched.Item) (*watched.Rewind, error)
 }
 
 // Logs are what the agent remembers. Each may be nil, for none.
@@ -50,13 +50,13 @@ type Status struct {
 	// Worth names what is getting full but is no problem yet.
 	Worth []string `json:"worth"`
 	// Eyes is everything that is watched, for a picture of all of it at once.
-	Eyes []eyes.Eye `json:"eyes"`
+	Eyes []watched.Item `json:"eyes"`
 	// Checks are the logins and backups among them, with what was found.
-	Checks []guard.Public `json:"checks"`
+	Checks []checks.Public `json:"checks"`
 	// Custom are the fixes that people wrote, which can be run with POST /v1/fix.
 	Custom []fix.Offer `json:"custom"`
 	// Paused is what is left alone for now. Its problems are not listed.
-	Paused []calm.Pause `json:"paused"`
+	Paused []pause.Pause `json:"paused"`
 	// Update is the version that is out and newer than this one, if the agent is
 	// set to look for one.
 	Update string `json:"update,omitempty"`
@@ -86,13 +86,13 @@ func newHost(s collect.Snapshot) Host {
 }
 
 func newStatus(agent AgentInfo, snaps []collect.Snapshot, svc Services) Status {
-	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: svc.AllProblems(snaps), Worth: svc.WorthALook(snaps), Paused: svc.Calm.Pauses(), Checks: []guard.Public{}, Custom: []fix.Offer{}}
-	st.Eyes = eyes.Look(snaps, svc.now(), svc.checks())
+	st := Status{Agent: agent, Hosts: make([]Host, len(snaps)), Problems: svc.AllProblems(snaps), Worth: svc.WorthALook(snaps), Paused: svc.Pauses.Pauses(), Checks: []checks.Public{}, Custom: []fix.Offer{}}
+	st.Eyes = watched.Look(snaps, svc.now(), svc.checks())
 	if svc.News != nil {
 		st.Update = svc.News()
 	}
-	if svc.Guard != nil {
-		st.Checks = svc.Guard.List()
+	if svc.Checks != nil {
+		st.Checks = svc.Checks.List()
 	}
 	if svc.Fixes != nil {
 		svc.Fixes.Mark(st.Problems, snaps)
@@ -141,12 +141,12 @@ func Handler(src SnapshotSource, logs Logs, svc Services, version string, starte
 
 // Rewind is the body of GET /v1/rewind.
 type Rewind struct {
-	*eyes.Rewind
+	*watched.Rewind
 	// History is that of GET /v1/history for the same period.
 	History *reliability.History `json:"history,omitempty"`
 }
 
-func (l Logs) rewind(ctx context.Context, period time.Duration, live []eyes.Eye) (*Rewind, error) {
+func (l Logs) rewind(ctx context.Context, period time.Duration, live []watched.Item) (*Rewind, error) {
 	past, err := l.Past.Rewind(ctx, period, live)
 	if err != nil || l.Reliability == nil {
 		return &Rewind{Rewind: past}, err
@@ -175,7 +175,7 @@ func period(r *http.Request) time.Duration {
 	if err != nil {
 		hours = 24
 	}
-	return min(time.Duration(max(hours, 1))*time.Hour, eyes.MaxPeriod)
+	return min(time.Duration(max(hours, 1))*time.Hour, watched.MaxPeriod)
 }
 
 // logHandler answers with what read gets from a log, if that is open.

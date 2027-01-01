@@ -1,7 +1,7 @@
 package com.lostb053.argus.alerts
 
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Report
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Report
 
 /** Works out what is new in one round of looking, from what was known after the one before. */
 internal object Rounds {
@@ -42,9 +42,15 @@ internal object Rounds {
             val report = said.report
             if (report == null) {
                 // One that is down is said to be that already, and no longer answers.
-                if (!said.reachable) { open += was - missed - unread; return@forEach }
+                if (!said.reachable) {
+                    open += was - missed - unread
+                    return@forEach
+                }
                 open += was
-                if (missed !in was && unread !in was) { open[missed] = ""; return@forEach }
+                if (missed !in was && unread !in was) {
+                    open[missed] = ""
+                    return@forEach
+                }
                 if (unread !in was) fresh[unread] = "${said.name} answers, but can't be read. Pair this phone with it again if that lasts."
                 open -= missed
                 open[unread] = was[unread] ?: fresh.getValue(unread)

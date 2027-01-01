@@ -4,7 +4,7 @@ import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
-import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.net.services.StatusChecker
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSession
@@ -43,16 +43,21 @@ class SshSession(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var session: Session? = null
     private var channel: ChannelShell? = null
+
     @Volatile private var out: OutputStream? = null
     private val outgoing = Channel<ByteArray>(Channel.UNLIMITED)
 
     /** Guard every access to [emulator] with `synchronized(lock)`. */
     val lock = Any()
-    var cols = 80; private set
-    var rows = 24; private set
+    var cols = 80
+        private set
+    var rows = 24
+        private set
 
     private val output = object : TerminalOutput() {
-        override fun write(data: ByteArray, offset: Int, count: Int) { outgoing.trySend(data.copyOfRange(offset, offset + count)) }
+        override fun write(data: ByteArray, offset: Int, count: Int) {
+            outgoing.trySend(data.copyOfRange(offset, offset + count))
+        }
         override fun titleChanged(oldTitle: String?, newTitle: String?) = Unit
         override fun onCopyTextToClipboard(text: String?) = Unit
         override fun onPasteTextFromClipboard() = Unit
@@ -170,7 +175,12 @@ class SshSession(
     fun addPhoneKey(name: String): String? {
         val (s, key) = (session ?: return "not connected") to (phoneKey ?: return "this phone has no key")
         return try {
-            addKey(s, key.line(name)) ?: tryPhoneKey(key).also { if (it == null) { _way.value = Way.PHONE; onPhoneKey(true) } }
+            addKey(s, key.line(name)) ?: tryPhoneKey(key).also {
+                if (it == null) {
+                    _way.value = Way.PHONE
+                    onPhoneKey(true)
+                }
+            }
         } catch (e: Exception) { // jsch can throw more than its own. skipcq: KT-W1009
             why(e)
         }
@@ -180,7 +190,12 @@ class SshSession(
         val jsch = JSch().apply { addIdentity(identity("phone", key.private, ""), null) }
         val s = jsch.getSession(user, host, port)
         s.hostKeyRepository = PinnedKeys(pinnedKey)
-        s.setConfig(Properties().apply { put(STRICT, "yes"); put(METHODS, "publickey") })
+        s.setConfig(
+            Properties().apply {
+                put(STRICT, "yes")
+                put(METHODS, "publickey")
+            },
+        )
         return try {
             s.connect(CONNECT_MILLIS)
             null
@@ -216,11 +231,13 @@ class SshSession(
                 val s = jsch.getSession(user, host, port)
                 if (password.isNotEmpty()) s.setPassword(password)
                 s.hostKeyRepository = PinnedKeys(pinnedKey)
-                s.setConfig(Properties().apply {
-                    // Any key but the pinned one ends the connection before a password is sent.
-                    put(STRICT, "yes")
-                    put(METHODS, "publickey,keyboard-interactive,password")
-                })
+                s.setConfig(
+                    Properties().apply {
+                        // Any key but the pinned one ends the connection before a password is sent.
+                        put(STRICT, "yes")
+                        put(METHODS, "publickey,keyboard-interactive,password")
+                    },
+                )
                 s.serverAliveInterval = 30_000
                 s.connect(CONNECT_MILLIS)
                 session = s
@@ -257,9 +274,11 @@ class SshSession(
                     return@launch
                 }
                 _error.value = "Host key changed"
-                local("\r\n\u001b[31;1mWARNING: the server's host key has changed.\u001b[0m\r\n" +
-                    "\u001b[31mExpected ${fingerprint(pinnedKey)}\r\nGot      ${PinnedKeys.lastOffered?.let(::fingerprint) ?: "?"}\u001b[0m\r\n" +
-                    "Nothing was sent. If you reinstalled the server or its SSH keys, open Settings > this terminal > Forget host key.\r\n")
+                local(
+                    "\r\n\u001b[31;1mWARNING: the server's host key has changed.\u001b[0m\r\n" +
+                        "\u001b[31mExpected ${fingerprint(pinnedKey)}\r\nGot      ${PinnedKeys.lastOffered?.let(::fingerprint) ?: "?"}\u001b[0m\r\n" +
+                        "Nothing was sent. If you reinstalled the server or its SSH keys, open Settings > this terminal > Forget host key.\r\n",
+                )
                 _state.value = State.FAILED
             }
         }
@@ -268,34 +287,54 @@ class SshSession(
     /** Sends queued keystrokes; if the link breaks, drops it so the reader ends and the tab shows the session as closed. */
     private suspend fun pump() {
         for (bytes in outgoing) {
-            try { out?.write(bytes); out?.flush() } catch (e: Exception) { // skipcq: KT-W1009 (jsch can throw non-IO exceptions; one escaping here would crash the app)
+            try {
+                out?.write(bytes)
+                out?.flush()
+            } catch (e: Exception) { // skipcq: KT-W1009 (jsch can throw non-IO exceptions; one escaping here would crash the app)
                 _error.value = why(e)
-                try { channel?.disconnect() } catch (_: Exception) {}
-                try { session?.disconnect() } catch (_: Exception) {}
+                try {
+                    channel?.disconnect()
+                } catch (_: Exception) {}
+                try {
+                    session?.disconnect()
+                } catch (_: Exception) {}
                 return
             }
         }
     }
 
     fun send(s: String) = sendBytes(s.toByteArray(Charsets.UTF_8))
-    fun sendBytes(b: ByteArray) { if (_state.value == State.CONNECTED) outgoing.trySend(b) }
+    fun sendBytes(b: ByteArray) {
+        if (_state.value == State.CONNECTED) outgoing.trySend(b)
+    }
 
     /** Paste with bracketed-paste support when the remote program asked for it. */
-    fun paste(text: String) { synchronized(lock) { emulator.paste(text) } }
+    fun paste(text: String) {
+        synchronized(lock) { emulator.paste(text) }
+    }
 
     fun resize(newCols: Int, newRows: Int) {
         if (newCols < 4 || newRows < 2 || (newCols == cols && newRows == rows)) return
-        cols = newCols; rows = newRows
+        cols = newCols
+        rows = newRows
         synchronized(lock) { emulator.resize(newCols, newRows) }
         _version.value++
-        scope.launch { try { channel?.setPtySize(newCols, newRows, 0, 0) } catch (_: Exception) {} }
+        scope.launch {
+            try {
+                channel?.setPtySize(newCols, newRows, 0, 0)
+            } catch (_: Exception) {}
+        }
     }
 
     fun transcript(): String = synchronized(lock) { emulator.screen.transcriptText }
 
     fun close() {
-        try { channel?.disconnect() } catch (_: Exception) {}
-        try { session?.disconnect() } catch (_: Exception) {}
+        try {
+            channel?.disconnect()
+        } catch (_: Exception) {}
+        try {
+            session?.disconnect()
+        } catch (_: Exception) {}
         outgoing.close()
         _newKey.value = null
         _wantsPassword.value = false
@@ -336,7 +375,11 @@ internal fun readHostKey(host: String, port: Int, user: String): String {
 fun fingerprintCommand(base64Key: String): String {
     // It starts with the name of its type, after four bytes with the length of that.
     val start = runCatching { java.util.Base64.getDecoder().decode(base64Key).decodeToString(TYPE_AT, TYPE_AT + 7) }.getOrDefault("")
-    val type = when (start) { "ssh-rsa" -> "rsa"; "ecdsa-s" -> "ecdsa"; else -> "ed25519" }
+    val type = when (start) {
+        "ssh-rsa" -> "rsa"
+        "ecdsa-s" -> "ecdsa"
+        else -> "ed25519"
+    }
     return "ssh-keygen -lf /etc/ssh/ssh_host_${type}_key.pub"
 }
 
@@ -352,7 +395,10 @@ internal class PinnedKeys(private val pinned: String) : com.jcraft.jsch.HostKeyR
     override fun check(host: String?, key: ByteArray?): Int {
         val k = java.util.Base64.getEncoder().encodeToString(key ?: return com.jcraft.jsch.HostKeyRepository.NOT_INCLUDED)
         lastOffered = k
-        if (pinned.isBlank()) { seen = k; return com.jcraft.jsch.HostKeyRepository.NOT_INCLUDED }
+        if (pinned.isBlank()) {
+            seen = k
+            return com.jcraft.jsch.HostKeyRepository.NOT_INCLUDED
+        }
         return if (k == pinned) com.jcraft.jsch.HostKeyRepository.OK else com.jcraft.jsch.HostKeyRepository.CHANGED
     }
     override fun add(hostkey: com.jcraft.jsch.HostKey?, ui: com.jcraft.jsch.UserInfo?) = Unit
@@ -368,5 +414,7 @@ internal class PinnedKeys(private val pinned: String) : com.jcraft.jsch.HostKeyR
         return if (type == null || key.type == type) arrayOf(key) else emptyArray()
     }
 
-    companion object { @Volatile var lastOffered: String? = null }
+    companion object {
+        @Volatile var lastOffered: String? = null
+    }
 }

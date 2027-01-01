@@ -169,7 +169,7 @@ func TestFindingOut(t *testing.T) {
 	if got := f.marks(keys...); len(h.askedFor) != 0 || got["service:films"] != "" {
 		t.Errorf("nobody turned it on, but it asked for %v and offers %v", h.askedFor, got)
 	}
-	if _, err := f.Fix(t.Context(), "service:films", ""); !errors.Is(err, ErrOff) {
+	if _, err := f.Do(t.Context(), "service:films", "", ""); !errors.Is(err, ErrOff) {
 		t.Errorf("got %v", err)
 	}
 
@@ -275,7 +275,7 @@ func TestFix(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		try := func(key string) string {
 			t.Helper()
-			text, err := f.Fix(t.Context(), key, FromPhone)
+			text, err := f.Do(t.Context(), key, "", FromPhone)
 			synctest.Wait()
 			if err != nil {
 				return "! " + err.Error()
@@ -350,13 +350,13 @@ func TestSlowFix(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		if _, err := f.Fix(ctx, "service:films", ""); !errors.Is(err, ErrSlow) {
+		if _, err := f.Do(ctx, "service:films", "", ""); !errors.Is(err, ErrSlow) {
 			t.Errorf("got %v", err)
 		}
 		if got := f.marks("service:films")["service:films"]; got != Busy {
 			t.Errorf("got %q", got)
 		}
-		if _, err := f.Fix(t.Context(), "service:films", ""); err == nil || !strings.Contains(err.Error(), "already") {
+		if _, err := f.Do(t.Context(), "service:films", "", ""); err == nil || !strings.Contains(err.Error(), "already") {
 			t.Errorf("got %v", err)
 		}
 		time.Sleep(25 * time.Second)

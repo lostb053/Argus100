@@ -1,6 +1,6 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.ui.Guard
+import com.lostb053.argus.ui.common.Guard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,17 +23,25 @@ class GuardTest {
     @Test fun closesAfterAWhileAway() {
         val g = guard(true)
         g.back() // the first start
-        g.shown(); g.enterShell()
-        g.left(); time += Guard.AWAY_MILLIS - 1; g.back()
+        g.shown()
+        g.enterShell()
+        g.left()
+        time += Guard.AWAY_MILLIS - 1
+        g.back()
         assertTrue(g.open && g.shell)
-        g.left(); time += Guard.AWAY_MILLIS; g.back()
+        g.left()
+        time += Guard.AWAY_MILLIS
+        g.back()
         assertEquals(listOf(false, false, false), listOf(g.open, g.shell, g.fresh))
     }
 
     @Test fun terminalsCloseEvenWithoutALockOnTheApp() {
         val g = guard(false)
         assertTrue(g.open)
-        g.enterShell(); g.left(); time += Guard.AWAY_MILLIS; g.back()
+        g.enterShell()
+        g.left()
+        time += Guard.AWAY_MILLIS
+        g.back()
         assertTrue(g.open)
         assertFalse(g.shell)
     }

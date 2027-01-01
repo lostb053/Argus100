@@ -1,0 +1,4 @@
+# Only C#. The markup of App.axaml is easier to read as it is.
+*.axaml
+*.csproj
+*.manifest

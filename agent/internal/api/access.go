@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/access"
-	"github.com/lostb053/Argus100/agent/internal/doors"
 	"github.com/lostb053/Argus100/agent/internal/pairing"
 	"github.com/lostb053/Argus100/agent/internal/pin"
+	"github.com/lostb053/Argus100/agent/internal/sshaccess"
 )
 
 // gate lets requests in by who sends them.
@@ -101,7 +101,7 @@ type Access struct {
 	Fingerprint string                  `json:"fingerprint"`
 	Certificate access.CertificateState `json:"certificate"`
 	// Doors are machines that don't let a phone in with its SSH key, and why.
-	Doors []doors.Trouble `json:"doors"`
+	Doors []sshaccess.Trouble `json:"doors"`
 	// Me is the login that asked.
 	Me string `json:"me,omitempty"`
 }
@@ -132,7 +132,7 @@ func (s Services) registerAccess(mux *http.ServeMux, g gate) {
 			return
 		}
 		if in.Key = strings.TrimSpace(in.Key); in.Key != "" {
-			key, err := doors.Clean(in.Key)
+			key, err := sshaccess.Clean(in.Key)
 			if err != nil {
 				fail(w, http.StatusBadRequest, err.Error())
 				return
@@ -149,7 +149,7 @@ func (s Services) registerAccess(mux *http.ServeMux, g gate) {
 			refuse(w, err)
 			return
 		}
-		s.Doors.Changed()
+		s.SSHAccess.Changed()
 		name, _ := os.Hostname()
 		writeJSON(w, http.StatusOK, struct {
 			access.Entry
@@ -175,7 +175,7 @@ func (s Services) registerAccess(mux *http.ServeMux, g gate) {
 		if !readJSON(w, r, &in) {
 			return
 		}
-		key, err := doors.Clean(in.Key)
+		key, err := sshaccess.Clean(in.Key)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
@@ -187,12 +187,12 @@ func (s Services) registerAccess(mux *http.ServeMux, g gate) {
 			refuse(w, err)
 			return
 		}
-		s.Doors.Changed()
+		s.SSHAccess.Changed()
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 
 	list := func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, Access{Logins: k.List(), Shared: k.Shared(), Plain: k.Plain(), Fingerprint: k.Fingerprint(), Certificate: k.Certificate(), Doors: s.Doors.Trouble(), Me: who(r).ID})
+		writeJSON(w, http.StatusOK, Access{Logins: k.List(), Shared: k.Shared(), Plain: k.Plain(), Fingerprint: k.Fingerprint(), Certificate: k.Certificate(), Doors: s.SSHAccess.Trouble(), Me: who(r).ID})
 	}
 	done := func(w http.ResponseWriter, r *http.Request, err error) {
 		switch {

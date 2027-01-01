@@ -71,7 +71,7 @@ const (
 
 // Types mirrors ServiceType in the Argus app, except for the agent itself.
 var Types = []Type{
-	{ID: "generic", Label: "Generic (online check only)"},
+	{ID: "generic", Label: "Other"},
 	{ID: "sonarr", Label: "Sonarr", KeyHint: apiKey, Port: 8989, ProxyPath: "/sonarr", Fetch: true},
 	{ID: "radarr", Label: "Radarr", KeyHint: apiKey, Port: 7878, ProxyPath: "/radarr", Fetch: true},
 	{ID: "prowlarr", Label: "Prowlarr", KeyHint: apiKey, Port: 9696, ProxyPath: "/prowlarr", Fetch: true},

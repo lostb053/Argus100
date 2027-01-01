@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 const (
@@ -41,7 +41,7 @@ var ErrUnknown = errors.New("there is no such way to send alerts")
 // Scene is everything that alerts are about.
 type Scene struct {
 	Problems []health.Problem
-	Eyes     []eyes.Eye
+	Eyes     []watched.Item
 	// Doubtful are the keys of problems whose reason may turn out to be another
 	// one, so they have to wait a little.
 	Doubtful map[string]bool
@@ -295,7 +295,7 @@ const (
 // over judges what was told and is not a problem any more. That alone doesn't
 // make it well: a disk of a machine that is down is not listed either.
 func (s *Sender) over(scene Scene, now time.Time) map[string]verdict {
-	there, seen := map[string]bool{}, map[string]eyes.Eye{}
+	there, seen := map[string]bool{}, map[string]watched.Item{}
 	for _, p := range scene.Problems {
 		there[p.Key] = true
 	}
@@ -310,7 +310,7 @@ func (s *Sender) over(scene Scene, now time.Time) map[string]verdict {
 			if there[key] {
 				continue
 			}
-			e, ok := seen[eyeOf(key)]
+			e, ok := seen[itemOf(key)]
 			switch {
 			case !ok && !scene.readable(key, seen):
 				out[key] = verdict{kind: unclear}
@@ -338,30 +338,30 @@ func (s *Sender) over(scene Scene, now time.Time) map[string]verdict {
 
 // readable reports whether what is on the machine that key is about would be
 // seen if it were there. Right after a start, no machine was read yet.
-func (s Scene) readable(key string, seen map[string]eyes.Eye) bool {
+func (s Scene) readable(key string, seen map[string]watched.Item) bool {
 	if own(key) {
 		return true
 	}
 	for _, m := range s.Machines {
 		if strings.HasPrefix(key, m+":") {
-			e, ok := seen[m+":"+eyes.KindMachine]
+			e, ok := seen[m+":"+watched.KindMachine]
 			return ok && e.Level != health.Unknown && e.Level != health.Down
 		}
 	}
 	return true // it was removed
 }
 
-// eyeOf returns the key of the eye that sees the problem with this key.
-func eyeOf(key string) string {
+// itemOf returns the key of the item that sees the problem with this key.
+func itemOf(key string) string {
 	for _, end := range []string{":down", ":mem", ":unread:units", ":unread:drives"} {
 		if host, ok := strings.CutSuffix(key, end); ok && !own(key) && !strings.Contains(host, ":") {
-			return host + ":" + eyes.KindMachine
+			return host + ":" + watched.KindMachine
 		}
 	}
 	return strings.TrimSuffix(key, ":soon")
 }
 
-func line(e eyes.Eye) string {
+func line(e watched.Item) string {
 	name := e.Name
 	if e.Host != "" && e.Host != e.Name {
 		name += " on " + e.Host

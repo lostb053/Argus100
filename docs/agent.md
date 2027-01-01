@@ -117,7 +117,7 @@ Hosts are polled in the background on a fixed interval, so a request never waits
 
 On the agent's own computer, open `http://127.0.0.1:7780/` and type the token from `config.yaml` once. The page can do nearly everything that the [window](#the-windows-app) can, and it is there on Linux as well: machines and how they were over the last day, week or month, services with their logs and fixes, checks, who has access, and the settings. It refreshes every 10 seconds, is dark or light as your system is, loads nothing from the internet and has a strict Content-Security-Policy.
 
-From another computer, open the agent's `https://` address. **Access > Sign in another browser** shows a code for that, and so does `argus-agent access browser`. It is good for one browser and a few minutes, and that browser may then change things as you can on the agent's own computer. With the token instead of a code, a browser may only look. What Windows has to ask about, such as [allowing a service](#asking-windows-for-an-administrator), can only be started where the agent runs, as somebody has to answer there.
+From another computer, open the agent's `https://` address. **Access > Sign in a browser** shows a code for that, and so does `argus-agent access browser`. It is good for one browser and a few minutes, and that browser may then change things as you can on the agent's own computer. With the token instead of a code, a browser may only look. What Windows has to ask about, such as [allowing a service](#asking-windows-for-an-administrator), can only be started where the agent runs, as somebody has to answer there.
 
 ## Services and uptime
 
@@ -126,7 +126,8 @@ The agent checks your services once a minute and keeps 30 days of history, so th
 - An answer counts as online, even one that asks for a login, but not an error of the server such as 502: a proxy still answers for a service that has crashed. If a service is meant to answer like that, tick **Count server errors as up** where you edit it. Two failed checks in a row, at least 30 seconds apart, count as down, which is a problem like any other.
 - To fill the list: import a backup from Argus (**Settings**), let the agent find services at their usual ports, or add them by hand.
 - **Fetch API keys** reads Sonarr, Radarr, Prowlarr, SABnzbd and Jellyfin keys, from config files on the same machine where possible and otherwise from the service itself with the login you give. It also checks AdGuard Home and Navidrome logins. You tick the services that get to see the login, so make sure that their addresses are right first. In a terminal, name them, or say `-all`. It never follows a service to another computer.
-- A machine can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Where they run** in the window or **Settings > Where services run** on the page, or with `argus-agent address move`.
+- **Where a service runs** is a machine that the agent already watches, or another one that you enter as only an address. Each machine is entered once. If you pick one that had no address for services yet, the agent takes the one it uses itself.
+- A machine can have several addresses. They are tried by priority, and the first that answers is used. Change the order under **Addresses**, on the page **Machines** in the window and on the **Overview** in the browser, or with `argus-agent address move`.
 
 ## Looking back
 
@@ -173,7 +174,7 @@ When a machine is down, that is one problem, which names the services on it, and
 
 ## Starting things again
 
-Switch on **Settings > Restart what stopped** in the window or on the page, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, on the page, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
+Switch on **Settings > Let Argus start and stop things** in the window or on the page, or run `sudo argus-agent fixes on`. While everything is well, the agent then finds out which program, container, systemd unit or Windows service is behind each of your services. When one is down, there is a button for it in the window, on the page, in Argus and in its alerts. `argus-agent fix NAME` does the same, and `argus-agent fixes` lists what it would do.
 
 Click a service in the window, **Details** on the page, or tap it in Argus, to start, restart or stop it at any time.
 
@@ -278,7 +279,7 @@ On a machine without a screen, everything can be done with commands. They talk t
 sudo argus-agent status
 sudo argus-agent host add Server 192.168.1.10=LAN 10.8.0.2=VPN
 sudo argus-agent find -add                       # services at their usual ports
-sudo argus-agent service add Blog -host Server -port 8080
+sudo argus-agent service add Blog -host Server -port 8080   # Server can be any machine the agent watches
 sudo argus-agent service edit Sonarr -key        # asks for the key
 sudo argus-agent address move Server 10.8.0.2 1  # try this one first
 sudo argus-agent runs Blog container blog        # how it runs, if the agent can't tell
@@ -326,9 +327,9 @@ The agent makes a certificate for itself at the first start and answers HTTPS an
 
 ### Sharing keys and SSH logins
 
-Nothing is shared until you switch **Share keys and SSH logins** on. Paired phones then get:
+Nothing is shared until you switch **Share API keys and SSH logins** on. Paired phones then get:
 
-- **The API keys** of your services, encrypted for each phone with a secret from its pairing. Tick **Do not share this key with Argus** at a service to leave its key out.
+- **The API keys** of your services, encrypted for each phone with a secret from its pairing. Tick **Don't share this key with phones** at a service to leave its key out.
 - **Terminals** for the machines that the agent reads over SSH. Each phone makes an SSH key of its own and sends the public half. The agent adds that to `~/.ssh/authorized_keys` of its SSH user there, with the phone's name, and takes it away when you remove the phone or switch sharing off. The agent's own key stays where it is. Where the line can't be added, the Access list says why and shows it, to add it by hand; the agent tries again every 15 minutes.
 
 Up to version 1.6 the agent sent phones its own SSH key, and those phones keep that copy. To shut it out, give the agent another key and remove the old one from `authorized_keys` on your machines.
@@ -343,7 +344,7 @@ To manage an agent on a machine without a screen you can also use a tunnel: `ssh
 
 On Windows the agent writes to `argus-agent.log`, next to its data. At 5 MB it begins a new one and keeps the last as `argus-agent.log.old`. On Linux the journal has it.
 
-## Reliability log
+## Connections
 
 Every poll is logged and kept for 90 days. `GET /v1/reliability` and the page sum it up per host and route:
 
@@ -377,7 +378,7 @@ With `-tray=false` it runs without the icon. On Linux `-tray` is refused: run it
 
 ## Comparing routes
 
-A host can also be read from an argus-agent running on it (`mode: agent`), or over both routes at once (`mode: both`). With `both`, each poll asks SSH and the agent at the same moment. SSH's answer is shown, and the agent's takes over when SSH fails. The reliability log then counts failures **only this route** had, which is how often SSH was the problem rather than the host.
+A host can also be read from an argus-agent running on it (`mode: agent`), or over both routes at once (`mode: both`). With `both`, each poll asks SSH and the agent at the same moment. SSH's answer is shown, and the agent's takes over when SSH fails. **Connections** then counts the failures **only this route** had, which is how often SSH was the problem rather than the host.
 
 ```yaml
   - name: server

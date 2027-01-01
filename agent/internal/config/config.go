@@ -41,6 +41,20 @@ type Config struct {
 	Hosts   []Host `yaml:"hosts"`
 }
 
+// Folder is where the database is, for a config read from path.
+func (c *Config) Folder(path string) string {
+	if c.DataDir != "" {
+		return c.DataDir
+	}
+	return filepath.Dir(path)
+}
+
+// Exists reports whether there is a file at path, or may be one.
+func Exists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // Host is one machine to report on.
 type Host struct {
 	Name string `yaml:"name"`

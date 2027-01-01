@@ -26,7 +26,8 @@ public sealed class Meter : Control
         var r = Bounds.Height / 2;
         c.DrawRectangle(Palette.Surface3, null, new Rect(Bounds.Size), r, r);
         var w = Bounds.Width * Math.Clamp(shown, 0, 100) / 100;
-        if (w > 0) c.DrawRectangle(Palette.ForPercent(shown), null, new Rect(0, 0, Math.Max(w, Bounds.Height), Bounds.Height), r, r);
+        if (w > 0)
+            c.DrawRectangle(Palette.ForPercent(shown), null, new Rect(0, 0, Math.Max(w, Bounds.Height), Bounds.Height), r, r);
     }
 }
 
@@ -46,10 +47,12 @@ public sealed class UptimeBar : Control
 
     public override void Render(DrawingContext c)
     {
-        if (hours.Count == 0) return;
+        if (hours.Count == 0)
+            return;
         const double gap = 2;
         var w = (Bounds.Width - gap * (hours.Count - 1)) / hours.Count;
-        if (w <= 0) return;
+        if (w <= 0)
+            return;
         for (var i = 0; i < hours.Count; i++)
         {
             var brush = hours[i] == "unknown" ? Palette.Surface3 : Palette.ForLevel(hours[i]);

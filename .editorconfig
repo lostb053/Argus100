@@ -1,0 +1,44 @@
+# How files are written here. Editors pick this up by themselves, and CI checks the formatting.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.go]
+indent_style = tab
+
+[*.{js,css,html,json,yml,yaml,sh,ps1,axaml,csproj}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{kt,kts}]
+max_line_length = 160
+ktlint_code_style = intellij_idea
+ktlint_function_naming_ignore_when_annotated_with = Composable
+ktlint_standard_filename = disabled
+ktlint_standard_property-naming = disabled
+ktlint_standard_mixed-condition-operators = disabled
+ktlint_standard_blank-line-between-when-conditions = disabled
+
+# Tests hold answers of other programs as they came.
+[app/app/src/test/**]
+ktlint_standard_max-line-length = disabled
+
+[*.cs]
+max_line_length = 160
+# Using lines that nothing needs are an error.
+dotnet_diagnostic.IDE0005.severity = warning
+
+# From Termux, kept as it is there.
+[app/app/src/main/java/com/termux/**]
+ktlint = disabled
+indent_style = unset
+max_line_length = unset
+trim_trailing_whitespace = unset

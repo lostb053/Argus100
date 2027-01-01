@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/sealed"
+	"github.com/lostb053/Argus100/agent/internal/encryption"
 )
 
 const password = "correct horse"
@@ -124,7 +124,7 @@ func TestRefuses(t *testing.T) {
 		}
 		return err
 	}
-	if err := stage(zipped, "wrong password", same); !errors.Is(err, sealed.ErrPassword) {
+	if err := stage(zipped, "wrong password", same); !errors.Is(err, encryption.ErrPassword) {
 		t.Errorf("wrong password: %v", err)
 	}
 	if err := stage([]byte("no zip"), password, same); err == nil {

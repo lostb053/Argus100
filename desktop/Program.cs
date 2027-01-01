@@ -35,6 +35,6 @@ public static class Program
 
     // Drawn by the processor: a window with little movement needs no graphics
     // driver, which would take three times the memory and more time to start.
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont()
-        .With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] });
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] });
 }

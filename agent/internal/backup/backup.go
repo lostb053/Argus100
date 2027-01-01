@@ -21,7 +21,7 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/config"
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/sealed"
+	"github.com/lostb053/Argus100/agent/internal/encryption"
 )
 
 const (
@@ -42,7 +42,7 @@ type envelope struct {
 	Version   int       `json:"version"`
 	Agent     string    `json:"agent"` // its version, for people
 	CreatedAt time.Time `json:"createdAt"`
-	sealed.Box
+	encryption.Box
 }
 
 // private is what envelope holds.
@@ -85,7 +85,7 @@ func Write(w io.Writer, db *data.DB, dir string, config []byte, extra map[string
 		return err
 	}
 	e := envelope{Format: format, Version: formatNumber, Agent: agent, CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	if e.Box, err = sealed.Seal(plain, password); err != nil {
+	if e.Box, err = encryption.Seal(plain, password); err != nil {
 		return err
 	}
 	z := zip.NewWriter(w)

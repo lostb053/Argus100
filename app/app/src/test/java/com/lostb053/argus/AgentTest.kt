@@ -1,6 +1,6 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.Agent
+import com.lostb053.argus.net.agent.Agent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

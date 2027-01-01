@@ -209,6 +209,9 @@ func upsert[T any](items []T, item T, same func(T) bool) []T {
 	return append(items, item)
 }
 
+// Hosts returns the machines that services run on.
+func (s *Store) Hosts() []Host { return s.snapshot().Hosts }
+
 // PutHost adds or replaces a host.
 func (s *Store) PutHost(h Host) error {
 	if err := h.normalize(); err != nil {

@@ -19,7 +19,8 @@ namespace Argus.Desktop.Tests;
 
 public static class TestApp
 {
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
 
 public sealed class AppTests
@@ -32,6 +33,8 @@ public sealed class AppTests
     static async Task<MainWindow> Open(FakeAgent agent)
     {
         Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Light : ThemeVariant.Dark;
+        // The size that a test before this one gave the window.
+        File.Delete(Path.Combine(AppContext.BaseDirectory, "..", "window.json"));
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
         await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.3.0"));
@@ -40,28 +43,35 @@ public sealed class AppTests
 
     static async Task Until(Func<bool> done, int seconds = 5)
     {
-        for (var i = 0; i < 40 * seconds && !done(); i++) await Task.Delay(25);
+        for (var i = 0; i < 40 * seconds && !done(); i++)
+            await Task.Delay(25);
         Assert.True(done(), $"it did not happen in {seconds} seconds");
     }
 
-    static T Named<T>(MainWindow w, string name) where T : Control =>
-        w.GetVisualDescendants().OfType<T>().LastOrDefault(c => AutomationProperties.GetName(c) == name && c.IsEffectivelyVisible) ?? throw new InvalidOperationException($"no {typeof(T).Name} called {name}");
+    static T Named<T>(MainWindow w, string name)
+        where T : Control =>
+        w.GetVisualDescendants().OfType<T>().LastOrDefault(c => AutomationProperties.GetName(c) == name && c.IsEffectivelyVisible)
+        ?? throw new InvalidOperationException($"no {typeof(T).Name} called {name}");
 
     static void Click(MainWindow w, string name) => Named<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    static bool Has(MainWindow w, string button) => w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == button && b.IsEffectivelyVisible);
+    static bool Has(MainWindow w, string button) =>
+        w.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == button && b.IsEffectivelyVisible);
 
-    static bool Says(MainWindow w, string text) => w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
+    static bool Says(MainWindow w, string text) =>
+        w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text, StringComparison.Ordinal) == true);
 
     static JsonElement Body(FakeAgent agent, string request) => agent.Changes.Last(c => c.Request == request).Body;
 
     static async Task Picture(MainWindow w, string name)
     {
-        if (Pictures is not null) await Task.Delay(1200); // the eye takes its colour
+        if (Pictures is not null)
+            await Task.Delay(1200); // the eye takes its colour
         AvaloniaHeadlessPlatform.ForceRenderTimerTick(3);
         using var frame = w.CaptureRenderedFrame();
         Assert.NotNull(frame);
-        if (Pictures is not null) frame.Save(Path.Combine(Pictures, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        if (Pictures is not null)
+            frame.Save(Path.Combine(Pictures, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
     [AvaloniaTheory]
@@ -81,7 +91,7 @@ public sealed class AppTests
     [InlineData("Machines")]
     [InlineData("Services")]
     [InlineData("Checks")]
-    [InlineData("Reliability")]
+    [InlineData("Connections")]
     [InlineData("Phone")]
     [InlineData("Access")]
     [InlineData("Settings")]
@@ -90,7 +100,8 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         var page = w.Open(name);
-        if (name == "Machines") w.OpenMachine("server");
+        if (name == "Machines")
+            w.OpenMachine("server");
         await Task.Delay(400);
         var scroll = (ScrollViewer)page.Content!;
         Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1, $"{scroll.Extent.Height} does not fit in {scroll.Viewport.Height}");
@@ -108,7 +119,9 @@ public sealed class AppTests
         Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Dark : ThemeVariant.Light;
         Assert.NotEqual(card, Palette.Surface1);
         await Until(() => Says(w, "Jellyfin"));
-        Assert.All(w.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card") && !b.Classes.Contains("click")), b => Assert.Equal(Palette.Surface1, b.Background));
+        Assert.All(w.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card") && !b.Classes.Contains("click")), b =>
+            Assert.Equal(Palette.Surface1, b.Background)
+        );
         w.Close();
     }
 
@@ -127,7 +140,12 @@ public sealed class AppTests
     public async Task What_is_down_is_started_again_with_one_click()
     {
         var going = new TaskCompletionSource();
-        using var agent = new FakeAgent { Trouble = true, Mends = true, Mending = going.Task };
+        using var agent = new FakeAgent
+        {
+            Trouble = true,
+            Mends = true,
+            Mending = going.Task,
+        };
         var w = await Open(agent);
         await Until(() => Says(w, "2 things need your attention"));
         await Picture(w, "fix");
@@ -170,9 +188,9 @@ public sealed class AppTests
         var w = await Open(agent);
         Assert.Throws<InvalidOperationException>(() => Named<Button>(w, "Restart"));
         w.Open("Settings");
-        await Until(() => Says(w, "Restart what stopped"));
+        await Until(() => Says(w, "Let Argus start and stop things"));
         Assert.False(Says(w, "What it can start"));
-        Named<ToggleSwitch>(w, "Restart what stopped").IsChecked = true;
+        Named<ToggleSwitch>(w, "Let Argus start and stop things").IsChecked = true;
         await Until(() => Says(w, "5 of 7 things, and 1 more once you allow it"));
         await Picture(w, "fixes");
         Click(w, "Show");
@@ -269,11 +287,11 @@ public sealed class AppTests
     // Services and checks lie on the left of the tail.
     static void PointAt(MainWindow w, string feather)
     {
-        var tail = w.GetVisualDescendants().OfType<Tail>().Single();
+        var tail = w.GetVisualDescendants().OfType<FeatherView>().Single();
         var from = tail.TranslatePoint(new(0, 0), w)!.Value;
         for (var x = 0.0; x < tail.Bounds.Width / 2 && !Says(w, feather); x += 6)
-            for (var y = 0.0; y < tail.Bounds.Height && !Says(w, feather); y += 6)
-                w.MouseMove(from + new Vector(x, y));
+        for (var y = 0.0; y < tail.Bounds.Height && !Says(w, feather); y += 6)
+            w.MouseMove(from + new Vector(x, y));
         Assert.True(Says(w, feather));
     }
 
@@ -294,12 +312,12 @@ public sealed class AppTests
         w.Close();
     }
 
-    static async Task<(MainWindow Window, Wave Wave)> OpenPast(FakeAgent agent)
+    static async Task<(MainWindow Window, TimelineView Wave)> OpenPast(FakeAgent agent)
     {
         var w = await Open(agent);
-        await Until(() => w.GetVisualDescendants().OfType<Wave>().SingleOrDefault() is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
+        await Until(() => w.GetVisualDescendants().OfType<TimelineView>().SingleOrDefault() is { IsEffectivelyVisible: true, Bounds.Width: > 0 });
         await Task.Delay(1000); // the tail unfolds
-        return (w, w.GetVisualDescendants().OfType<Wave>().Single());
+        return (w, w.GetVisualDescendants().OfType<TimelineView>().Single());
     }
 
     [AvaloniaFact]
@@ -414,7 +432,16 @@ public sealed class AppTests
         w.Close();
     }
 
-    static void Press(MainWindow w, string card) => Named<Border>(w, card).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = Named<Border>(w, card) });
+    static void Press(MainWindow w, string card) =>
+        Named<Border>(w, card)
+            .RaiseEvent(
+                new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Enter,
+                    Source = Named<Border>(w, card),
+                }
+            );
 
     [AvaloniaFact]
     public async Task Clicking_a_service_shows_what_can_be_done()
@@ -551,7 +578,10 @@ public sealed class AppTests
         var sent = Body(agent, "PUT /v1/controls/s2");
         Assert.Equal("docker", sent.GetProperty("kind").GetString());
         Assert.Equal("sonarr", sent.GetProperty("name").GetString()); // the closest was chosen already
-        Assert.Equal(["/srv/sonarr/logs/sonarr.txt", "/srv/sonarr/logs/sonarr.debug.txt"], sent.GetProperty("logs").EnumerateArray().Select(l => l.GetString()));
+        Assert.Equal(
+            ["/srv/sonarr/logs/sonarr.txt", "/srv/sonarr/logs/sonarr.debug.txt"],
+            sent.GetProperty("logs").EnumerateArray().Select(l => l.GetString())
+        );
         w.Close();
     }
 
@@ -609,19 +639,21 @@ public sealed class AppTests
         w.Close();
     }
 
-    [Theory]
-    [InlineData("2026-12-24 02:41:07.4|Warn|Request to http://10.0.0.2:9696/a timed out", "Time 2026-12-24 02:41:07.4|Warning Warn|Address http://10.0.0.2:9696/a")]
-    [InlineData("time=\"2026-12-24T02:41:07Z\" level=error msg=\"no route\"", "Quote \"|Time 2026-12-24T02:41:07Z|Quote \"|Bad error|Quote \"no route\"")]
-    [InlineData("Dec  4 02:41:07 box app[12]: from 192.168.1.20:5123", "Time Dec  4 02:41:07|Address 192.168.1.20:5123")]
-    [InlineData("10.0.0.9 - - [24/Dec/2026:02:41:07 +0100] \"GET / HTTP/1.1\" 200", "Address 10.0.0.9|Time 24/Dec/2026:02:41:07 +0100|Quote \"GET / HTTP/1.1\"")]
-    [InlineData("[INF] listening on fe80::1c2:3 and 2001:db8:0:0:0:0:0:1", "Info INF|Address fe80::1c2:3|Address 2001:db8:0:0:0:0:0:1")]
-    [InlineData("v4.0.10.2544 found 0 errors in information.txt, 300.1.1.1", "")]
-    [InlineData("", "")]
-    public void A_log_line_is_taken_apart(string line, string parts)
+    // The same lines as in the tests of the phone app and the page.
+    [Fact]
+    public void Log_lines_are_taken_apart()
     {
-        var spans = LogLook.Read(line);
-        Assert.Equal(line, string.Concat(spans.Select(s => line[s.Start..s.End])));
-        Assert.Equal(parts, string.Join('|', spans.Where(s => s.Part != LogPart.Text).Select(s => $"{s.Part} {line[s.Start..s.End]}")));
+        using var samples = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "log-lines.json")));
+        foreach (var sample in samples.RootElement.EnumerateArray())
+        {
+            var line = sample.GetProperty("line").GetString()!;
+            var spans = LogLook.Read(line);
+            Assert.Equal(line, string.Concat(spans.Select(s => line[s.Start..s.End])));
+            Assert.Equal(
+                sample.GetProperty("parts").EnumerateArray().Select(p => p.GetString()),
+                spans.Where(s => s.Part != LogPart.Text).Select(s => $"{s.Part.ToString().ToLowerInvariant()} {line[s.Start..s.End]}")
+            );
+        }
     }
 
     [AvaloniaFact]
@@ -631,7 +663,10 @@ public sealed class AppTests
         var w = await Open(agent);
         w.Open("Services");
         await Task.Delay(300);
-        ((MenuFlyout)Named<Button>(w, "More").Flyout!).Items.OfType<MenuItem>().Single(i => i.Header as string == "Fill in from a Compose file…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        ((MenuFlyout)Named<Button>(w, "More").Flyout!)
+            .Items.OfType<MenuItem>()
+            .Single(i => i.Header as string == "Fill in from a Compose file…")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(() => Says(w, "Known from your containers"));
         await Picture(w, "compose");
         Click(w, "Read it");
@@ -647,7 +682,13 @@ public sealed class AppTests
         Named<ComboBox>(w, "Service of navidrome").SelectedIndex = 0;
         Click(w, "Save");
         await Until(() => Says(w, "2 services can now"));
-        Assert.Equal(["sonarr s2", "caddy s1"], Body(agent, "PUT /v1/compose").GetProperty("matches").EnumerateArray().Select(m => m.GetProperty("entry").GetString() + " " + m.GetProperty("service").GetString()));
+        Assert.Equal(
+            ["sonarr s2", "caddy s1"],
+            Body(agent, "PUT /v1/compose")
+                .GetProperty("matches")
+                .EnumerateArray()
+                .Select(m => m.GetProperty("entry").GetString() + " " + m.GetProperty("service").GetString())
+        );
         w.Close();
     }
 
@@ -754,7 +795,14 @@ public sealed class AppTests
         using var agent = new FakeAgent { Ajar = true };
         var w = await Open(agent);
         var problem = Named<Border>(w, "Photos is open to everyone, without a login");
-        problem.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = problem });
+        problem.RaiseEvent(
+            new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Enter,
+                Source = problem,
+            }
+        );
         await Until(() => w.Sheets.IsVisible);
         await Task.Delay(100);
         Assert.Equal("https://photos.example.com", Named<TextBox>(w, "Address").Text);
@@ -792,9 +840,17 @@ public sealed class AppTests
     {
         using var agent = new FakeAgent();
         var w = await Open(agent);
-        w.Open("Services");
-        await Task.Delay(300);
-        Named<Border>(w, "Server").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = Named<Border>(w, "Server") });
+        w.Open("Machines");
+        await Until(() => Says(w, "Addresses"));
+        Named<Border>(w, "Server")
+            .RaiseEvent(
+                new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Enter,
+                    Source = Named<Border>(w, "Server"),
+                }
+            );
         await Task.Delay(100);
         await Picture(w, "host-dialog");
         w.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) == "Try later").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -806,6 +862,139 @@ public sealed class AppTests
         Assert.Equal("Home", sent[1].GetProperty("ssid").GetString()); // the phone's, kept
         w.Close();
     }
+
+    [AvaloniaFact]
+    public async Task A_service_can_go_on_a_machine_that_is_there_already()
+    {
+        using var agent = new FakeAgent();
+        var w = await Open(agent);
+        ((Services)w.Open("Services")).Edit(null);
+        await Until(() => Says(w, "Runs on"));
+        var runsOn = Named<ComboBox>(w, "Runs on");
+        Assert.Equal(["Server", "desktop", "Another machine…"], runsOn.ItemsSource!.Cast<string>()); // server is there by its address
+        Named<TextBox>(w, "Name").Text = "Notes";
+        Named<TextBox>(w, "Port").Text = "8080";
+        runsOn.SelectedIndex = 1;
+        Assert.False(Says(w, "Its address"));
+        await Picture(w, "service-new");
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        Assert.Equal(
+            "machine:desktop",
+            agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/services/", StringComparison.Ordinal)).Body.GetProperty("host").GetString()
+        );
+
+        ((Services)w.Open("Services")).Edit(null);
+        await Until(() => Says(w, "Runs on"));
+        Named<ComboBox>(w, "Runs on").SelectedIndex = 2;
+        await Until(() => Says(w, "Its address"));
+        Named<TextBox>(w, "Name").Text = "Router";
+        Named<TextBox>(w, "Port").Text = "80";
+        Named<TextBox>(w, "Its name").Text = "Hallway";
+        Named<TextBox>(w, "Its address").Text = "192.168.1.1";
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        var (request, body) = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/hosts/", StringComparison.Ordinal));
+        Assert.Equal("192.168.1.1", body.GetProperty("addresses")[0].GetProperty("address").GetString());
+        Assert.Equal(
+            request["PUT /v1/hosts/".Length..],
+            agent.Changes.Last(c => c.Request.StartsWith("PUT /v1/services/", StringComparison.Ordinal)).Body.GetProperty("host").GetString()
+        );
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_machine_can_be_only_an_address()
+    {
+        using var agent = new FakeAgent { Router = true };
+        var w = await Open(agent);
+        w.OpenMachine("server");
+        await Until(() => Says(w, "Only its address is known"));
+        await Picture(w, "machines-addresses");
+        Press(w, "Router");
+        await Until(() => Says(w, "Watch it"));
+        Click(w, "Watch it");
+        await Until(() => Says(w, "Reach it through"));
+        Assert.Equal("Router", Named<TextBox>(w, "Name").Text);
+        Assert.Equal("192.168.1.1", Named<TextBox>(w, "Address").Text);
+        Click(w, "Cancel");
+        await Until(() => !w.Sheets.IsVisible);
+
+        ((Machines)w.Open("Machines")).Add();
+        await Until(() => Says(w, "Reach it through"));
+        var ways = w.GetVisualDescendants().OfType<ListBox>().First(l => l.ItemsSource is IEnumerable<string> names && names.Contains("Only its address"));
+        ways.SelectedIndex = ways.ItemCount - 1;
+        Assert.False(Says(w, "Private key"));
+        await Picture(w, "machine-address");
+        Named<TextBox>(w, "Name").Text = "Printer";
+        Named<TextBox>(w, "Address").Text = "192.168.1.5";
+        Click(w, "Save");
+        await Until(() => !w.Sheets.IsVisible);
+        var body = agent.Changes.Single(c => c.Request.StartsWith("PUT /v1/hosts/", StringComparison.Ordinal)).Body;
+        Assert.Equal("Printer", body.GetProperty("name").GetString());
+        Assert.Equal("192.168.1.5", body.GetProperty("addresses")[0].GetProperty("address").GetString());
+        w.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Long_texts_stay_clear_of_the_buttons(bool narrow)
+    {
+        using var agent = new FakeAgent
+        {
+            Trouble = true,
+            Mends = true,
+            Long = true,
+            Router = true,
+        };
+        var w = await Open(agent);
+        if (narrow)
+            w.Width = w.MinWidth;
+        List<string> over = [];
+        // What is only so while a page is being laid out doesn't count.
+        async Task<List<string>> Settled(string where)
+        {
+            for (var i = 0; ; i++)
+            {
+                var found = Overlaps(w, where).ToList();
+                if (found.Count == 0 || i == 10)
+                    return found;
+                await Task.Delay(100);
+            }
+        }
+        foreach (var page in new[] { "Overview", "Services", "Machines", "Checks", "Connections", "Access", "Settings" })
+        {
+            w.Open(page);
+            if (page == "Machines")
+                w.OpenMachine("server");
+            await Task.Delay(300);
+            over.AddRange(await Settled(page));
+            await Picture(w, $"long-{page.ToLowerInvariant()}{(narrow ? "-narrow" : "")}");
+        }
+        w.Open("Services");
+        await Task.Delay(200);
+        Press(w, "Navidrome");
+        await Until(() => Says(w, "When it goes down"));
+        over.AddRange(await Settled("service"));
+        await Picture(w, "long-service" + (narrow ? "-narrow" : ""));
+        Assert.True(over.Count == 0, string.Join("\n", over));
+        w.Close();
+    }
+
+    // Texts that end beyond where the next column begins. A scroll bar lies over the page on purpose.
+    static IEnumerable<string> Overlaps(MainWindow w, string where) =>
+        from g in w.GetVisualDescendants().OfType<Grid>()
+        where g.IsEffectivelyVisible && g.ColumnDefinitions.Count > 1 && g.Children.Count > 1
+        let first = g.Children[0]
+        from t in first.GetVisualDescendants().OfType<TextBlock>().Concat(first is TextBlock own ? [own] : [])
+        where t.IsEffectivelyVisible
+        from next in g.Children.Skip(1)
+        where next is not Avalonia.Controls.Primitives.ScrollBar
+        where Grid.GetColumn(next) > Grid.GetColumn(first) && Grid.GetRow(next) == Grid.GetRow(first) && next.Bounds.Width > 0
+        let end = t.TranslatePoint(new(t.Bounds.Width, 0), g)
+        where end?.X > next.Bounds.X + 1
+        select $"{where}: '{t.Text}' ends at {end.Value.X:0}, the next starts at {next.Bounds.X:0}";
 
     [AvaloniaFact]
     public async Task Cards_can_be_dragged()
@@ -880,7 +1069,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Let Argus start and stop things"));
         Click(w, "Changelog");
         await Until(() => Says(w, "Logs you can read"));
         Assert.True(Says(w, "1.3.6") && Says(w, "New") && Says(w, "Installed") && Says(w, "22 December 2026"));
@@ -895,7 +1084,7 @@ public sealed class AppTests
         using var agent = new FakeAgent();
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Let Argus start and stop things"));
         Click(w, "Privacy policy");
         await Until(() => Says(w, "What is sent, and where"));
         await Picture(w, "privacy");
@@ -908,7 +1097,7 @@ public sealed class AppTests
         using var agent = new FakeAgent { NoGitHub = true };
         var w = await Open(agent);
         w.Open("Settings");
-        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Restart what stopped"));
+        await Until(() => Says(w, "Let phones and other computers connect") && Says(w, "Let Argus start and stop things"));
         Click(w, "Changelog");
         await Until(() => Says(w, "The agent answered 404"));
         w.Close();
@@ -926,7 +1115,10 @@ public sealed class AppTests
         await Picture(w, "pause");
         Click(w, "Pause");
         await Until(() => agent.Changes.Any(c => c.Request == "POST /v1/pauses"));
-        Assert.Equal(("machine:server", 60), (Body(agent, "POST /v1/pauses").GetProperty("key").GetString(), Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32()));
+        Assert.Equal(
+            ("machine:server", 60),
+            (Body(agent, "POST /v1/pauses").GetProperty("key").GetString(), Body(agent, "POST /v1/pauses").GetProperty("minutes").GetInt32())
+        );
         w.Open("Overview");
         await Until(() => Says(w, "server is paused until"));
         Click(w, "Resume server");
@@ -1024,9 +1216,16 @@ public sealed class LicenceTests
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "licences.txt"));
         // The names of the libraries in the build, without what only runs elsewhere or in tests.
         using var deps = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ArgusAgent.deps.json")));
-        foreach (var name in deps.RootElement.GetProperty("libraries").EnumerateObject().Where(l => l.Value.GetProperty("type").GetString() == "package").Select(l => l.Name.Split('/')[0]))
+        foreach (
+            var name in deps
+                .RootElement.GetProperty("libraries")
+                .EnumerateObject()
+                .Where(l => l.Value.GetProperty("type").GetString() == "package")
+                .Select(l => l.Name.Split('/')[0])
+        )
         {
-            if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue; // Linux only; .NET itself
+            if (name.StartsWith("Tmds.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal))
+                continue; // Linux only; .NET itself
             Assert.Contains($"\n{name.Split('.')[0]} (", text, StringComparison.Ordinal);
         }
     }

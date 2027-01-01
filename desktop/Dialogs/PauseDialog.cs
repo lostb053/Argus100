@@ -14,8 +14,10 @@ static class PauseDialog
         Button? b = null;
         b = Ui.Button("Pause", () =>
         {
-            if (Paused(session, key()) is null) Open(b!, session, key(), name());
-            else _ = Resume(b!, session, key());
+            if (Paused(session, key()) is null)
+                Open(b!, session, key(), name());
+            else
+                _ = Resume(b!, session, key());
         });
         return b;
     }
@@ -33,14 +35,22 @@ static class PauseDialog
     static void Open(Control from, Session session, string key, string name)
     {
         var at = 0;
-        Sheet.Open(from, $"Pause {name}", Ui.Column(14,
-            Ui.Label("For when you work on it. Argus says nothing about it and starts nothing again until then.", "muted", wrap: true),
-            Ui.Choice(Times.Select(t => t.Name), at, i => at = i)), "Pause", async () =>
-        {
-            await session.Client.Do(HttpMethod.Post, "/v1/pauses", new PauseChange(key, Times[at].Minutes), Json.Default.PauseChange);
-            await session.Refresh();
-            return true;
-        });
+        Sheet.Open(
+            from,
+            $"Pause {name}",
+            Ui.Column(
+                14,
+                Ui.Label("For when you work on it. Argus says nothing about it and starts nothing again until then.", "muted", wrap: true),
+                Ui.Choice(Times.Select(t => t.Name), at, i => at = i)
+            ),
+            "Pause",
+            async () =>
+            {
+                await session.Client.Do(HttpMethod.Post, "/v1/pauses", new PauseChange(key, Times[at].Minutes), Json.Default.PauseChange);
+                await session.Refresh();
+                return true;
+            }
+        );
     }
 
     public static async Task Resume(Control from, Session session, string key)
@@ -50,6 +60,9 @@ static class PauseDialog
             await session.Client.Do(HttpMethod.Post, "/v1/pauses", new PauseChange(key, 0), Json.Default.PauseChange);
             await session.Refresh();
         }
-        catch (Exception e) when (Sheet.Expected(e)) { Sheet.Say(from, "That didn't work", Sheet.Explain(e)); }
+        catch (Exception e) when (Sheet.Expected(e))
+        {
+            Sheet.Say(from, "That didn't work", Sheet.Explain(e));
+        }
     }
 }

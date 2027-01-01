@@ -15,9 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/checks"
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/guard"
+	"github.com/lostb053/Argus100/agent/internal/pause"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -39,11 +40,15 @@ func managed(t *testing.T) http.Handler {
 	t.Helper()
 	db, st := openStore(t)
 	m := services.NewMonitor(st, db, slog.New(slog.DiscardHandler))
-	g, err := guard.New(db, []guard.Machine{{Name: "pc", Local: true, Folders: collect.NewLocal(nil, nil)}}, slog.New(slog.DiscardHandler))
+	g, err := checks.New(db, []checks.Machine{{Name: "pc", Local: true, Folders: collect.NewLocal(nil, nil)}}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return opened(t, staticSource{}, Logs{}, Services{Store: st, Access: keeper(t, db), Monitor: m, Guard: g, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, "1", time.Unix(0, 0))
+	pauses, err := pause.New(db, []services.Place{{Name: "pc", Local: true}, {Name: "server", Address: "192.0.2.9"}}, m.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opened(t, staticSource{}, Logs{}, Services{Store: st, Pauses: pauses, Access: keeper(t, db), Monitor: m, Checks: g, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, "1", time.Unix(0, 0))
 }
 
 func call(h http.Handler, method, path, body, from, auth string) *httptest.ResponseRecorder {
@@ -112,6 +117,52 @@ func TestManageServices(t *testing.T) {
 	rec := call(h, "GET", "/v1/services", "", other, token)
 	if b := rec.Body.String(); strings.Contains(b, "secretkey") || !strings.Contains(b, `"canManage":false`) || !strings.Contains(b, `"TV"`) {
 		t.Errorf("list for another machine = %s", b)
+	}
+}
+
+// Somebody who adds a service to a machine that the agent reads has entered that
+// machine before, and shouldn't have to do it again.
+func TestServiceOnAMachineTheAgentReads(t *testing.T) {
+	h := managed(t)
+	put := func(id, body string, want int) {
+		t.Helper()
+		if rec := call(h, "PUT", "/v1/services/"+id, body, here, token); rec.Code != want {
+			t.Fatalf("%s = %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	type answer struct {
+		Hosts    []services.Host
+		Services []services.Public
+		Machines []pause.Machine
+	}
+	list := func(from string) (l answer) {
+		t.Helper()
+		if err := json.Unmarshal(call(h, "GET", "/v1/services", "", from, token).Body.Bytes(), &l); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	if l := list(here); len(l.Hosts) != 0 || len(l.Machines) != 2 || l.Machines[1].Host != "" || len(l.Machines[0].Addresses) == 0 {
+		t.Fatalf("before: %+v", l)
+	}
+	if l := list(other); len(l.Machines) != 0 {
+		t.Errorf("another machine learns the addresses: %+v", l.Machines)
+	}
+	put("x", `{"name":"X","type":"generic","host":"machine:nowhere","port":1}`, 400)
+	put("x", `{"name":"X","type":"generic","host":"machine:server","port":0}`, 400)
+	if l := list(here); len(l.Hosts) != 0 {
+		t.Errorf("a refused service left a host behind: %+v", l.Hosts)
+	}
+	put("a", `{"name":"A","type":"generic","host":"machine:server","port":1}`, 200)
+	put("b", `{"name":"B","type":"generic","host":"machine:server","port":2}`, 200)
+	l := list(here)
+	if len(l.Hosts) != 1 || l.Hosts[0].Name != "server" || l.Hosts[0].Addresses[0].Address != "192.0.2.9" || l.Machines[1].Host != l.Hosts[0].ID {
+		t.Fatalf("after: %+v", l)
+	}
+	for _, s := range l.Services {
+		if s.Host != l.Hosts[0].ID {
+			t.Errorf("%s is on %s", s.Name, s.Host)
+		}
 	}
 }
 

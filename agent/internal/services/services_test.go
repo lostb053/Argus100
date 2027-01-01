@@ -433,7 +433,7 @@ func TestDiscoverGivesEachItsOwnID(t *testing.T) {
 	old := Types
 	t.Cleanup(func() { Types = old })
 	Types = []Type{{ID: "generic", Label: "G", Port: v.Port}}
-	found := m.Discover(context.Background())
+	found := m.Discover(context.Background(), nil)
 	if len(found) != 2 || found[0].ID == found[1].ID {
 		t.Errorf("found %+v", found)
 	}
@@ -448,7 +448,7 @@ func TestDiscoverTellsAppsOnOnePortApart(t *testing.T) {
 		must(t, s.DeleteService(v.ID))
 		old := Types
 		Types = []Type{{ID: "sabnzbd", Label: "SABnzbd", Port: v.Port}, {ID: "filebrowser", Label: "File Browser", Port: v.Port}}
-		found := m.Discover(context.Background())
+		found := m.Discover(context.Background(), nil)
 		Types = old
 		if len(found) != 1 || found[0].Type != want || want == "generic" && found[0].Name != "My blog" {
 			t.Errorf("%s: found %+v, want %s", page, found, want)

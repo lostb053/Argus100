@@ -71,8 +71,7 @@ object History {
 
     /** Uptime over 24h and 7d, plus [n] buckets covering the last 24h (fraction up, or null for no data). */
     @Synchronized
-    fun summary(ctx: Context, id: String, n: Int = 24): Summary =
-        summarize(load(ctx)[id].orEmpty(), System.currentTimeMillis() / 60_000, n)
+    fun summary(ctx: Context, id: String, n: Int = 24): Summary = summarize(load(ctx)[id].orEmpty(), System.currentTimeMillis() / 60_000, n)
 
     /** Pure part of [summary], for tests. [samples] are encoded as (epoch minute * 2 + up). */
     fun summarize(samples: List<Long>, nowMin: Long, n: Int = 24): Summary {
@@ -80,7 +79,12 @@ object History {
         val span = 24 * 60L / n
         val buckets = (0 until n).map { i ->
             val start = nowMin - 24 * 60 + i * span
-            ratio(samples.filter { val t = it / 2; t > start && t <= start + span })
+            ratio(
+                samples.filter {
+                    val t = it / 2
+                    t > start && t <= start + span
+                },
+            )
         }
         return Summary(
             ratio(samples.filter { it / 2 >= nowMin - 24 * 60 }),

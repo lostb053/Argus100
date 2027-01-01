@@ -1,13 +1,13 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.data.Address
 import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
-import com.lostb053.argus.net.Agent
-import com.lostb053.argus.net.PairingCode
-import com.lostb053.argus.net.Pin
-import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.data.ServiceType
+import com.lostb053.argus.net.agent.Agent
+import com.lostb053.argus.net.agent.PairingCode
+import com.lostb053.argus.net.agent.Pin
+import com.lostb053.argus.net.services.StatusChecker
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

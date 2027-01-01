@@ -6,7 +6,12 @@ using Avalonia.VisualTree;
 
 namespace Argus.Desktop.Controls;
 
-public enum Beat { None, Waking, Well }
+public enum Beat
+{
+    None,
+    Waking,
+    Well,
+}
 
 /// <summary>
 /// How something is, on the screen of a heart monitor: a flat line while it is down, beats that grow while it is being
@@ -14,16 +19,24 @@ public enum Beat { None, Waking, Well }
 /// </summary>
 public sealed class Pulse : Control
 {
-    const double Wide = 84, High = 28, Middle = 16, Run = 1.5; // seconds from one end to the other
-    const int Beats = 2, Points = 169;
+    const double Wide = 84,
+        High = 28,
+        Middle = 16,
+        Run = 1.5; // seconds from one end to the other
+    const int Beats = 2,
+        Points = 169;
     const double Edge = 5; // so that nothing is cut off at the ends
 
     readonly Frames frames;
     readonly double[] line = new double[Points];
     Beat beat = Beat.None;
     string level = "down";
-    Color from = Palette.RedColor, now = Palette.RedColor;
-    double mix = 1, at = 1, strength, moving; // where the dot is, how strong the beats are, and whether the old line fades before it
+    Color from = Palette.RedColor,
+        now = Palette.RedColor;
+    double mix = 1,
+        at = 1,
+        strength,
+        moving; // where the dot is, how strong the beats are, and whether the old line fades before it
     double left; // how much is still to be drawn once the heart stops
 
     public Pulse()
@@ -34,7 +47,8 @@ public sealed class Pulse : Control
 
     public void Show(string level, Beat beat)
     {
-        if (level == this.level && beat == this.beat) return;
+        if (level == this.level && beat == this.beat)
+            return;
         (from, mix, this.level, this.beat) = (now, 0, level, beat);
         left = 1;
         Go();
@@ -43,21 +57,30 @@ public sealed class Pulse : Control
     // Runs only while it can be seen.
     void Go()
     {
-        if (IsVisible && Motion.Allowed && this.IsAttachedToVisualTree() && (beat != Beat.None || left > 0)) frames.Start();
-        else Rest();
+        if (IsVisible && Motion.Allowed && this.IsAttachedToVisualTree() && (beat != Beat.None || left > 0))
+            frames.Start();
+        else
+            Rest();
         InvalidateVisual();
     }
 
     Color Wanted => beat == Beat.Well ? Palette.GreenColor : Palette.ColorFor(level);
 
-    double Strongest => beat switch { Beat.Waking => 0.75, Beat.Well => 1, _ => 0 };
+    double Strongest =>
+        beat switch
+        {
+            Beat.Waking => 0.75,
+            Beat.Well => 1,
+            _ => 0,
+        };
 
     // All of it as it is, without anything that moves.
     void Rest()
     {
         frames.Stop();
         (mix, now, at, left, moving, strength) = (1, Wanted, 1, 0, 0, Strongest);
-        for (var i = 0; i < Points; i++) line[i] = strength * Heart(i);
+        for (var i = 0; i < Points; i++)
+            line[i] = strength * Heart(i);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -76,7 +99,8 @@ public sealed class Pulse : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (e.Property == IsVisibleProperty) Go();
+        if (e.Property == IsVisibleProperty)
+            Go();
     }
 
     // Runs only while the heart beats, and until the rest of the line is flat.
@@ -91,16 +115,20 @@ public sealed class Pulse : Control
         {
             var before = (int)Math.Ceiling(at * (Points - 1));
             at += passed / Run;
-            if (!beats) left -= passed / Run;
-            for (var i = before; i <= Math.Min(Points - 1, at * (Points - 1)); i++) line[i] = beats ? strength * Heart(i) : 0;
+            if (!beats)
+                left -= passed / Run;
+            for (var i = before; i <= Math.Min(Points - 1, at * (Points - 1)); i++)
+                line[i] = beats ? strength * Heart(i) : 0;
             if (at >= 1)
             {
                 at = beats || left > 0 ? at - 1 : 1;
-                for (var i = 0; at < 1 && i <= at * (Points - 1); i++) line[i] = beats ? strength * Heart(i) : 0;
+                for (var i = 0; at < 1 && i <= at * (Points - 1); i++)
+                    line[i] = beats ? strength * Heart(i) : 0;
             }
         }
         InvalidateVisual();
-        if (beats || left > 0 || mix < 1 || moving > 0.02) return true;
+        if (beats || left > 0 || mix < 1 || moving > 0.02)
+            return true;
         Rest();
         return false;
     }
@@ -132,13 +160,17 @@ public sealed class Pulse : Control
         using (var x = g.Open())
         {
             x.BeginFigure(On(0, line[0]), false);
-            for (var i = 1; i < Points; i++) x.LineTo(On(i, line[i]));
+            for (var i = 1; i < Points; i++)
+                x.LineTo(On(i, line[i]));
             x.EndFigure(false);
         }
         // The longer ago it was drawn, the fainter it is, and right before the dot there is nothing.
         ImmutableGradientStop Stop(double where, double age) => new(Math.Clamp(where, 0, 1), Clear(now, 1 - moving * Math.Min(1, age * 1.15)));
-        var ink = new ImmutableLinearGradientBrush([Stop(0, head), Stop(head, 0), Stop(head + 0.001, 1), Stop(head + 0.13, 0.87), Stop(1, head)],
-            startPoint: new RelativePoint(On(0, 0), RelativeUnit.Absolute), endPoint: new RelativePoint(On(Points - 1, 0), RelativeUnit.Absolute));
+        var ink = new ImmutableLinearGradientBrush(
+            [Stop(0, head), Stop(head, 0), Stop(head + 0.001, 1), Stop(head + 0.13, 0.87), Stop(1, head)],
+            startPoint: new RelativePoint(On(0, 0), RelativeUnit.Absolute),
+            endPoint: new RelativePoint(On(Points - 1, 0), RelativeUnit.Absolute)
+        );
         c.DrawGeometry(null, new ImmutablePen(ink, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), g);
 
         var dot = On(head * (Points - 1), line[(int)Math.Round(head * (Points - 1))]);

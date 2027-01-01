@@ -12,7 +12,7 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 // customPrefix is before the ID of a fix that somebody wrote, in its key.
@@ -254,14 +254,14 @@ func customText(c Custom, from, out string, took time.Duration, err error) (stri
 }
 
 func (f *Fixer) endCustom(c Custom, from string, began time.Time, out string, err error) {
-	kind, text := eyes.EventFix, "was run by Argus"
+	kind, text := watched.EventFix, "was run by Argus"
 	if err != nil {
-		kind, text = eyes.EventUnfixed, "didn't work when it was run by Argus"
+		kind, text = watched.EventUnfixed, "didn't work when it was run by Argus"
 	}
 	text += from
 	// Not what it printed: there may be a password in it.
 	f.log.Info("fix", "what", c.Name, "host", c.Host, "kind", "script", "result", text, "err", err)
-	if err := eyes.Add(f.db, eyes.Event{At: began.Unix(), Key: customPrefix + c.ID, Kind: kind, Name: c.Name, Host: c.Host, Text: text}); err != nil {
+	if err := watched.Add(f.db, watched.Event{At: began.Unix(), Key: customPrefix + c.ID, Kind: kind, Name: c.Name, Host: c.Host, Text: text}); err != nil {
 		f.log.Error("remembering a fix", "err", err)
 	}
 	f.mu.Lock()
