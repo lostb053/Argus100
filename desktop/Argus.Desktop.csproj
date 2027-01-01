@@ -39,10 +39,7 @@
        Nor are the libraries' debug files, which are 100 MB. -->
   <Target Name="LeaveOutUnused" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <ResolvedFileToPublish
-        Remove="@(ResolvedFileToPublish)"
-        Condition="'%(Filename)' == 'av_libglesv2' Or '%(Extension)' == '.pdb'"
-      />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'av_libglesv2' Or '%(Extension)' == '.pdb'" />
     </ItemGroup>
   </Target>
 </Project>

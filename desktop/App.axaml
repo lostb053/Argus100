@@ -1,25 +1,10 @@
-<Application
-  xmlns="https://github.com/avaloniaui"
-  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  x:Class="Argus.Desktop.App"
-  RequestedThemeVariant="Default"
-  Name="Argus Agent"
->
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Argus.Desktop.App" RequestedThemeVariant="Default" Name="Argus Agent">
   <Application.Styles>
     <FluentTheme>
       <FluentTheme.Palettes>
-        <ColorPaletteResources
-          x:Key="Dark"
-          Accent="#2EC4A0"
-          RegionColor="#0A0F14"
-          ErrorText="#F2545B"
-        />
-        <ColorPaletteResources
-          x:Key="Light"
-          Accent="#0A7560"
-          RegionColor="#F3F6F8"
-          ErrorText="#C22B38"
-        />
+        <ColorPaletteResources x:Key="Dark" Accent="#2EC4A0" RegionColor="#0A0F14" ErrorText="#F2545B" />
+        <ColorPaletteResources x:Key="Light" Accent="#0A7560" RegionColor="#F3F6F8" ErrorText="#C22B38" />
       </FluentTheme.Palettes>
     </FluentTheme>
 
@@ -31,42 +16,13 @@
     </Style>
 
     <!-- Text -->
-    <Style Selector="TextBlock.hero">
-      <Setter Property="FontSize" Value="30" /><Setter
-        Property="FontWeight"
-        Value="SemiBold"
-      /><Setter Property="LetterSpacing" Value="-0.8" />
-    </Style>
-    <Style Selector="TextBlock.title">
-      <Setter Property="FontSize" Value="24" /><Setter
-        Property="FontWeight"
-        Value="SemiBold"
-      /><Setter Property="LetterSpacing" Value="-0.5" />
-    </Style>
-    <Style Selector="TextBlock.heading">
-      <Setter Property="FontSize" Value="15" /><Setter
-        Property="FontWeight"
-        Value="SemiBold"
-      /><Setter Property="LetterSpacing" Value="-0.1" />
-    </Style>
-    <Style Selector="TextBlock.big">
-      <Setter Property="FontSize" Value="26" /><Setter
-        Property="FontWeight"
-        Value="SemiBold"
-      /><Setter Property="LetterSpacing" Value="-0.6" />
-    </Style>
-    <Style Selector="TextBlock.muted">
-      <Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" />
-    </Style>
-    <Style Selector="TextBlock.small">
-      <Setter Property="FontSize" Value="12" />
-    </Style>
-    <Style Selector="TextBlock.section">
-      <Setter Property="FontSize" Value="12" /><Setter
-        Property="FontWeight"
-        Value="Medium"
-      /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" />
-    </Style>
+    <Style Selector="TextBlock.hero"><Setter Property="FontSize" Value="30" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.8" /></Style>
+    <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="24" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.5" /></Style>
+    <Style Selector="TextBlock.heading"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.1" /></Style>
+    <Style Selector="TextBlock.big"><Setter Property="FontSize" Value="26" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="-0.6" /></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /></Style>
+    <Style Selector="TextBlock.small"><Setter Property="FontSize" Value="12" /></Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /></Style>
 
     <!-- Cards -->
     <Style Selector="Border.card">
@@ -78,190 +34,50 @@
     </Style>
     <Style Selector="Border.click">
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.12" /><BrushTransition
-            Property="BorderBrush"
-            Duration="0:0:0.12"
-          />
-        </Transitions>
-      </Setter>
+      <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.12" /><BrushTransition Property="BorderBrush" Duration="0:0:0.12" /></Transitions></Setter>
     </Style>
-    <Style Selector="Border.click:pointerover">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusHairlineStrong}"
-      />
-    </Style>
-    <Style Selector="Border.click:focus-visible">
-      <Setter Property="BorderBrush" Value="{DynamicResource ArgusGreen}" />
-    </Style>
+    <Style Selector="Border.click:pointerover"><Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairlineStrong}" /></Style>
+    <Style Selector="Border.click:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource ArgusGreen}" /></Style>
     <Style Selector="Border.badge">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusHairline}"
-      /><Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="99" /><Setter Property="Padding" Value="8,2" /><Setter
-        Property="VerticalAlignment"
-        Value="Center"
-      />
+      <Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairline}" /><Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="99" /><Setter Property="Padding" Value="8,2" /><Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <!-- Buttons -->
     <Style Selector="Button">
-      <Setter Property="CornerRadius" Value="8" /><Setter Property="Padding" Value="14,8" /><Setter
-        Property="FontWeight"
-        Value="Medium"
-      /><Setter Property="Cursor" Value="Hand" />
+      <Setter Property="CornerRadius" Value="8" /><Setter Property="Padding" Value="14,8" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusHairlineStrong}"
-      /><Setter Property="BorderThickness" Value="1" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInkMuted}"
-      />
+      <Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairlineStrong}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkMuted}" />
     </Style>
-    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface3}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusHairlineHover}"
-      /><Setter Property="Foreground" Value="{DynamicResource ArgusInk}" />
-    </Style>
-    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface4}" />
-    </Style>
-    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Opacity" Value="0.4" />
-    </Style>
-    <Style Selector="Button.primary">
-      <Setter Property="Background" Value="{DynamicResource ArgusGreen}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusGreen}"
-      /><Setter Property="Foreground" Value="{DynamicResource ArgusOnGreen}" />
-    </Style>
-    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusGreenHover}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusGreenHover}"
-      /><Setter Property="Foreground" Value="{DynamicResource ArgusOnGreen}" />
-    </Style>
-    <Style Selector="Button.danger">
-      <Setter Property="Foreground" Value="{DynamicResource ArgusRed}" />
-    </Style>
-    <Style Selector="Button.small">
-      <Setter Property="Padding" Value="11,5" /><Setter Property="FontSize" Value="13" />
-    </Style>
-    <Style Selector="Button.icon">
-      <Setter Property="Padding" Value="7" />
-    </Style>
-    <Style Selector="Button.icon">
-      <Setter Property="Background" Value="Transparent" /><Setter
-        Property="BorderBrush"
-        Value="Transparent"
-      /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" />
-    </Style>
-    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface3}" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInk}"
-      />
-    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusSurface3}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairlineHover}" /><Setter Property="Foreground" Value="{DynamicResource ArgusInk}" /></Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusSurface4}" /></Style>
+    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Opacity" Value="0.4" /></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource ArgusGreen}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusGreen}" /><Setter Property="Foreground" Value="{DynamicResource ArgusOnGreen}" /></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusGreenHover}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusGreenHover}" /><Setter Property="Foreground" Value="{DynamicResource ArgusOnGreen}" /></Style>
+    <Style Selector="Button.danger"><Setter Property="Foreground" Value="{DynamicResource ArgusRed}" /></Style>
+    <Style Selector="Button.small"><Setter Property="Padding" Value="11,5" /><Setter Property="FontSize" Value="13" /></Style>
+    <Style Selector="Button.icon"><Setter Property="Padding" Value="7" /></Style>
+    <Style Selector="Button.icon"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /></Style>
+    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusSurface3}" /><Setter Property="Foreground" Value="{DynamicResource ArgusInk}" /></Style>
 
-    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Transparent" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInkSubtle}"
-      />
-    </Style>
+    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /></Style>
 
-    <Style Selector="Button.round">
-      <Setter Property="CornerRadius" Value="17" /><Setter Property="Width" Value="34" /><Setter
-        Property="Height"
-        Value="34"
-      /><Setter Property="Padding" Value="0" /><Setter
-        Property="HorizontalContentAlignment"
-        Value="Center"
-      />
-    </Style>
+    <Style Selector="Button.round"><Setter Property="CornerRadius" Value="17" /><Setter Property="Width" Value="34" /><Setter Property="Height" Value="34" /><Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Center" /></Style>
 
     <!-- The rail and other choices -->
-    <Style Selector="ListBox.rail">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="ListBox.rail ListBoxItem">
-      <Setter Property="Padding" Value="12,9" /><Setter Property="Margin" Value="0,1" /><Setter
-        Property="CornerRadius"
-        Value="8"
-      /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /><Setter
-        Property="FontWeight"
-        Value="Medium"
-      /><Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="ListBox.rail ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusRailHover}" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInkMuted}"
-      />
-    </Style>
-    <Style Selector="ListBox.rail ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInk}"
-      />
-    </Style>
-    <Style Selector="ListBox.choice">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface1}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusHairline}"
-      /><Setter Property="BorderThickness" Value="1" /><Setter
-        Property="CornerRadius"
-        Value="9"
-      /><Setter Property="Padding" Value="2" />
-    </Style>
-    <Style Selector="ListBox.choice ListBoxItem">
-      <Setter Property="Padding" Value="12,5" /><Setter Property="CornerRadius" Value="7" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInkSubtle}"
-      /><Setter Property="FontSize" Value="13" /><Setter
-        Property="FontWeight"
-        Value="Medium"
-      /><Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="ListBox.choice ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface4}" /><Setter
-        Property="Foreground"
-        Value="{DynamicResource ArgusInk}"
-      />
-    </Style>
+    <Style Selector="ListBox.rail"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="ListBox.rail ListBoxItem"><Setter Property="Padding" Value="12,9" /><Setter Property="Margin" Value="0,1" /><Setter Property="CornerRadius" Value="8" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" /></Style>
+    <Style Selector="ListBox.rail ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusRailHover}" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkMuted}" /></Style>
+    <Style Selector="ListBox.rail ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusSurface2}" /><Setter Property="Foreground" Value="{DynamicResource ArgusInk}" /></Style>
+    <Style Selector="ListBox.choice"><Setter Property="Background" Value="{DynamicResource ArgusSurface1}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairline}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="9" /><Setter Property="Padding" Value="2" /></Style>
+    <Style Selector="ListBox.choice ListBoxItem"><Setter Property="Padding" Value="12,5" /><Setter Property="CornerRadius" Value="7" /><Setter Property="Foreground" Value="{DynamicResource ArgusInkSubtle}" /><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" /></Style>
+    <Style Selector="ListBox.choice ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource ArgusSurface4}" /><Setter Property="Foreground" Value="{DynamicResource ArgusInk}" /></Style>
 
     <!-- Fields -->
-    <Style Selector="TextBox, ComboBox">
-      <Setter Property="CornerRadius" Value="8" /><Setter Property="MinHeight" Value="36" /><Setter
-        Property="Background"
-        Value="{DynamicResource ArgusRail}"
-      /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairlineStrong}" />
-    </Style>
-    <Style Selector="TextBox">
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="{DynamicResource ArgusRail}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusGreen}"
-      /><Setter Property="BorderThickness" Value="1" />
-    </Style>
-    <Style Selector="ToggleSwitch">
-      <Setter Property="OnContent" Value="" /><Setter Property="OffContent" Value="" /><Setter
-        Property="MinWidth"
-        Value="0"
-      />
-    </Style>
-    <Style Selector="ToolTip">
-      <Setter Property="Background" Value="{DynamicResource ArgusSurface3}" /><Setter
-        Property="BorderBrush"
-        Value="{DynamicResource ArgusHairlineStrong}"
-      /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontSize" Value="12" />
-    </Style>
+    <Style Selector="TextBox, ComboBox"><Setter Property="CornerRadius" Value="8" /><Setter Property="MinHeight" Value="36" /><Setter Property="Background" Value="{DynamicResource ArgusRail}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairlineStrong}" /></Style>
+    <Style Selector="TextBox"><Setter Property="VerticalContentAlignment" Value="Center" /></Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource ArgusRail}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusGreen}" /><Setter Property="BorderThickness" Value="1" /></Style>
+    <Style Selector="ToggleSwitch"><Setter Property="OnContent" Value="" /><Setter Property="OffContent" Value="" /><Setter Property="MinWidth" Value="0" /></Style>
+    <Style Selector="ToolTip"><Setter Property="Background" Value="{DynamicResource ArgusSurface3}" /><Setter Property="BorderBrush" Value="{DynamicResource ArgusHairlineStrong}" /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontSize" Value="12" /></Style>
   </Application.Styles>
 </Application>
