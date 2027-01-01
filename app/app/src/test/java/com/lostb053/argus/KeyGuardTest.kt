@@ -1,6 +1,6 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.KeyGuard
+import com.lostb053.argus.net.services.KeyGuard
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody

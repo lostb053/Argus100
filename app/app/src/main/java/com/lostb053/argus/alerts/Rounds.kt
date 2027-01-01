@@ -1,7 +1,7 @@
 package com.lostb053.argus.alerts
 
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Report
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Report
 
 /** Works out what is new in one round of looking, from what was known after the one before. */
 internal object Rounds {

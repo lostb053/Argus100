@@ -1,9 +1,9 @@
 package com.lostb053.argus
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import com.lostb053.argus.net.Away
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -11,24 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
-import com.lostb053.argus.ui.DashboardScreen
-import com.lostb053.argus.ui.LocalLock
-import com.lostb053.argus.ui.Lock
-import com.lostb053.argus.ui.Locked
-import com.lostb053.argus.ui.MainViewModel
-import com.lostb053.argus.ui.ArgusTheme
-import com.lostb053.argus.ui.SettingsScreen
-import com.lostb053.argus.ui.TerminalsScreen
-import com.lostb053.argus.ui.BrowseScreen
-import com.lostb053.argus.browser.BrowserTabs
-import com.lostb053.argus.ssh.Sessions
-import android.content.Intent
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
@@ -42,14 +25,31 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
+import androidx.core.content.ContextCompat
+import com.lostb053.argus.browser.BrowserTabs
+import com.lostb053.argus.net.network.Away
+import com.lostb053.argus.ssh.Sessions
+import com.lostb053.argus.ui.MainViewModel
+import com.lostb053.argus.ui.browser.BrowseScreen
+import com.lostb053.argus.ui.common.ArgusTheme
+import com.lostb053.argus.ui.common.LocalLock
+import com.lostb053.argus.ui.common.Lock
+import com.lostb053.argus.ui.common.Locked
+import com.lostb053.argus.ui.overview.DashboardScreen
+import com.lostb053.argus.ui.settings.SettingsScreen
+import com.lostb053.argus.ui.terminal.TerminalsScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 ModalDrawerSheet {
                     Text("Argus", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
                     listOf(
-                        Triple("dashboard", "Dashboard", Icons.Filled.Home),
+                        Triple("dashboard", "Overview", Icons.Filled.Home),
                         Triple("browse", "Browse", Icons.Filled.Search),
                         Triple("terminals", "Terminals", Icons.Filled.PlayArrow),
                         Triple("settings", "Settings", Icons.Filled.Settings),

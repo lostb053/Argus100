@@ -1,7 +1,5 @@
 package com.lostb053.argus.browser
 
-import androidx.core.content.edit
-import androidx.core.net.toUri
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
@@ -29,10 +27,12 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import com.lostb053.argus.net.Pin
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import com.lostb053.argus.net.agent.Pin
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 class WebTab(val id: String = UUID.randomUUID().toString(), initialUrl: String = "", initialTitle: String = "") {
     val url = mutableStateOf(initialUrl)

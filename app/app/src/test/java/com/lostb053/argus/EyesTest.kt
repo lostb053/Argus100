@@ -1,15 +1,15 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.Away
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Eyes
-import com.lostb053.argus.net.Level
-import com.lostb053.argus.net.Report
-import com.lostb053.argus.net.ServiceStatus
-import com.lostb053.argus.ui.headline
-import com.lostb053.argus.ui.named
-import com.lostb053.argus.ui.subline
-import com.lostb053.argus.ui.tally
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Eyes
+import com.lostb053.argus.net.agent.Level
+import com.lostb053.argus.net.agent.Report
+import com.lostb053.argus.net.network.Away
+import com.lostb053.argus.net.services.ServiceStatus
+import com.lostb053.argus.ui.overview.headline
+import com.lostb053.argus.ui.overview.subline
+import com.lostb053.argus.ui.overview.tally
+import com.lostb053.argus.ui.settings.named
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

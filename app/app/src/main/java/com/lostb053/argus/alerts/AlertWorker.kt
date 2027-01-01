@@ -23,28 +23,28 @@ import com.lostb053.argus.R
 import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.History
 import com.lostb053.argus.data.ServiceType
-import com.lostb053.argus.net.Agent
-import com.lostb053.argus.net.AgentCatalog
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.Away
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Fix
-import com.lostb053.argus.net.Fixes
-import com.lostb053.argus.net.Report
-import com.lostb053.argus.net.Way
 import com.lostb053.argus.data.Store
-import com.lostb053.argus.net.ServiceStatus
-import com.lostb053.argus.net.StatusChecker
 import com.lostb053.argus.net.Updates
-import com.lostb053.argus.net.WifiInfo
+import com.lostb053.argus.net.agent.Agent
+import com.lostb053.argus.net.agent.AgentCatalog
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Fix
+import com.lostb053.argus.net.agent.FixKind
+import com.lostb053.argus.net.agent.Fixes
+import com.lostb053.argus.net.agent.Report
+import com.lostb053.argus.net.network.Away
+import com.lostb053.argus.net.network.WifiInfo
+import com.lostb053.argus.net.services.ServiceStatus
+import com.lostb053.argus.net.services.StatusChecker
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /** Checks the services in the background, records uptime, and (if alerts are on) notifies when one goes down or comes back. See [backgroundMinutes]. */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -112,7 +112,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     private data class Said(val cfg: Config, val catalogs: Map<String, AgentCatalog>, val reports: Map<String, Report?>, val up: Map<String, Boolean>) {
         /** By the key of its feather, and only from agents that let this phone do it. */
         val fixes: Map<String, Fix> = Fixes.all(cfg, catalogs, reports.mapNotNull { (id, r) -> r?.let { id to it } }.toMap())
-            .filterValues { f -> f.way != Way.BUSY && cfg.services.any { it.id == f.agent && it.pairing.isNotBlank() } }
+            .filterValues { f -> f.kind != FixKind.BUSY && cfg.services.any { it.id == f.agent && it.pairing.isNotBlank() } }
 
         private fun twins(agent: String): Map<String, String> = catalogs[agent]?.let { AgentServices.twins(cfg, it) }.orEmpty()
 

@@ -1,9 +1,9 @@
 package com.lostb053.argus.data
 
 import android.content.Context
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * Up/down samples per service for the last 7 days, kept in a small JSON file.

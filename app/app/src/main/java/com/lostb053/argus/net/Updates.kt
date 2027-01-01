@@ -3,6 +3,13 @@ package com.lostb053.argus.net
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.lostb053.argus.net.agent.Agent
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeParseException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -11,12 +18,6 @@ import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
-import java.security.MessageDigest
-import java.time.Instant
-import java.time.format.DateTimeParseException
-import java.util.concurrent.TimeUnit
 
 /** What a release says about itself. [text] is Markdown, as it was written on GitHub. */
 data class Notes(val version: String, val at: Instant, val text: String)

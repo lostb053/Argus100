@@ -1,12 +1,12 @@
 package com.lostb053.argus
 
 import com.lostb053.argus.net.Updates
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 
 class UpdatesTest {
     @Test fun comparesVersionsByNumber() {

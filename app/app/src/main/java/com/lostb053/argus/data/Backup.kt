@@ -1,16 +1,16 @@
 package com.lostb053.argus.data
 
-import java.util.Base64
-import org.json.JSONException
-import org.json.JSONObject
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Backup file format. With a password the config is AES-256-GCM encrypted (key from PBKDF2), and the

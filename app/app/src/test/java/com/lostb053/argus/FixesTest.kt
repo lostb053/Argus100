@@ -1,26 +1,26 @@
 package com.lostb053.argus
 
 import com.lostb053.argus.alerts.FixWorker
-import com.lostb053.argus.net.Agent
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.CustomFix
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Eyes
-import com.lostb053.argus.net.Fix
-import com.lostb053.argus.net.Fixes
-import com.lostb053.argus.net.Level
-import com.lostb053.argus.net.Outcome
-import com.lostb053.argus.net.Report
-import com.lostb053.argus.net.Way
-import com.lostb053.argus.ui.Beat
-import com.lostb053.argus.ui.Effort
-import com.lostb053.argus.ui.Mending
-import com.lostb053.argus.ui.runnables
+import com.lostb053.argus.net.agent.Agent
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.agent.CustomFix
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Eyes
+import com.lostb053.argus.net.agent.Fix
+import com.lostb053.argus.net.agent.FixKind
+import com.lostb053.argus.net.agent.Fixes
+import com.lostb053.argus.net.agent.Level
+import com.lostb053.argus.net.agent.Outcome
+import com.lostb053.argus.net.agent.Report
+import com.lostb053.argus.ui.common.Beat
+import com.lostb053.argus.ui.overview.Effort
+import com.lostb053.argus.ui.overview.FixState
+import com.lostb053.argus.ui.services.runnables
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Base64
 
 class FixesTest {
     // Trimmed from what argus-agent sends.
@@ -44,8 +44,8 @@ class FixesTest {
     @Test fun findsWhatCanBeStartedAgain() {
         val fixes = Fixes.all(sampleConfig(), mapOf(AGENT to catalog), mapOf(AGENT to report))
         val mine = Eyes.keyOf(sampleConfig().services.first())
-        assertEquals(mapOf(mine to Way.START, "service:agent:n1" to Way.BUSY, "server:unit:web" to Way.RESTART), fixes.mapValues { it.value.way })
-        assertEquals(Fix(AGENT, THEIR_SONARR, SONARR, Way.START), fixes[mine])
+        assertEquals(mapOf(mine to FixKind.START, "service:agent:n1" to FixKind.BUSY, "server:unit:web" to FixKind.RESTART), fixes.mapValues { it.value.kind })
+        assertEquals(Fix(AGENT, THEIR_SONARR, SONARR, FixKind.START), fixes[mine])
         assertTrue("an agent before 1.2", Fixes.all(sampleConfig(), emptyMap(), mapOf(AGENT to Report(emptyList(), emptyList()))).isEmpty())
     }
 
@@ -64,32 +64,32 @@ class FixesTest {
 
     private fun key(name: String) = "service:$name"
     private fun eye(name: String, level: Level = Level.CRIT) = Eye(key(name), Eye.SERVICE, name, "", level, "")
-    private fun fix(name: String, way: Way = Way.START) = Fix(AGENT, key(name), name, way)
+    private fun fix(name: String, kind: FixKind = FixKind.START) = Fix(AGENT, key(name), name, kind)
 
     @Test fun saysHowItGoes() {
-        val (down, busy, asked) = listOf(fix("down"), fix("busy", Way.BUSY), fix("asked"))
+        val (down, busy, asked) = listOf(fix("down"), fix("busy", FixKind.BUSY), fix("asked"))
         val (failed, well) = fix("failed") to key("well")
         val efforts = mapOf(asked.key to Effort(Level.CRIT), failed.key to Effort(Level.CRIT, Outcome(false, "No")), well to Effort(Level.CRIT, Outcome(true, "Yes")))
-        val mending = Mending(listOf(down, busy, asked, failed).associateBy { it.key }, efforts)
-        assertEquals(listOf(Beat.NONE, Beat.WAKING, Beat.WAKING, Beat.NONE, Beat.WELL), listOf(down.key, busy.key, asked.key, failed.key, well).map(mending::beat))
-        assertNull(mending.beat(key("other")))
-        assertEquals(asked.key, mending.waking())
-        assertNull(Mending().waking())
+        val fixing = FixState(listOf(down, busy, asked, failed).associateBy { it.key }, efforts)
+        assertEquals(listOf(Beat.NONE, Beat.WAKING, Beat.WAKING, Beat.NONE, Beat.WELL), listOf(down.key, busy.key, asked.key, failed.key, well).map(fixing::beat))
+        assertNull(fixing.beat(key("other")))
+        assertEquals(asked.key, fixing.waking())
+        assertNull(FixState().waking())
     }
 
     @Test fun listsTroubleAndWhatWasJustStarted() {
         val disk = Eye("pc:disk:C:", "disk", "C:", "pc", Level.WARN, "85% full")
         val (one, two, three) = listOf(eye("one"), eye("two", Level.OK), eye("three"))
         val eyes = listOf(one, two, three, eye("four", Level.OK), disk)
-        assertEquals(listOf(one, three), Mending().troubles(eyes))
+        assertEquals(listOf(one, three), FixState().troubles(eyes))
         // It stays where it was for as long as it is said how that went.
-        val well = Mending(efforts = mapOf(two.key to Effort(Level.CRIT, Outcome(true, "two answers again"))))
+        val well = FixState(efforts = mapOf(two.key to Effort(Level.CRIT, Outcome(true, "two answers again"))))
         assertEquals(listOf(one, two, three), well.troubles(eyes))
-        assertEquals("worth a look when there is nothing worse", listOf(disk), Mending().troubles(eyes.filter { !it.trouble }))
+        assertEquals("worth a look when there is nothing worse", listOf(disk), FixState().troubles(eyes.filter { !it.trouble }))
     }
 
     @Test fun namesTheButtonsOfAnAlert() {
-        val (start, restart) = fix(SONARR) to fix("web", Way.RESTART)
+        val (start, restart) = fix(SONARR) to fix("web", FixKind.RESTART)
         assertEquals(listOf("Restart" to start), FixWorker.labels(listOf(start)))
         assertEquals(listOf("Restart" to restart), FixWorker.labels(listOf(restart)))
         assertEquals(listOf("Restart Sonarr" to start, "Restart web" to restart), FixWorker.labels(listOf(start, restart)))

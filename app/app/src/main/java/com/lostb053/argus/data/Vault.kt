@@ -4,8 +4,6 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
-import org.json.JSONArray
-import org.json.JSONException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.Base64
@@ -15,9 +13,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
+import org.json.JSONException
 
 /** Encrypts texts with AES-256-GCM. Each is tied to its name, so one can't be put in the place of another. */
-class Seal(private val key: SecretKey) {
+class Encryption(private val key: SecretKey) {
     fun close(name: String, text: String): String {
         val c = Cipher.getInstance(AES_GCM)
         c.init(Cipher.ENCRYPT_MODE, key) // with a new random IV each time
@@ -47,7 +47,7 @@ class Seal(private val key: SecretKey) {
 }
 
 /** Texts by name in [prefs], encrypted with [seal]. Without one they are kept as they are. */
-class Vault(private val prefs: SharedPreferences, private val seal: Seal?) {
+class Vault(private val prefs: SharedPreferences, private val seal: Encryption?) {
     fun has(name: String): Boolean = prefs.contains(name)
 
     /** Null when there is none. Throws a [GeneralSecurityException] when it can't be decrypted. */
@@ -94,14 +94,14 @@ class Vault(private val prefs: SharedPreferences, private val seal: Seal?) {
          */
         @Synchronized
         fun open(prefs: SharedPreferences): Vault {
-            val outer = Seal(keystoreKey())
+            val outer = Encryption(keystoreKey())
             val saved = prefs.getString(DATA_KEY, null)
             val key = saved?.let { Base64.getDecoder().decode(outer.open(DATA_KEY, it)) }
                 ?: KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().encoded.also { new ->
                     val sealed = outer.close(DATA_KEY, Base64.getEncoder().encodeToString(new))
                     prefs.edit(commit = true) { putString(DATA_KEY, sealed) }
                 }
-            return Vault(prefs, Seal(SecretKeySpec(key, "AES")))
+            return Vault(prefs, Encryption(SecretKeySpec(key, "AES")))
         }
 
         private fun keystoreKey(): SecretKey {

@@ -2,7 +2,7 @@ package com.lostb053.argus
 
 import com.lostb053.argus.data.Address
 import com.lostb053.argus.data.Host
-import com.lostb053.argus.net.Resolver
+import com.lostb053.argus.net.network.Resolver
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

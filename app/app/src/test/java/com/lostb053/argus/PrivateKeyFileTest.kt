@@ -4,15 +4,15 @@ import com.jcraft.jsch.JSch
 import com.jcraft.jsch.KeyPair
 import com.lostb053.argus.ssh.PinnedKeys
 import com.lostb053.argus.ssh.PrivateKeyFile
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.security.SecureRandom
+import java.util.Base64
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.SecureRandom
-import java.util.Base64
 
 class PrivateKeyFileTest {
     private companion object {

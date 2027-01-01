@@ -1,6 +1,6 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.LoadHistory
+import com.lostb053.argus.net.agent.LoadHistory
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

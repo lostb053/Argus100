@@ -1,6 +1,6 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.ui.Guard
+import com.lostb053.argus.ui.common.Guard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

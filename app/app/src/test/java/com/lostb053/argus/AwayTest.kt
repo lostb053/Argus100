@@ -5,8 +5,8 @@ import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
-import com.lostb053.argus.net.Away
-import com.lostb053.argus.net.ServiceStatus
+import com.lostb053.argus.net.network.Away
+import com.lostb053.argus.net.services.ServiceStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

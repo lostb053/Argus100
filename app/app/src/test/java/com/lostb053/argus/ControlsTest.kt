@@ -1,12 +1,12 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.ByItself
-import com.lostb053.argus.net.Controls
-import com.lostb053.argus.net.Deed
-import com.lostb053.argus.net.Keeper
-import com.lostb053.argus.net.LogName
-import com.lostb053.argus.net.OwnFix
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.agent.ByItself
+import com.lostb053.argus.net.agent.Controls
+import com.lostb053.argus.net.agent.Keeper
+import com.lostb053.argus.net.agent.LogName
+import com.lostb053.argus.net.agent.OwnFix
+import com.lostb053.argus.net.agent.ServiceAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,14 +21,14 @@ class ControlsTest {
     @Test fun readsWhatCanBeDone() {
         val c = Controls.parse("""{"key":"service:s1","on":true,"kind":"docker","name":"sonarr","host":"Server","state":"running",
             "do":["restart","stop","dance"],"auto":true,"canAuto":true,"logs":[{"id":"own","name":"sonarr"},{"id":"0","name":"sonarr.txt"}],"actions":[]}""")
-        assertEquals(listOf(Deed.RESTART, Deed.STOP), c.deeds)
+        assertEquals(listOf(ServiceAction.RESTART, ServiceAction.STOP), c.offers)
         assertEquals(listOf(LogName("own", "sonarr"), LogName("0", "sonarr.txt")), c.logs)
         assertEquals("Container", c.kindText)
         assertTrue(c.running == true && c.byItself == ByItself.RESTART && c.canAuto && !c.gaveUp && c.fixes.isEmpty())
         assertEquals(listOf(ByItself.NOTHING, ByItself.RESTART), c.choices)
-        assertTrue(c.wantsAsking(Deed.STOP))
-        assertFalse("it is only gone for a moment", c.wantsAsking(Deed.RESTART))
-        assertTrue("a program may have to be ended", c.copy(kind = "program").wantsAsking(Deed.RESTART))
+        assertTrue(c.wantsAsking(ServiceAction.STOP))
+        assertFalse("it is only gone for a moment", c.wantsAsking(ServiceAction.RESTART))
+        assertTrue("a program may have to be ended", c.copy(kind = "program").wantsAsking(ServiceAction.RESTART))
     }
 
     @Test fun readsTheFixesOfAService() {
@@ -47,7 +47,7 @@ class ControlsTest {
     @Test fun knowsLittleAboutWhatIsNotSetUp() {
         val c = Controls.parse("""{"key":"service:s1","on":false,"do":null,"logs":null}""")
         assertNull(c.running)
-        assertTrue(c.deeds.isEmpty() && c.logs.isEmpty() && c.kindText.isEmpty())
+        assertTrue(c.offers.isEmpty() && c.logs.isEmpty() && c.kindText.isEmpty())
     }
 
     @Test fun findsTheAgentBehindAService() {
@@ -63,7 +63,7 @@ class ControlsTest {
 
     @Test fun asksNothingWithoutThePairingCode() {
         val k = Keeper(agent.copy(pairing = ""), "http://127.0.0.1:1", "s1")
-        listOf(Controls.ask(k, Deed.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan a new code" in it.text) }
+        listOf(Controls.ask(k, ServiceAction.STOP), Controls.auto(k, ByItself.RESTART), Controls.run(k, OwnFix("a", "Clear", true)), Controls.log(k, "own")).forEach { assertTrue(it.text, !it.well && "Scan a new code" in it.text) }
     }
 
     private companion object {

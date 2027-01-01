@@ -16,14 +16,14 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.lostb053.argus.data.Store
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Fix
-import com.lostb053.argus.net.Fixes
-import com.lostb053.argus.net.Outcome
-import com.lostb053.argus.net.StatusChecker
-import com.lostb053.argus.net.Way
-import com.lostb053.argus.net.WifiInfo
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Fix
+import com.lostb053.argus.net.agent.FixKind
+import com.lostb053.argus.net.agent.Fixes
+import com.lostb053.argus.net.agent.Outcome
+import com.lostb053.argus.net.network.WifiInfo
+import com.lostb053.argus.net.services.StatusChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,7 +44,7 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
 
     /** What Android shows up to version 11 for as long as this takes. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val fix = inputData.toFix() ?: Fix("", "", "", Way.START)
+        val fix = inputData.toFix() ?: Fix("", "", "", FixKind.START)
         return ForegroundInfo(going(fix), starting(applicationContext, fix))
     }
 
@@ -81,7 +81,7 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
         /** A button that starts what [fix] is about, once the phone is unlocked. It takes away the notification [from] that it is the only one of. */
         fun button(ctx: Context, label: String, fix: Fix, from: Int?): NotificationCompat.Action {
             val tap = Intent(ctx, FixReceiver::class.java).setAction(fix.id)
-                .putExtra(AGENT, fix.agent).putExtra(KEY, fix.key).putExtra(NAME, fix.name).putExtra(WAY, fix.way.name).putExtra(FROM, from ?: 0)
+                .putExtra(AGENT, fix.agent).putExtra(KEY, fix.key).putExtra(NAME, fix.name).putExtra(WAY, fix.kind.name).putExtra(FROM, from ?: 0)
             val pending = PendingIntent.getBroadcast(ctx, from ?: 0, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             return NotificationCompat.Action.Builder(0, label, pending).setAuthenticationRequired(true).build()
         }
@@ -106,8 +106,8 @@ class FixWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, p
             .setOngoing(true).setSilent(true).setProgress(0, 0, true).setTimeoutAfter(AT_MOST_MILLIS).build()
 
         private fun Data.toFix(): Fix? {
-            val way = Way.from(getString(WAY).orEmpty()) ?: return null
-            return Fix(getString(AGENT) ?: return null, getString(KEY) ?: return null, getString(NAME).orEmpty(), way)
+            val kind = FixKind.from(getString(WAY).orEmpty()) ?: return null
+            return Fix(getString(AGENT) ?: return null, getString(KEY) ?: return null, getString(NAME).orEmpty(), kind)
         }
     }
 }

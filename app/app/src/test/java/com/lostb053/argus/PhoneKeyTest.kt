@@ -3,12 +3,12 @@ package com.lostb053.argus
 import com.lostb053.argus.ssh.PhoneKey
 import com.lostb053.argus.ssh.SshSession
 import com.lostb053.argus.ssh.addKeyScript
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.nio.file.Files
 
 class PhoneKeyTest {
     @Test fun staysTheSameKey() {

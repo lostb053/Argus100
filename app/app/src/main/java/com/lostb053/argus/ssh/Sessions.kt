@@ -1,9 +1,9 @@
 package com.lostb053.argus.ssh
 
 import android.content.Context
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.util.UUID
 
 data class TermTab(val id: String, val targetId: String, val title: String, val subtitle: String, val session: SshSession)
 

@@ -1,16 +1,16 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.Check
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Level
-import com.lostb053.argus.ui.every
-import com.lostb053.argus.ui.facts
-import com.lostb053.argus.ui.where
+import com.lostb053.argus.net.agent.Check
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Level
+import com.lostb053.argus.ui.services.every
+import com.lostb053.argus.ui.services.facts
+import com.lostb053.argus.ui.services.where
+import java.time.Instant
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
-import java.time.ZoneOffset
 
 private const val PHOTOS = "photos.example.com"
 

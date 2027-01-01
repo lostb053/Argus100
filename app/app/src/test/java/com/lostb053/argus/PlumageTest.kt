@@ -1,6 +1,6 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.ui.Plumage
+import com.lostb053.argus.ui.overview.Plumage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

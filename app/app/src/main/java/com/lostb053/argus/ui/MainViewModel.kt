@@ -1,65 +1,73 @@
 package com.lostb053.argus.ui
 
 import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lostb053.argus.alerts.AlertWorker
 import com.lostb053.argus.alerts.Pauses
 import com.lostb053.argus.alerts.backgroundMinutes
 import com.lostb053.argus.browser.BrowserTabs
 import com.lostb053.argus.data.Backup
-import com.lostb053.argus.data.History
-import com.lostb053.argus.net.Activity
-import com.lostb053.argus.net.Agent
-import com.lostb053.argus.net.AgentCatalog
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.Merged
-import com.lostb053.argus.net.Away
-import com.lostb053.argus.net.Controls
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Eyes
-import com.lostb053.argus.net.Fix
-import com.lostb053.argus.net.CustomFix
-import com.lostb053.argus.net.Fixes
-import com.lostb053.argus.net.Level
-import com.lostb053.argus.net.PairingCode
-import com.lostb053.argus.net.Pin
-import com.lostb053.argus.net.Report
-import com.lostb053.argus.net.KeyFetcher
-import com.lostb053.argus.net.KeyRoad
-import com.lostb053.argus.net.LoadHistory
-import com.lostb053.argus.net.NowData
-import com.lostb053.argus.net.Outcome
 import com.lostb053.argus.data.Config
+import com.lostb053.argus.data.History
 import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
-import com.lostb053.argus.net.Actions
-import com.lostb053.argus.net.QuickAction
 import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.Store
-import com.lostb053.argus.net.Resolver
-import com.lostb053.argus.net.Rewind
-import com.lostb053.argus.net.ServiceStatus
-import com.lostb053.argus.net.StatusChecker
-import com.lostb053.argus.net.WifiInfo
-import com.lostb053.argus.net.WireGuard
-import com.lostb053.argus.ssh.SshSession
+import com.lostb053.argus.data.orderAfterMove
+import com.lostb053.argus.net.agent.Agent
+import com.lostb053.argus.net.agent.AgentCatalog
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.agent.Controls
+import com.lostb053.argus.net.agent.CustomFix
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Eyes
+import com.lostb053.argus.net.agent.Fix
+import com.lostb053.argus.net.agent.Fixes
+import com.lostb053.argus.net.agent.Level
+import com.lostb053.argus.net.agent.LoadHistory
+import com.lostb053.argus.net.agent.Merged
+import com.lostb053.argus.net.agent.Outcome
+import com.lostb053.argus.net.agent.PairingCode
+import com.lostb053.argus.net.agent.Pin
+import com.lostb053.argus.net.agent.Report
+import com.lostb053.argus.net.agent.Rewind
+import com.lostb053.argus.net.network.Away
+import com.lostb053.argus.net.network.KeyRoad
+import com.lostb053.argus.net.network.Resolver
+import com.lostb053.argus.net.network.WifiInfo
+import com.lostb053.argus.net.network.WireGuard
+import com.lostb053.argus.net.services.Actions
+import com.lostb053.argus.net.services.Activity
+import com.lostb053.argus.net.services.KeyFetcher
+import com.lostb053.argus.net.services.NowData
+import com.lostb053.argus.net.services.QuickAction
+import com.lostb053.argus.net.services.ServiceStatus
+import com.lostb053.argus.net.services.StatusChecker
 import com.lostb053.argus.ssh.Sessions
+import com.lostb053.argus.ssh.SshSession
+import com.lostb053.argus.ui.common.Guard
+import com.lostb053.argus.ui.overview.Effort
+import com.lostb053.argus.ui.overview.VpnStep
+import com.lostb053.argus.ui.overview.agentHosts
+import com.lostb053.argus.ui.overview.many
+import com.lostb053.argus.ui.overview.was
+import com.lostb053.argus.ui.services.ServiceActions
+import com.lostb053.argus.ui.settings.PairResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import com.lostb053.argus.data.orderAfterMove
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -562,7 +570,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What the agents can do with a single service, for the sheet about it. */
-    val handling = Handling(viewModelScope, find = { id ->
+    val serviceActions = ServiceActions(viewModelScope, find = { id ->
         Controls.behind(_config.value, catalogs, id) { _status.value[it]?.url }
     }, done = {
         refreshJob?.join() // it may have looked before

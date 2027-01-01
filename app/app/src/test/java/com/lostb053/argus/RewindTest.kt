@@ -1,16 +1,18 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.DiskHealth
-import com.lostb053.argus.net.Eye
-import com.lostb053.argus.net.Level
-import com.lostb053.argus.net.Rewind
-import com.lostb053.argus.ui.byDay
-import com.lostb053.argus.ui.marks
-import com.lostb053.argus.ui.noted
-import com.lostb053.argus.ui.quiet
-import com.lostb053.argus.ui.story
-import com.lostb053.argus.ui.was
-import com.lostb053.argus.ui.whenText
+import com.lostb053.argus.net.agent.DiskHealth
+import com.lostb053.argus.net.agent.Eye
+import com.lostb053.argus.net.agent.Level
+import com.lostb053.argus.net.agent.Rewind
+import com.lostb053.argus.ui.overview.byDay
+import com.lostb053.argus.ui.overview.marks
+import com.lostb053.argus.ui.overview.noted
+import com.lostb053.argus.ui.overview.quiet
+import com.lostb053.argus.ui.overview.story
+import com.lostb053.argus.ui.overview.was
+import com.lostb053.argus.ui.overview.whenText
+import java.time.Instant
+import java.time.ZoneId
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,8 +20,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
-import java.time.ZoneId
 
 class RewindTest {
     /** A day in which a service failed, a container came, and nobody looked for the first two hours. */

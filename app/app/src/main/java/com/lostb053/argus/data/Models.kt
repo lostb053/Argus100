@@ -1,8 +1,8 @@
 package com.lostb053.argus.data
 
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 fun newId(): String = UUID.randomUUID().toString().take(8)
 

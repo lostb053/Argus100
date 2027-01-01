@@ -2,20 +2,20 @@ package com.lostb053.argus
 
 import com.lostb053.argus.data.Address
 import com.lostb053.argus.data.Host
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.KeyRoad
-import com.lostb053.argus.net.OpenRoadException
-import com.lostb053.argus.net.Road
-import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.network.KeyRoad
+import com.lostb053.argus.net.network.OpenRoadException
+import com.lostb053.argus.net.network.Road
+import com.lostb053.argus.net.services.StatusChecker
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicInteger
 
 class KeyRoadTest {
     private val before = KeyRoad.road

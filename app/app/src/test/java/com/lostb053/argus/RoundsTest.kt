@@ -4,17 +4,17 @@ import com.lostb053.argus.alerts.Pauses
 import com.lostb053.argus.alerts.Rounds
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
-import com.lostb053.argus.net.Agent
-import com.lostb053.argus.net.Problem
-import com.lostb053.argus.net.Report
-import com.lostb053.argus.net.StatusChecker
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import com.lostb053.argus.net.agent.Agent
+import com.lostb053.argus.net.agent.Problem
+import com.lostb053.argus.net.agent.Report
+import com.lostb053.argus.net.services.StatusChecker
 import java.security.cert.CertificateException
 import java.security.cert.CertificateExpiredException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
 
 class RoundsTest {
     private fun says(vararg problems: Pair<String, String>, paused: Set<String> = emptySet()) =

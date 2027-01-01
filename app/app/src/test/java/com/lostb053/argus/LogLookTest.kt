@@ -1,9 +1,9 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.ui.LogBit
-import com.lostb053.argus.ui.LogSearch
-import com.lostb053.argus.ui.logLines
-import com.lostb053.argus.ui.logSpans
+import com.lostb053.argus.ui.services.LogBit
+import com.lostb053.argus.ui.services.LogSearch
+import com.lostb053.argus.ui.services.logLines
+import com.lostb053.argus.ui.services.logSpans
 import java.io.File
 import org.json.JSONArray
 import org.junit.Assert.assertEquals

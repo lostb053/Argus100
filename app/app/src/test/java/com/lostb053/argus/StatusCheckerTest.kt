@@ -1,14 +1,14 @@
 package com.lostb053.argus
 
-import com.lostb053.argus.net.StatusChecker
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import com.lostb053.argus.net.services.StatusChecker
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.time.LocalTime
 import javax.net.ssl.SSLException
+import org.junit.Assert.assertEquals
+import org.junit.Test
 
 class StatusCheckerTest {
     @Test fun saysInWordsWhyNothingAnswered() {

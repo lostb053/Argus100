@@ -5,13 +5,15 @@ import com.lostb053.argus.data.Config
 import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
-import com.lostb053.argus.net.Agent
-import com.lostb053.argus.net.AgentServices
-import com.lostb053.argus.net.Login
-import com.lostb053.argus.net.PairingCode
-import com.lostb053.argus.net.Pin
-import com.lostb053.argus.net.ServiceStatus
-import com.lostb053.argus.net.StatusChecker
+import com.lostb053.argus.net.agent.Agent
+import com.lostb053.argus.net.agent.AgentServices
+import com.lostb053.argus.net.agent.Login
+import com.lostb053.argus.net.agent.PairingCode
+import com.lostb053.argus.net.agent.Pin
+import com.lostb053.argus.net.services.ServiceStatus
+import com.lostb053.argus.net.services.StatusChecker
+import java.security.GeneralSecurityException
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -20,8 +22,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.GeneralSecurityException
-import java.util.Base64
 
 class AgentServicesTest {
     private companion object {
