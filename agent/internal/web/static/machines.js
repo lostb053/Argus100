@@ -2,7 +2,8 @@
 
 // The machines that are watched, and Compose files. Uses the helpers of app.js,
 // services.js and watch.js.
-/* global $, el, api, button, count, field, load, newId, openDialog, select, sentence, textInput, waitForRestart */
+/* global $, api, button, count, el, field, load, newId, openDialog, select, sentence, textInput, waitForRestart */
+/* exported renderMachineSetup */
 
 const waysTo = [
   ["ssh", "SSH"],

@@ -1,5 +1,7 @@
 "use strict";
 
+/* global api, button, catalog, field, loadPast, loadServices, machineDialog, openDialog, select, setup, signIn, signOut */
+
 // Thresholds match the Argus app and the tray icon.
 const WARN = 80;
 const CRIT = 90;
@@ -559,13 +561,13 @@ async function load() {
   }
 }
 
-function stop() {
+function stopRefreshing() {
   clearInterval(timer);
   clearInterval(reliabilityTimer);
 }
 
 function start() {
-  stop();
+  stopRefreshing();
   // load() reports its own errors, so its promise is deliberately not awaited.
   const refresh = () => {
     void load();
@@ -590,7 +592,7 @@ document.addEventListener("DOMContentLoaded", () => {
     void enter(typed);
   });
   $("#forget").addEventListener("click", async () => {
-    stop();
+    stopRefreshing();
     await signOut();
     localStorage.removeItem(STORE_KEY);
     token = null;

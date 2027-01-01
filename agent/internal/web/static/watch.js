@@ -2,7 +2,8 @@
 
 // Checks, what is done about a service, its logs, and fixes. Uses the helpers of
 // app.js and services.js.
-/* global $, el, api, catalog, button, check, clock, count, duration, field, levelClass, loadServices, logKinds, newId, openDialog, select, serviceDialog, textInput */
+/* global $, api, button, catalog, check, clock, count, duration, el, field, levelClass, loadServices, logKinds, newId, openDialog, select, serviceDialog, textInput */
+/* exported loadChecks */
 
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 const sentence = (s) => capital(s.trim()) + (/[.!?…]$/.test(s.trim()) ? "" : ".");

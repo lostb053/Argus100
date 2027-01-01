@@ -2,7 +2,8 @@
 
 // Who may read the agent, and how this browser signs in. Uses the helpers of
 // app.js and services.js.
-/* global $, el, api, badge, button, openDialog, textInput, field, check, clock, catalog, pairDialog, waitForRestart */
+/* global $, api, badge, button, catalog, check, clock, el, field, openDialog, pairDialog, renderMachineSetup, textInput, waitForRestart */
+/* exported signIn, signOut */
 
 let me = { id: "", kind: "", manage: false };
 

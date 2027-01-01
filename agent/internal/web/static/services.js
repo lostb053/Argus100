@@ -1,7 +1,8 @@
 "use strict";
 
 // The Services and Settings sections. Uses the helpers of app.js.
-/* global $, el, token, showView, levelClass, count, setup, machineDialog */
+/* global $, clock, count, el, levelClass, loadAccess, loadChecks, loadFixes, machineDialog, openLink, pauseButton, servicePanel, setup, token */
+/* exported pairDialog */
 
 let catalog = { hosts: [], services: [], keysShared: false, canManage: false };
 let types = [];
