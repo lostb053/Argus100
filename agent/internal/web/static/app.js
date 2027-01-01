@@ -134,7 +134,7 @@ function unitList(h) {
   const sorted = [...units].sort((a, b) => rank[unitState(a)] - rank[unitState(b)] || a.name.localeCompare(b.name));
   const up = units.filter((u) => u.up).length;
   const box = el("details", { class: "drives", open: openUnits.has(h.name) },
-    el("summary", {}, `Containers and services · ${up}/${units.length} up`),
+    el("summary", {}, `Containers and system services · ${up}/${units.length} up`),
     sorted.map((u) => el("div", { class: `drive ${unitState(u)}` },
       el("span", { class: "dot" }),
       el("div", {},

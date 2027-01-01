@@ -1,7 +1,7 @@
 "use strict";
 
 // The Services and Settings sections. Uses the helpers of app.js.
-/* global $, el, token, showView, levelClass, count */
+/* global $, el, token, showView, levelClass, count, setup, machineDialog */
 
 let catalog = { hosts: [], services: [], keysShared: false, canManage: false };
 let types = [];
@@ -96,10 +96,9 @@ function renderServices() {
     [el("div", { class: "panel empty" },
       el("h3", {}, "No services yet"),
       el("p", { class: "muted" }, catalog.canManage
-        ? "Import the ones you already have in Argus under Settings, or add a machine there and let the agent find them."
+        ? "Add one, let the agent find them, or import the ones you already have in the Argus app under Settings."
         : "Add them on the agent's own computer."))]));
   $("#fetch-keys").hidden = !list.some((s) => typeOf(s.type).fetch);
-  $("#discover").hidden = !catalog.hosts.length;
   $("#compose").hidden = !list.length;
 }
 
@@ -108,12 +107,19 @@ function renderSettings() {
   $("#share").checked = catalog.keysShared;
   $("#share-state").textContent = catalog.keysShared ? "On" : "Off";
   $("#service-host-count").textContent = catalog.hosts.length || "";
-  $("#service-hosts").replaceChildren(...(catalog.hosts.length ? catalog.hosts.map((h) => el("article", { class: "panel" },
+  $("#addresses").hidden = !catalog.hosts.length;
+  $("#service-hosts").replaceChildren(...catalog.hosts.map((h) => el("article", { class: "panel" },
     el("div", { class: "host-head" }, el("span", { class: "host-name" }, h.name), el("span", { class: "spacer" }),
       catalog.canManage ? moveButtons("hosts", catalog.hosts, h) : null,
       catalog.canManage ? button("Edit", "ghost small", () => hostDialog(h), `Edit ${h.name}`) : null),
-    h.addresses.map((a, i) => el("p", { class: "sub flush" }, el("span", { class: "priority" }, i + 1), el("span", { class: "mono" }, a.address), a.label ? ` ${a.label}` : "")))) :
-    [el("p", { class: "muted" }, "The machines your services run on.")]));
+    h.addresses.map((a, i) => el("p", { class: "sub flush" }, el("span", { class: "priority" }, i + 1), el("span", { class: "mono" }, a.address), a.label ? ` ${a.label}` : "")),
+    isWatched(h) ? null : el("p", { class: "hint" }, "Only its address is known. Its processor, disks and containers are not watched."))));
+}
+
+// isWatched says whether the agent reads the machine h, and not only its services.
+// Who may not change things isn't told.
+function isWatched(h) {
+  return !catalog.machines || catalog.machines.some((m) => m.host === h.id);
 }
 
 // moveButtons swap item with the one before or after it in group, which is part
@@ -317,7 +323,7 @@ function openDialog({ title, content, save, onSave, onDelete, onClose, extra, wi
     el("div", { class: "fields" }, content),
     error,
     el("div", { class: "actions" },
-      onDelete ? button("Delete", "ghost danger", () => { if (confirm(`Delete ${onDelete.name}?`)) void run(onDelete.action); }) : null,
+      onDelete ? button(onDelete.word || "Delete", "ghost danger", () => { if (confirm(`${onDelete.word || "Delete"} ${onDelete.name}?`)) void run(onDelete.action); }) : null,
       extra,
       el("span", { class: "spacer" }),
       button(onSave ? "Cancel" : "Close", "ghost", () => dlg.close()),
@@ -367,17 +373,26 @@ function newId() {
 
 function serviceDialog(s) {
   const isNew = !s;
-  if (!catalog.hosts.length) { hostDialog(null); return; }
-  s = s || { id: newId(), name: "", type: "generic", host: catalog.hosts[0].id, scheme: "http", port: "", path: "" };
+  // The machines that the agent reads are offered too. It makes an entry with their
+  // address once a service is on them.
+  const places = [...catalog.hosts.map((h) => [h.id, h.name]), ...(catalog.machines || []).filter((m) => !m.host).map((m) => [`machine:${m.name}`, m.name]), ["", "Another machine…"]];
+  s = s || { id: newId(), name: "", type: "generic", host: places[0][0], scheme: "http", port: "", path: "" };
   const name = textInput(s.name);
   const type = select(types.map((t) => [t.id, t.label]), s.type);
-  const host = select(catalog.hosts.map((h) => [h.id, h.name]), s.host);
+  const host = select(places, s.host);
+  const made = newId(); // the same one if saving has to be tried again
+  const hostName = textInput("", { placeholder: "Home server" });
+  const hostAddress = textInput("", { placeholder: "IP address or name" });
+  const another = el("div", { class: "row" }, field("Its name", hostName), field("Its address", hostAddress));
+  const where = () => { another.hidden = host.value !== ""; };
+  host.addEventListener("change", where);
+  where();
   const scheme = select([["http", "http"], ["https", "https"]], s.scheme);
   const port = textInput(s.port, { inputmode: "numeric" });
   const path = textInput(s.path, { placeholder: "/sonarr" });
   const key = textInput("", { type: "password", autocomplete: "new-password", placeholder: s.hasKey ? "Saved. Leave empty to keep it" : "" });
   const clear = check("Remove the saved key", false);
-  const keep = check("Do not share this key with Argus", Boolean(s.keepKey));
+  const keep = check("Don't share this key with phones", Boolean(s.keepKey));
   const anyAnswer = check("Count server errors, such as 502, as up", Boolean(s.anyAnswer));
   const keyField = field("API key", key);
   const keyBox = el("div", { class: "fields" }, keyField, s.hasKey ? clear.node : null, keep.node);
@@ -394,12 +409,13 @@ function serviceDialog(s) {
   type.addEventListener("change", () => update(true));
   update(false);
   openDialog({
-    title: isNew ? "Add service" : s.name,
-    content: [field("Type", type), field("Name", name), field("Machine", host),
+    title: isNew ? "Add a service" : s.name,
+    content: [field("Kind", type, "Choose Other for anything that isn't listed. Argus then only checks that it answers."), field("Name", name), field("Runs on", host), another,
       el("div", { class: "row" }, field("Scheme", scheme), field("Port", port)),
       field("Path (optional)", path), anyAnswer.node, keyBox],
     onSave: async () => {
-      const body = { name: name.value, type: type.value, host: host.value, scheme: scheme.value, port: Number(port.value) || 0, path: path.value, keepKey: keep.input.checked, anyAnswer: anyAnswer.input.checked };
+      if (!host.value) await api("PUT", `/v1/hosts/${made}`, { name: hostName.value, addresses: [{ address: hostAddress.value, priority: 1 }] });
+      const body = { name: name.value, type: type.value, host: host.value || made, scheme: scheme.value, port: Number(port.value) || 0, path: path.value, keepKey: keep.input.checked, anyAnswer: anyAnswer.input.checked };
       if (key.value) body.apiKey = key.value; else if (clear.input.checked) body.apiKey = "";
       await api("PUT", `/v1/services/${s.id}`, body);
     },
@@ -408,8 +424,6 @@ function serviceDialog(s) {
 }
 
 function hostDialog(h) {
-  const isNew = !h;
-  h = h || { id: newId(), name: "", addresses: [{ label: "", address: "" }] };
   const name = textInput(h.name);
   const rows = el("ol", { class: "addresses" });
   // The order is the priority, so number the rows again after every change.
@@ -436,13 +450,14 @@ function hostDialog(h) {
   };
   h.addresses.forEach(addRow);
   openDialog({
-    title: isNew ? "Add machine" : h.name,
+    title: h.name,
     content: [field("Name", name),
       el("div", { class: "field" }, el("span", { class: "label" }, "Addresses by priority"), rows,
-        el("p", { class: "hint" }, "The agent and Argus try them in this order and use the first that answers.")),
-      button("Add address", "ghost small", () => addRow({ label: "", address: "" }))],
+        el("p", { class: "hint" }, "The agent and your phone try them in this order and use the first that answers.")),
+      button("Add an address", "ghost small", () => addRow({ label: "", address: "" }))],
+    extra: isWatched(h) || !setup ? null : button("Watch it too", "ghost", () => machineDialog(null, h)),
     onSave: () => api("PUT", `/v1/hosts/${h.id}`, { name: name.value, addresses: [...rows.children].map((r, i) => ({ ...r.read(), priority: i + 1 })) }),
-    onDelete: isNew ? null : { name: h.name, action: () => api("DELETE", `/v1/hosts/${h.id}`) },
+    onDelete: { name: `the addresses of ${h.name}`, action: () => api("DELETE", `/v1/hosts/${h.id}`) },
   });
 }
 
@@ -517,7 +532,7 @@ async function discoverDialog() {
     openDialog({ title: "Find services", content: el("p", {}, found instanceof Error ? found.message : "Nothing new was found.") });
     return;
   }
-  const hostName = (id) => (catalog.hosts.find((h) => h.id === id) || {}).name;
+  const hostName = (id) => catalog.hosts.find((h) => h.id === id)?.name || id.replace("machine:", "");
   const boxes = found.map((s) => ({ s, ...check(`${s.name} · ${hostName(s.host)}:${s.port}${s.path}`, true) }));
   openDialog({
     title: "Find services",
@@ -611,7 +626,6 @@ async function pairDialog() {
 
 document.addEventListener("DOMContentLoaded", () => {
   $("#add-service").addEventListener("click", () => serviceDialog(null));
-  $("#add-host").addEventListener("click", () => hostDialog(null));
   $("#discover").addEventListener("click", () => void discoverDialog());
   $("#fetch-keys").addEventListener("click", fetchKeysDialog);
   $("#import").addEventListener("click", importDialog);

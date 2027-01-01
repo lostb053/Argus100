@@ -11,6 +11,7 @@
     <DynamicCodeSupport>false</DynamicCodeSupport>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../testdata/log-lines.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Argus.Desktop.csproj" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.2" />
     <PackageReference Include="Avalonia.Skia" Version="12.2.2" />

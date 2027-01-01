@@ -7,35 +7,28 @@ using Avalonia.Media;
 
 namespace Argus.Desktop.Pages;
 
-/// <summary>The services, their last day, and the hosts they run on.</summary>
+/// <summary>The services and their last day.</summary>
 public sealed class Services : Page
 {
     readonly TextBox search = Ui.Input("", "Search");
     readonly Tiles tiles;
     readonly Keyed<Service, ServiceCard> cards;
-    readonly Keyed<ServiceHost, HostCard> hosts;
     readonly TextBlock nothing = Ui.Label("", "muted", wrap: true);
-    readonly Tiles hostTiles;
-    readonly StackPanel hostsPart;
 
     public Services(Session session) : base(session)
     {
         search.Width = 200;
         search.TextChanged += (_, _) => Refresh();
         AutomationProperties.SetName(search, "Search services");
-        tiles = new Tiles { MinTile = 220, Reordered = v => Try(() => Order(null, v)) };
+        tiles = new Tiles { MinTile = 220, Reordered = v => Try(() => Order(v)) };
         cards = new(tiles, s => s.Id, s => new ServiceCard(() => ServicePanel.Open(this, session, s.Id), url => Ui.Browse(this, url), () => LogDialog.Open(this, session, s.Id), () => Edit(s.Id)), (v, s) => v.Show(s, session));
-        hostTiles = new Tiles { MinTile = 290, Reordered = v => Try(() => Order(v, null)) };
-        hosts = new(hostTiles, h => h.Id, h => new HostCard(() => EditHost(h.Id)), (v, h) => v.Show(h));
-        hostsPart = Ui.Column(12,
-            Ui.Spread(Ui.Column(2, Ui.Label("Where they run", "heading"), Ui.Label("The first address that answers is used.", "muted small")), Ui.Button("Add a machine", () => EditHost(null), icon: Icons.Add)), hostTiles);
 
         var more = Ui.Button("More", () => { });
         more.Flyout = new MenuFlyout
         {
-            Items = { Item("Find services on this network…", () => FindDialog.Open(this, Session)), Item("Fetch API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
+            Items = { Item("Find services…", () => FindDialog.Open(this, Session)), Item("Fetch API keys…", () => KeysDialog.Open(this, Session)), Item("Fill in from a Compose file…", () => ComposeDialog.Open(this, Session)), Item("Import from the Argus app…", () => ImportDialog.Open(this, Session)) },
         };
-        Show(Ui.Column(18, Header("Services", search, more, Ui.Button("Add a service", () => Edit(null), "primary", Icons.Add)), nothing, tiles, hostsPart));
+        Show(Ui.Column(18, Header("Services", search, more, Ui.Button("Add a service", () => Edit(null), "primary", Icons.Add)), nothing, tiles));
     }
 
     internal static MenuItem Item(string text, Action action)
@@ -45,31 +38,24 @@ public sealed class Services : Page
         return i;
     }
 
-    Task Order(IReadOnlyList<Control>? h, IReadOnlyList<Control>? s) => Session.Client.Do(HttpMethod.Put, "/v1/order",
-        new Order(h?.Cast<HostCard>().Select(x => x.Id).ToList(), s?.Cast<ServiceCard>().Select(x => x.Id).ToList()), Json.Default.Order);
+    Task Order(IReadOnlyList<Control> s) =>
+        Session.Client.Do(HttpMethod.Put, "/v1/order", new Order(null, [.. s.Cast<ServiceCard>().Select(x => x.Id)]), Json.Default.Order);
 
     public void Edit(string? id)
     {
-        if (Session.Catalog is not { } c) return;
-        // A service runs somewhere, so the host comes first.
-        if (c.Hosts.Count == 0) HostDialog.Open(this, Session, null, () => Edit(null));
-        else ServiceDialog.Open(this, Session, c.Services.Find(s => s.Id == id));
+        if (Session.Catalog is { } c) ServiceDialog.Open(this, Session, c.Services.Find(s => s.Id == id));
     }
-
-    void EditHost(string? id) => HostDialog.Open(this, Session, Session.Catalog?.Hosts.Find(h => h.Id == id));
 
     public override void Refresh()
     {
-        if (Session.Catalog is not { } c || tiles.Dragging || hostTiles.Dragging) return;
+        if (Session.Catalog is not { } c || tiles.Dragging) return;
         var hostOf = c.Hosts.ToDictionary(h => h.Id, h => h.Name);
         var want = (search.Text ?? "").Trim();
         var list = want.Length == 0 ? c.Services : c.Services.Where(s => $"{s.Name} {Session.TypeOf(s.Type).Label} {hostOf.GetValueOrDefault(s.Host)}".Contains(want, StringComparison.CurrentCultureIgnoreCase)).ToList();
         cards.Show(list);
-        hosts.Show(c.Hosts);
         search.IsVisible = c.Services.Count > 6;
         nothing.IsVisible = list.Count == 0;
         nothing.Text = c.Services.Count == 0 ? "Nothing here yet. Add the services you run, or let the agent find them, and see at a glance whether they are up." : $"No service matches “{want}”.";
-        hostsPart.IsVisible = c.Hosts.Count > 0;
     }
 }
 
@@ -119,30 +105,5 @@ sealed class ServiceCard : Card
         url = Address(s, host);
         open.IsVisible = url.Length > 0;
         AutomationProperties.SetName(this, s.Name);
-    }
-}
-
-sealed class HostCard : Card
-{
-    readonly TextBlock name = Ui.Label("", "heading");
-    readonly StackPanel addresses = new() { Spacing = 4 };
-
-    public string Id { get; private set; } = "";
-
-    public HostCard(Action edit)
-    {
-        Ui.Clickable(this, "Machine", edit);
-        Child = Ui.Column(10, name, addresses);
-    }
-
-    public void Show(ServiceHost h)
-    {
-        Id = h.Id;
-        name.Text = h.Name;
-        AutomationProperties.SetName(this, h.Name);
-        addresses.Children.Clear();
-        var n = 0;
-        foreach (var a in h.Addresses.OrderBy(a => a.Priority))
-            addresses.Children.Add(Ui.Row(10, Ui.Mono((++n).ToString(System.Globalization.CultureInfo.InvariantCulture), color: Palette.InkTertiary), Ui.Mono(a.Value, 13, Palette.InkMuted), Ui.Label(a.Label, "muted small")));
     }
 }

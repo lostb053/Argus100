@@ -2,7 +2,7 @@
 
 // Checks, what is done about a service, its logs, and fixes. Uses the helpers of
 // app.js and services.js.
-/* global $, el, api, catalog, button, check, clock, count, duration, field, levelClass, loadServices, newId, openDialog, select, serviceDialog, textInput */
+/* global $, el, api, catalog, button, check, clock, count, duration, field, levelClass, loadServices, logKinds, newId, openDialog, select, serviceDialog, textInput */
 
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 const sentence = (s) => capital(s.trim()) + (/[.!?…]$/.test(s.trim()) ? "" : ".");
@@ -136,7 +136,7 @@ async function servicePanel(s) {
     const out = [];
     out.push(el("div", { class: "row" }, button("Logs", "ghost", () => void logDialog(s, c)), openLink(s)));
     if (c.actions?.length) {
-      out.push(el("div", { class: "field" }, el("span", { class: "label" }, "Ask it to"),
+      out.push(el("div", { class: "field" }, el("span", { class: "label" }, "Actions"),
         el("div", { class: "wrap" }, c.actions.map((a) => {
           const b = button(a.label, "ghost", () => act("Asking…", () => api("POST", `/v1/services/${s.id}/do`, { action: a.id }), false));
           b.disabled = c.needsKey;
@@ -283,22 +283,8 @@ async function runsDialog(s, c) {
 
 // ---- Logs ----
 
-// The parts of a line, whatever program wrote it. Later ones win. The window does
-// the same in LogLook.cs, and the app in LogLook.kt.
-const logParts = [
-  ["quote", /"[^"]{1,200}"/g],
-  ["quiet", /\b(debug|dbg|trace|trc|verbose)\b/gi],
-  ["info", /\b(info|inf|notice)\b/gi],
-  ["warning", /\b(warn|warning|wrn)\b/gi],
-  ["bad", /\b(error|err|fatal|critical|crit|panic|exception)\b/gi],
-  ["address", /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5}|\/\d{1,2})?(?![\w]|\.\d)/g],
-  ["time", /\b\d{4}[-/]\d\d[-/]\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?)?(?!\d)|\b\d\d\/[A-Z][a-z]{2}\/\d{4}:\d\d:\d\d:\d\d(?: [+-]\d{4})?|\b[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d\b|(?<![\w:.])\d\d?:\d\d:\d\d(?:[.,]\d+)?(?![\w:])/g],
-  ["address", /\bhttps?:\/\/[^\s"'<>|)\]]+/g],
-];
-
 function logLine(line, wanted) {
-  const kinds = new Array(line.length).fill("");
-  for (const [kind, pattern] of logParts) for (const m of line.matchAll(pattern)) kinds.fill(kind, m.index, m.index + m[0].length);
+  const kinds = logKinds(line);
   if (wanted) for (const m of line.matchAll(wanted)) for (let i = m.index; i < m.index + m[0].length; i++) kinds[i] += " found";
   const spans = [];
   for (let from = 0, i = 1; i <= line.length; i++) {

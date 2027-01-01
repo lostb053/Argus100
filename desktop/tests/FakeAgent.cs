@@ -21,6 +21,10 @@ public sealed class FakeAgent : IDisposable
     public bool Trouble { get; init; }
     /// <summary>A disk is above 80%, which is no problem yet.</summary>
     public bool Filling { get; init; }
+    /// <summary>Names and errors are as long as real ones can be.</summary>
+    public bool Long { get; init; }
+    /// <summary>There is also a machine that only has an address.</summary>
+    public bool Router { get; init; }
     public bool Empty { get; init; }
     /// <summary>A disk that was always there isn't any more.</summary>
     public bool Gone { get; init; }
@@ -108,7 +112,7 @@ public sealed class FakeAgent : IDisposable
             {
                 new { id = "l1", name = "Pixel 8", kind = "phone", paired = now.AddDays(-12), manage = false, seen = now, from = "192.168.1.31", now = true, twice = "", keyed = new[] { "server" } },
                 new { id = "l2", name = "Old phone", kind = "phone", paired = now.AddDays(-90), manage = false, seen = now.AddSeconds(-20), from = "10.0.0.7", now = true, twice = "203.0.113.9", keyed = Array.Empty<string>() },
-                new { id = "l3", name = "Firefox on Linux", kind = "browser", paired = now.AddDays(-2), manage = true, seen = now.AddHours(-30), from = "192.168.1.40", now = false, twice = "", keyed = Array.Empty<string>() },
+                new { id = "l3", name = Long ? "Firefox on the old Linux laptop in the living room beside the television set, second profile" : "Firefox on Linux", kind = "browser", paired = now.AddDays(-2), manage = true, seen = now.AddHours(-30), from = "192.168.1.40", now = false, twice = "", keyed = Array.Empty<string>() },
             }.Where(l => !Empty && !removed.Contains(l.id)),
             shared = new { on = !Empty && !removed.Contains("shared"), now = false, seen = now.AddDays(-1), from = "192.168.1.32" },
             plain = unencrypted, fingerprint = "8EQVhhOEWh0MAtG59MJo6W__GrwAd3CNDmh_k1NZ_b4", certificate = new { },
@@ -259,7 +263,7 @@ public sealed class FakeAgent : IDisposable
     object Controlled(string id)
     {
         var program = id == "s7";
-        var name = program ? "paperless.exe" : id == "s5" ? "navidrome" : "sonarr";
+        var name = program ? "paperless.exe" : id != "s5" ? "sonarr" : Long ? "media-stack-navidrome-music-server-with-a-very-long-compose-name-1" : "navidrome";
         if (program && Guarded.Length > 0) return new
         {
             key = "service:" + id, on = Mends, kind = Guarded == "service" ? "windows" : "program", name = Guarded == "service" ? "Paperless-svc" : name, host = "desktop", @do = Array.Empty<string>(),
@@ -390,7 +394,7 @@ public sealed class FakeAgent : IDisposable
         if (!Empty)
             hosts.Add(new
             {
-                name = "server", source = "ssh", ok = true, level = Trouble ? "crit" : Filling ? "warn" : "ok", collectedAt = now, durationMs = 210, routes = new[] { new { source = "ssh", ok = true, durationMs = 210 } },
+                name = "server", source = "ssh", ok = !Long, error = Long ? "ssh: handshake failed: dial tcp 10.0.0.4:22: connectex: A connection attempt failed because the connected party did not properly respond after a period of time" : null, level = Trouble ? "crit" : Filling ? "warn" : "ok", collectedAt = now, durationMs = 210, routes = new[] { new { source = "ssh", ok = true, durationMs = 210 } },
                 host = new { hostname = "server", os = "linux", platform = "Debian GNU/Linux 13 (trixie)", kernel = "6.12", uptimeSec = 3500000, load = new[] { 0.31, 0.42, 0.38 } },
                 cpu = new { cores = 8, percent = 7.0 }, memory = new { total = 16L << 30, used = 6L << 30, usedPercent = 38.0, swapTotal = 1L << 30, swapUsed = 90L << 20 },
                 disks = new[] { Disk("/", "ext4", 250, 34), Disk("/media", "ext4", 4000, Trouble ? 94 : Filling ? 83 : 71) },
@@ -402,7 +406,7 @@ public sealed class FakeAgent : IDisposable
                 units = new[] { Container("jellyfin", "8096", 1.4, 412), Container("sonarr", "8989", 0.2, 188), Container("radarr", "7878", 0.1, 176), Container("vaultwarden", "8222", 0, 48), Container("navidrome", "4533", 0, 71, !Trouble), Container("caddy", "443", 0.1, 33) },
             });
         var disk = new { key = "server:disk:/media", host = "server", level = "crit", text = "/media is 94% full" };
-        var problems = Gone && !dismissed ? [new { key = "server:disk:/backup", host = "server", level = "crit", text = "server /backup is gone", dismiss = true }] : Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: connection refused", fix = Mends ? "start" : null } }
+        var problems = Gone && !dismissed ? [new { key = "server:disk:/backup", host = "server", level = "crit", text = "server /backup is gone", dismiss = true }] : Trouble ? mended ? [disk] : new object[] { disk, new { key = "service:s5", host = "", level = "down", text = "Navidrome is down: " + Refused, fix = Mends ? "start" : null } }
             : [.. Looked().Where(c => c.Level != "ok").Select(c => new { key = "check:" + c.Id, host = c.Host, level = c.Level, text = $"{c.Name} {c.Note}" })];
         return new { agent = new { version = "1.3.0", startedAt = started }, hosts, problems, eyes = Eyes(), paused, update = Update, worth = Filling ? new[] { "server disk /media: 83% full" } : [] };
     }
@@ -469,21 +473,27 @@ public sealed class FakeAgent : IDisposable
         return new { from, to, eyes, events, blind = new[] { new { from = At(0), to = At(0.1) } }, steps, history = History(hours) };
     }
 
+    string Refused => Long ? "dial tcp 10.0.0.4:9091: connectex: No connection could be made because the target machine actively refused it." : "connection refused";
+
     object Services()
     {
-        if (Empty) return new { hosts = Array.Empty<object>(), services = Array.Empty<object>(), keysShared = false };
+        if (Empty) return new { hosts = Array.Empty<object>(), services = Array.Empty<object>(), machines = new[] { new { name = "desktop", local = true, addresses = new[] { new { label = "Ethernet", address = "192.168.1.20", priority = 1 } } } }, keysShared = false };
         object Service(string id, string name, string type, int servicePort, int ms, double lost = 0) => new
         {
             id, name, type, host = "h1", scheme = "http", port = servicePort, path = "", hasKey = type != "generic",
-            status = Trouble && id == "s5" && !mended ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = "connection refused" } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
+            status = Trouble && id == "s5" && !mended ? (object)new { online = false, down = true, checkedAt = DateTimeOffset.Now, error = Refused } : new { online = true, down = false, checkedAt = DateTimeOffset.Now, httpCode = 200, latencyMs = ms, via = "LAN" },
             uptime = new { day = 1 - lost / 24, week = 1 - lost / 168, month = 1 - lost / 720, buckets = Enumerable.Range(0, 24).Select(i => i == 9 && lost > 0 ? 1 - lost : 1.0), levels = Enumerable.Range(0, 24).Select(i => i < 9 || i > 9 || lost == 0 ? "ok" : lost > 0.1 ? "crit" : "warn") },
         };
+        object Host(string id, string name, params object[] addresses) => new { id, name, addresses };
+        object At(string address, string label = "", int priority = 1, string? ssid = null) => new { label, address, priority, ssid };
+        var server = Host("h1", "Server", At("192.168.1.10", "LAN", 1, "Home"), At("10.0.0.1", "WireGuard", 2));
         return new
         {
-            hosts = new object[] { new { id = "h1", name = "Server", addresses = new object[] { new { label = "LAN", address = "192.168.1.10", priority = 1, ssid = "Home" }, new { label = "WireGuard", address = "10.0.0.1", priority = 2 } } } },
+            hosts = Router ? new[] { server, Host("h2", "Router", At("192.168.1.1")) } : [server],
+            machines = new object[] { new { name = "desktop", local = true, addresses = new[] { At("192.168.1.20", "Ethernet") } }, new { name = "server", addresses = new[] { At("192.168.1.10") }, host = "h1" } },
             services = new[]
             {
-                Service("s1", "Jellyfin", "jellyfin", 8096, 18), Service("s2", "Sonarr", "sonarr", 8989, 9), Service("s3", "Radarr", "generic", 7878, 11, 0.06), Service("s4", "Vaultwarden", "generic", 8222, 6),
+                Service("s1", Long ? "Jellyfin for the living room and the kitchen" : "Jellyfin", "jellyfin", 8096, 18), Service("s2", "Sonarr", "sonarr", 8989, 9), Service("s3", "Radarr", "generic", 7878, 11, 0.06), Service("s4", "Vaultwarden", "generic", 8222, 6),
                 Service("s5", "Navidrome", "generic", 4533, 7, 0.4), Service("s6", "Home Assistant", "generic", 8123, 24), Service("s7", "Paperless", "generic", 8000, 31), Service("s8", "Website", "generic", 443, 88),
             },
             keysShared = true,

@@ -24,7 +24,7 @@ data class Host(
 private const val API_KEY = "API key"
 
 enum class ServiceType(val label: String, val keyHint: String) {
-    GENERIC("Generic (online check only)", ""),
+    GENERIC("Other", ""),
     SONARR("Sonarr", API_KEY),
     RADARR("Radarr", API_KEY),
     PROWLARR("Prowlarr", API_KEY),

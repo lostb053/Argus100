@@ -24,7 +24,7 @@ func open(t *testing.T) (*Keeper, *time.Time) {
 			{Service: services.Service{ID: "c", Name: "Blog", Host: "h2"}},
 		},
 	}
-	k, err := New(db, []Place{{Name: "pc", Local: true}, {Name: "nas", Address: "192.0.2.5"}}, func() *services.List { return list })
+	k, err := New(db, []services.Place{{Name: "pc", Local: true}, {Name: "nas", Address: "192.0.2.5"}}, func() *services.List { return list })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,5 +82,22 @@ func TestPause(t *testing.T) {
 	}
 	if !errors.Is(k.Set("service:x", time.Hour), ErrUnknown) || !errors.Is(k.Set("machine:x", time.Hour), ErrUnknown) || k.Set("service:c", 48*time.Hour) == nil {
 		t.Error("took nonsense")
+	}
+}
+
+func TestMachinesAndTheirHosts(t *testing.T) {
+	k := &Keeper{places: []services.Place{{Name: "pc", Local: true}, {Name: "server", Address: "192.0.2.9"}, {Name: "nas", Address: "nas.lan"}, {Name: "vps", Address: "192.0.2.20"}}, here: []string{"localhost", "192.0.2.7"}}
+	host := func(id, name, address string) services.Host {
+		return services.Host{ID: id, Name: name, Addresses: []services.Address{{Address: address}}}
+	}
+	got := k.Machines([]services.Host{host("a", "My computer", "192.0.2.7"), host("b", "Box", "192.0.2.9"), host("c", "NAS", "198.51.100.4"), host("d", "Router", "192.0.2.1")})
+	want := []string{"a", "b", "c", ""} // by address, by address, by name, and not at all
+	for i, m := range got {
+		if m.Host != want[i] || m.Local != (i == 0) || len(m.Addresses) != min(i, 1) {
+			t.Errorf("%+v, want host %q", m, want[i])
+		}
+	}
+	if none := (*Keeper)(nil).Machines(nil); none == nil || len(none) != 0 {
+		t.Errorf("without a keeper: %v", none)
 	}
 }

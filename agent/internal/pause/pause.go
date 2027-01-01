@@ -6,8 +6,6 @@ package pause
 import (
 	"errors"
 	"maps"
-	"net"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -30,14 +28,6 @@ const longest = 24 * time.Hour
 // ErrUnknown means there is nothing with that key to pause.
 var ErrUnknown = errors.New("there is no such service or machine")
 
-// Place is a machine that the agent reads.
-type Place struct {
-	Name string
-	// Address is where it is reached, if it isn't the agent's own computer.
-	Address string
-	Local   bool
-}
-
 // Pause is a service or a machine that is left alone for a while.
 type Pause struct {
 	Key   string    `json:"key"` // "service:" and its ID, or "machine:" and its name
@@ -50,7 +40,7 @@ type Pause struct {
 // Keeper knows what is paused, and what runs where.
 type Keeper struct {
 	db     *data.DB
-	places []Place
+	places []services.Place
 	list   func() *services.List
 	now    func() time.Time
 	here   []string
@@ -61,44 +51,47 @@ type Keeper struct {
 
 // New returns a keeper for the machines at places. list returns the services, or
 // nil.
-func New(db *data.DB, places []Place, list func() *services.List) (*Keeper, error) {
-	k := &Keeper{db: db, places: places, list: list, now: time.Now, here: ownAddresses(), until: map[string]int64{}}
+func New(db *data.DB, places []services.Place, list func() *services.List) (*Keeper, error) {
+	k := &Keeper{db: db, places: places, list: list, now: time.Now, here: services.OwnAddresses(), until: map[string]int64{}}
 	return k, data.Setting(db, data.SettingPauses, &k.until)
 }
 
-// ownAddresses returns what this computer goes by.
-func ownAddresses() []string {
-	out := []string{"localhost"}
-	if name, err := os.Hostname(); err == nil {
-		out = append(out, name)
+// Machine is one that the agent reads, for choosing where a service runs.
+type Machine struct {
+	Name string `json:"name"`
+	// Addresses are where it is reached. Here they are empty for the agent's own
+	// computer, which has several.
+	Addresses []services.Address `json:"addresses"`
+	Local     bool               `json:"local,omitempty"`
+	// Host is the ID of the host of services that it is, if there is one yet.
+	Host string `json:"host,omitempty"`
+}
+
+// Machines returns those the agent reads, and which of hosts each of them is.
+func (k *Keeper) Machines(hosts []services.Host) []Machine {
+	out := []Machine{}
+	if k == nil {
+		return out
 	}
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok {
-			out = append(out, n.IP.String())
+	for _, p := range k.places {
+		m := Machine{Name: p.Name, Local: p.Local, Addresses: []services.Address{}}
+		if !p.Local && p.Address != "" {
+			m.Addresses = []services.Address{{Address: p.Address, Priority: 1}}
+		}
+		out = append(out, m)
+	}
+	for _, h := range hosts {
+		if i := services.PlaceOf(h, k.places, k.here); i >= 0 && out[i].Host == "" {
+			out[i].Host = h.ID
 		}
 	}
 	return out
 }
 
-// machineOf names the machine that a host of services is: the one with the same
-// address, or else with the same name.
+// machineOf names the machine that a host of services is, or nothing.
 func (k *Keeper) machineOf(h services.Host) string {
-	for _, p := range k.places {
-		by := []string{p.Address}
-		if p.Local {
-			by = k.here
-		}
-		if slices.ContainsFunc(h.Addresses, func(a services.Address) bool {
-			return a.Address != "" && slices.ContainsFunc(by, func(b string) bool { return strings.EqualFold(a.Address, b) })
-		}) {
-			return p.Name
-		}
-	}
-	for _, p := range k.places {
-		if strings.EqualFold(h.Name, p.Name) {
-			return p.Name
-		}
+	if i := services.PlaceOf(h, k.places, k.here); i >= 0 {
+		return k.places[i].Name
 	}
 	return ""
 }
@@ -188,7 +181,7 @@ func (k *Keeper) Set(key string, lasts time.Duration) error {
 	machine, isMachine := strings.CutPrefix(key, machinePrefix)
 	_, isService := k.known()[key]
 	switch {
-	case isMachine && !slices.ContainsFunc(k.places, func(p Place) bool { return p.Name == machine }), !isMachine && !isService:
+	case isMachine && !slices.ContainsFunc(k.places, func(p services.Place) bool { return p.Name == machine }), !isMachine && !isService:
 		return ErrUnknown
 	case lasts < 0 || lasts > longest:
 		return errors.New("a pause can last up to 24 hours")

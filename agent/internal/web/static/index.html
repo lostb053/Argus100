@@ -10,6 +10,7 @@
 <script src="/app.js" defer></script>
 <script src="/services.js" defer></script>
 <script src="/access.js" defer></script>
+<script src="/loglook.js" defer></script>
 <script src="/watch.js" defer></script>
 <script src="/machines.js" defer></script>
 <script src="/past.js" defer></script>
@@ -26,7 +27,7 @@
     <a href="#overview">Overview</a>
     <a href="#services">Services</a>
     <a href="#checks" class="manage">Checks</a>
-    <a href="#reliability">Reliability</a>
+    <a href="#connections">Connections</a>
     <a href="#access" class="manage">Access</a>
     <a href="#settings">Settings</a>
   </nav>
@@ -35,7 +36,7 @@
 <main>
   <section id="login" class="panel login" hidden>
     <h2>Sign in</h2>
-    <p class="muted">With a code: on the agent's own computer open Access and choose "Sign in another browser", or run <code>argus-agent access browser</code>. The agent's <code>token</code> from its <code>config.yaml</code> works too, and lets this browser look but not change anything.</p>
+    <p class="muted">With a code: on the agent's own computer open Access and choose "Sign in a browser", or run <code>argus-agent access browser</code>. That browser may then change things too. On the agent's own computer, the <code>token</code> from its <code>config.yaml</code> does the same.</p>
     <form id="login-form">
       <label for="token" class="sr-only">Code or token</label>
       <input id="token" type="password" autocomplete="off" placeholder="Code or token" required>
@@ -70,10 +71,15 @@
     <div class="section-title"><span class="marker"></span><h2>Machines</h2><span id="host-count" class="count"></span></div>
     <div class="toolbar manage"><button id="add-machine" class="ghost" type="button" hidden>Add a machine</button></div>
     <div id="hosts" class="grid"></div>
+    <div id="addresses" hidden>
+      <div class="section-title"><span class="marker"></span><h2>Addresses</h2><span id="service-host-count" class="count"></span></div>
+      <p class="muted">Where your services are reached. The first address of a machine that answers is used.</p>
+      <div id="service-hosts" class="grid"></div>
+    </div>
   </section>
 
-  <section id="reliability-section" data-view="reliability" hidden>
-    <div class="section-title"><span class="marker"></span><h2>Reliability</h2></div>
+  <section id="reliability-section" data-view="connections" hidden>
+    <div class="section-title"><span class="marker"></span><h2>Connections</h2></div>
     <div id="reliability" class="grid"></div>
     <p id="reliability-note" class="muted" hidden></p>
   </section>
@@ -81,7 +87,7 @@
   <section id="services-section" data-view="services" hidden>
     <div class="section-title"><span class="marker"></span><h2>Services</h2><span id="service-count" class="count"></span></div>
     <div class="toolbar manage">
-      <button id="add-service" class="primary" type="button">Add service</button>
+      <button id="add-service" class="primary" type="button">Add a service</button>
       <button id="discover" class="ghost" type="button">Find services</button>
       <button id="fetch-keys" class="ghost" type="button">Fetch API keys</button>
       <button id="compose" class="ghost" type="button">Fill in from a Compose file</button>
@@ -103,11 +109,11 @@
       <div class="section-title"><span class="marker"></span><h2>Who has access</h2><span id="login-count" class="count"></span></div>
       <div class="toolbar">
         <button id="access-pair" class="primary" type="button">Pair a phone</button>
-        <button id="access-browser" class="ghost" type="button">Sign in another browser</button>
+        <button id="access-browser" class="ghost" type="button">Sign in a browser</button>
         <button id="access-agent" class="ghost" type="button">Token for another agent</button>
       </div>
       <div id="logins" class="grid wide"></div>
-      <div class="section-title"><span class="marker"></span><h2>Connections</h2></div>
+      <div class="section-title"><span class="marker"></span><h2>Network and encryption</h2></div>
       <div class="grid wide">
         <article id="networks-card" class="panel setting" hidden>
           <h3>Networks</h3>
@@ -148,11 +154,11 @@
         </article>
         <article id="docker-card" class="panel setting" hidden>
           <h3>Docker containers</h3>
-          <p>List a machine's containers here and in Argus, with their state, ports, CPU and memory. Off until you ask for it.</p>
+          <p>List a machine's containers here and on your phone, with their state, ports, CPU and memory. Off until you ask for it.</p>
           <div id="docker-hosts"></div>
         </article>
         <article id="fixes-card" class="panel setting" hidden>
-          <h3 id="fixes-title">Restart what stopped</h3>
+          <h3 id="fixes-title">Let Argus start and stop things</h3>
           <p>Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service. <span id="fixes-text"></span></p>
           <label class="switch"><input id="fixes-on" type="checkbox" role="switch" aria-labelledby="fixes-title"><span id="fixes-state">Off</span></label>
           <div class="row below"><button id="fixes-can" class="ghost" type="button">What it can start</button><button id="fixes-custom" class="ghost" type="button">Custom fixes</button></div>
@@ -163,7 +169,7 @@
           <div id="alerts"></div>
         </article>
         <article class="panel setting">
-          <h3>Import from Argus</h3>
+          <h3>Import from the Argus app</h3>
           <p>In the Argus app, choose Settings, Export backup, and open that file here. Machines, services and keys are copied. SSH logins are not.</p>
           <button id="import" class="ghost" type="button">Import a backup</button>
         </article>
@@ -180,9 +186,6 @@
         </article>
       </div>
     </div>
-    <div class="section-title"><span class="marker"></span><h2>Where services run</h2><span id="service-host-count" class="count"></span></div>
-    <div class="toolbar manage"><button id="add-host" class="ghost" type="button">Add machine</button></div>
-    <div id="service-hosts" class="grid"></div>
   </section>
 </main>
 

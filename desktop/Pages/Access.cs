@@ -23,7 +23,7 @@ public sealed class Access : Page
         fingerprint.TextWrapping = TextWrapping.Wrap;
         chooseNetworks = Ui.Button("Choose networks", ChooseNetworks);
         Show(Ui.Column(14,
-            Header("Access", Ui.Button("Sign in a browser", () => Try(Browser), icon: Icons.Services), Ui.Button("Token for an agent", Agent, icon: Icons.Key)),
+            Header("Access", Ui.Button("Sign in a browser", () => Try(Browser), icon: Icons.Services), Ui.Button("Token for another agent", Agent, icon: Icons.Key)),
             Ui.Card(Ui.Column(16, Ui.Spread(Ui.Label("Who has access", "heading"), count), logins)),
             Ui.Fill(new Tiles { MinTile = 400, Gap = 14 },
                 Ui.Card(Ui.Column(12, Ui.Setting("Networks", "Where other devices can reach the agent. This computer always can.", chooseNetworks), networks)),
@@ -138,7 +138,7 @@ public sealed class Access : Page
     void Agent()
     {
         var name = Ui.Input("", "server");
-        Sheet.Open(this, "Token for an agent", Ui.Column(12, Ui.Label("For an Argus Agent on another computer that shows this one, or a script of yours. It can only read.", "muted", wrap: true), Ui.Field("Its name", name)), "Make it", async () =>
+        Sheet.Open(this, "Token for another agent", Ui.Column(12, Ui.Label("For an Argus Agent on another computer that shows this one, or a script of yours. It can only read.", "muted", wrap: true), Ui.Field("Its name", name)), "Make it", async () =>
         {
             var made = await Session.Client.Do(HttpMethod.Post, "/v1/access/agent", new NewName(name.Text ?? ""), Json.Default.NewName, Json.Default.AgentToken);
             var token = Ui.Input(made.Token);

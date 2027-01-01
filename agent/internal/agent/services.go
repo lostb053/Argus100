@@ -101,10 +101,10 @@ func hostname() string {
 }
 
 // places returns every machine and where it is.
-func (a *agent) places() []pause.Place {
-	var out []pause.Place
+func (a *agent) places() []services.Place {
+	var out []services.Place
 	for _, h := range a.cfg.Hosts {
-		p := pause.Place{Name: h.Name, Local: h.Mode == config.ModeLocal}
+		p := services.Place{Name: h.Name, Local: h.Mode == config.ModeLocal}
 		if h.SSH != nil {
 			p.Address, _, _ = net.SplitHostPort(h.SSH.Address)
 		} else if h.Agent != nil {

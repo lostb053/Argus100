@@ -17,11 +17,11 @@ public sealed class Overview : Page
     static readonly int[] Hours = [24, 24 * 7, 24 * 30];
     static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
 
-    readonly Tail tail = new();
+    readonly FeatherView tail = new();
     readonly TextBlock headline = Ui.Label("Looking around…", "hero", wrap: true), about = Ui.Label("", "muted", wrap: true);
     readonly Counter[] counters = [new("Services"), new("Machines and disks"), new("Containers")];
     readonly Tiles counts = new() { MinTile = 110, Gap = 8 };
-    readonly Wave wave = new();
+    readonly TimelineView wave = new();
     readonly Grid timeline = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8, IsVisible = false };
     readonly Button play, back;
     readonly HappeningRow[] rows;

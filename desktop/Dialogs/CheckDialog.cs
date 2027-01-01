@@ -16,7 +16,7 @@ static class CheckDialog
     /// <param name="changed">Gets the checks as they are after a change.</param>
     public static void Open(Control from, Session session, CheckList known, Check? old, string kind, Action<CheckList> changed)
     {
-        var seal = new Seal { Width = 72, Height = 72 };
+        var seal = new CheckBadge { Width = 72, Height = 72 };
         var about = Ui.Label("", "muted small", wrap: true);
         var name = Ui.Input(old?.Name, "Optional");
 

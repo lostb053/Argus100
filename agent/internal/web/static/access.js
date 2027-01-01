@@ -151,7 +151,7 @@ async function browserDialog() {
   let got;
   try { got = await api("POST", "/v1/access/code"); } catch (e) { got = e; }
   openDialog({
-    title: "Sign in another browser",
+    title: "Sign in a browser",
     content: got instanceof Error ? el("p", {}, got.message) : [
       el("p", {}, got.pages.length ? "Open one of these there and type the code:" : "The agent only listens on this computer. Choose its networks under Access first. The code is:"),
       got.pages.map((p) => el("p", { class: "mono" }, p)),

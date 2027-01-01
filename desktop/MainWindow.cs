@@ -60,7 +60,7 @@ public sealed class MainWindow : Avalonia.Controls.Window
         [
             ("Overview", Icons.Overview, () => new Overview(session, this)), ("Machines", Icons.Machines, () => new Machines(session)),
             ("Services", Icons.Services, () => new Services(session)), ("Checks", Icons.Checks, () => new Checks(session)),
-            ("Reliability", Icons.Reliability, () => new Pages.Reliability(session)), ("Phone", Icons.Phone, () => new Phone(session)), ("Access", Icons.Key, () => new Access(session)), ("Settings", Icons.Settings, () => new Pages.Settings(session)),
+            ("Connections", Icons.Connections, () => new Connections(session)), ("Phone", Icons.Phone, () => new Phone(session)), ("Access", Icons.Key, () => new Access(session)), ("Settings", Icons.Settings, () => new Pages.Settings(session)),
         ];
         Build();
         session.Changed += Refresh;

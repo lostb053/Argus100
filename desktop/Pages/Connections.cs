@@ -5,18 +5,18 @@ using Avalonia.Controls;
 namespace Argus.Desktop.Pages;
 
 /// <summary>How often each route to a machine fails.</summary>
-public sealed class Reliability : Page
+public sealed class Connections : Page
 {
     static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
 
     readonly StackPanel list = new() { Spacing = 14 };
     readonly TextBlock note = Ui.Label("", "muted", wrap: true);
     readonly ContentControl choice = new();
-    Desktop.Reliability? report;
+    Reliability? report;
     DateTime readAt;
     int window;
 
-    public Reliability(Session session) : base(session) => Show(Ui.Column(18, Header("Reliability", choice), note, list));
+    public Connections(Session session) : base(session) => Show(Ui.Column(18, Header("Connections", choice), note, list));
 
     public override void Refresh()
     {

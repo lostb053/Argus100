@@ -72,7 +72,7 @@ public sealed class Checks : Page
 /// <summary>A login or a backup, and how it is.</summary>
 sealed class CheckCard : Card
 {
-    readonly Seal seal = new() { Width = 66, Height = 66 };
+    readonly CheckBadge seal = new() { Width = 66, Height = 66 };
     readonly TextBlock name = Ui.Label("", "heading"), what = Ui.Label("", "muted small"), note = Ui.Label("", "small"), when = Ui.Label("", "muted small");
     readonly Button look;
 
@@ -125,7 +125,7 @@ sealed class CheckCard : Card
 /// <summary>One of the things that can be checked. It shows what may happen when it is pointed at.</summary>
 sealed class WayCard : Card
 {
-    readonly Seal seal = new() { Width = 84, Height = 84, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-8, -6, 0, 0) };
+    readonly CheckBadge seal = new() { Width = 84, Height = 84, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-8, -6, 0, 0) };
     readonly string kind;
 
     public WayCard(string kind, string title, string text, Action add)

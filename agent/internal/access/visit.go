@@ -226,7 +226,7 @@ func (k *Keeper) Plainly(page http.Handler) http.Handler {
 				page.ServeHTTP(w, r)
 				return
 			}
-			http.Error(w, "The proxy at "+v.From.String()+" connects without encryption. Have it use https, or add its address to the list under Settings, Access.", http.StatusForbidden)
+			http.Error(w, "The proxy at "+v.From.String()+" connects without encryption. Have it use https, or add its address to the list on the page Access.", http.StatusForbidden)
 			return
 		}
 		http.Redirect(w, r, "https://"+r.Host+"/", http.StatusTemporaryRedirect) //nolint:gosec // to the same place; the fragment stays

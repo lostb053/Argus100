@@ -9,7 +9,7 @@ namespace Argus.Desktop.Controls;
 /// A check as a small picture. A login is a padlock that springs open once nobody has to log in any more. A backup is a
 /// box in a ring that fills up until the next one is due, and each new one drops in. It knocks while the agent looks.
 /// </summary>
-public sealed class Seal : Control
+public sealed class CheckBadge : Control
 {
     const double Side = 60, Radius = 21, Knocks = 1.15, Falls = 0.8;
     static readonly Avalonia.Point Middle = new(Side / 2, Side / 2), Hinge = new(25, 28.5);
@@ -23,7 +23,7 @@ public sealed class Seal : Control
     Color from = Palette.GreyColor, now = Palette.GreyColor;
     double mix = 1, turned, ring, wantedRing = 1, open = 1, speed, knock = Knocks, fall = 1;
 
-    public Seal() => frames = new Frames(Step);
+    public CheckBadge() => frames = new Frames(Step);
 
     /// <summary>Knocks at the door, or looks around for a file, until it is told to stop.</summary>
     public bool Busy

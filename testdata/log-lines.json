@@ -1,0 +1,10 @@
+[
+  {"line": "2026-12-24 02:41:07.4|Warn|Request to http://10.0.0.2:9696/a timed out", "parts": ["time 2026-12-24 02:41:07.4", "warning Warn", "address http://10.0.0.2:9696/a"]},
+  {"line": "time=\"2026-12-24T02:41:07Z\" level=error msg=\"no route\"", "parts": ["quote \"", "time 2026-12-24T02:41:07Z", "quote \"", "bad error", "quote \"no route\""]},
+  {"line": "Dec  4 02:41:07 box app[12]: from 192.168.1.20:5123", "parts": ["time Dec  4 02:41:07", "address 192.168.1.20:5123"]},
+  {"line": "10.0.0.9 - - [24/Dec/2026:02:41:07 +0100] \"GET / HTTP/1.1\" 200", "parts": ["address 10.0.0.9", "time 24/Dec/2026:02:41:07 +0100", "quote \"GET / HTTP/1.1\""]},
+  {"line": "[INF] listening on fe80::1c2:3 and 2001:db8:0:0:0:0:0:1", "parts": ["info INF", "address fe80::1c2:3", "address 2001:db8:0:0:0:0:0:1"]},
+  {"line": "DBG no Route to 10.0.0.0/24 at 2:41:07", "parts": ["quiet DBG", "address 10.0.0.0/24", "time 2:41:07"]},
+  {"line": "v4.0.10.2544 found 0 errors in information.txt, 300.1.1.1", "parts": []},
+  {"line": "", "parts": []}
+]

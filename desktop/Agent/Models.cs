@@ -66,7 +66,10 @@ public sealed record Unit(
     string Kind, string Name, string State, string? Detail, bool Up, bool Trouble, bool Watched,
     string? Image, string? Project, List<string>? Ports, double? CpuPercent, long Memory);
 
-public sealed record Catalog(List<ServiceHost> Hosts, List<Service> Services, bool KeysShared);
+/// <param name="Machines">Those the agent reads, for choosing where a service runs.</param>
+public sealed record Catalog(List<ServiceHost> Hosts, List<Service> Services, bool KeysShared, List<KnownMachine>? Machines = null);
+/// <param name="Host">The ID of the ServiceHost that it is, or null while no service was put on it.</param>
+public sealed record KnownMachine(string Name, List<Address> Addresses, string? Host = null);
 public sealed record ServiceHost(string Id, string Name, List<Address> Addresses);
 public sealed record Address(
     string Label, [property: JsonPropertyName("address")] string Value, int Priority,

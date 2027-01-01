@@ -13,7 +13,7 @@ namespace Argus.Desktop.Controls;
 /// busy, amber and red where something was wrong, with a dot for every update
 /// and restart. Drag it to look back, or play it.
 /// </summary>
-public sealed class Wave : Control
+public sealed class TimelineView : Control
 {
     const double Middle = 26, Marks = 56, Words = 65, Side = 12;
 
@@ -57,7 +57,7 @@ public sealed class Wave : Control
 
     static Ink For(string level) => level switch { "warn" => Paints.Value.Warned, "crit" or "down" => Paints.Value.Bad, "unknown" => Paints.Value.Blind, _ => Paints.Value.Fine };
 
-    public Wave()
+    public TimelineView()
     {
         Height = 82;
         ClipToBounds = false;

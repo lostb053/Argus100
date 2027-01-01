@@ -1,5 +1,3 @@
-// Package collect gathers host metrics, either from the machine the agent runs on
-// or from a remote Linux host over SSH. Both routes fill the same Snapshot.
 package collect
 
 import (

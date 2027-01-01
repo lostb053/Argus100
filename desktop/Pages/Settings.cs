@@ -105,8 +105,8 @@ public sealed class Settings : Page
     void Take(FixList list)
     {
         fixes.Children.Clear();
-        fixes.Children.Add(Ui.Setting("Restart what stopped", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
-            Ui.Toggle("Restart what stopped", list.On, async on =>
+        fixes.Children.Add(Ui.Setting("Let Argus start and stop things", "Puts a button beside what is down, here and on phones that were paired with the code. Nothing starts by itself unless you switch that on for a service.",
+            Ui.Toggle("Let Argus start and stop things", list.On, async on =>
             {
                 looking.IsVisible = on; // at every machine, which takes a while
                 try { Take(await Session.Client.Do(HttpMethod.Put, "/v1/fixes", new Switch(on), Json.Default.Switch, Json.Default.FixList)); }

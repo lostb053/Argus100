@@ -10,12 +10,24 @@ static class Id
 
 static class ServiceDialog
 {
+    // What the agent takes instead of the ID of a host.
+    const string MachinePrefix = "machine:";
+
     public static void Open(Control from, Session session, Service? old)
     {
-        var (types, hosts) = (session.Types, session.Catalog!.Hosts);
+        var (types, catalog) = (session.Types, session.Catalog!);
+        // The machines that the agent reads are offered too. It makes an entry with their
+        // address once a service is on them.
+        List<(string Id, string Name)> places = [.. catalog.Hosts.Select(h => (h.Id, h.Name)), .. (catalog.Machines ?? []).Where(m => m.Host is null).Select(m => (MachinePrefix + m.Name, m.Name)), ("", "Another machine…")];
         var name = Ui.Input(old?.Name);
         var type = new ComboBox { ItemsSource = types.Select(t => t.Label).ToList(), SelectedIndex = Math.Max(0, types.FindIndex(t => t.Id == (old?.Type ?? "generic"))) };
-        var host = new ComboBox { ItemsSource = hosts.Select(h => h.Name).ToList(), SelectedIndex = Math.Max(0, hosts.FindIndex(h => h.Id == old?.Host)) };
+        var host = new ComboBox { ItemsSource = places.Select(p => p.Name).ToList(), SelectedIndex = Math.Max(0, places.FindIndex(p => p.Id == old?.Host)) };
+        var (hostName, hostAddress) = (Ui.Input("", "Such as Home server"), Ui.Input("", "IP address or name"));
+        var another = Ui.Fill(new Controls.Tiles { MinTile = 200 }, Ui.Field("Its name", hostName), Ui.Field("Its address", hostAddress));
+        void Where() => another.IsVisible = places[host.SelectedIndex].Id.Length == 0;
+        host.SelectionChanged += (_, _) => Where();
+        Where();
+        string? made = null;
         var scheme = new ComboBox { ItemsSource = new[] { "http", "https" }, SelectedIndex = old?.Scheme == "https" ? 1 : 0 };
         var port = Ui.Input(old is { Port: > 0 } ? old.Port.ToString(CultureInfo.InvariantCulture) : "");
         var path = Ui.Input(old?.Path, "Optional, such as /sonarr");
@@ -53,12 +65,19 @@ static class ServiceDialog
             sheet?.Close();
             await session.Refresh();
         }), "danger");
-        sheet = Sheet.Open(from, old?.Name ?? "Add a service", Ui.Column(14, Ui.Field("Kind", type), Ui.Field("Name", name), Ui.Field("Runs on", host), line, anyAnswer, keyPart), "Save", async () =>
+        sheet = Sheet.Open(from, old?.Name ?? "Add a service", Ui.Column(14, Ui.Field("Kind", type, "Choose Other for anything that isn't listed. Argus then only checks that it answers."), Ui.Field("Name", name), Ui.Field("Runs on", host), another, line, anyAnswer, keyPart), "Save", async () =>
         {
             if (!int.TryParse(port.Text is { Length: > 0 } p ? p : "0", NumberStyles.None, CultureInfo.InvariantCulture, out var n)) throw new AgentException("The port must be a number.");
+            var at = places[host.SelectedIndex].Id;
+            if (at.Length == 0)
+            {
+                made ??= Id.New(); // the same one if saving has to be tried again
+                await session.Client.Do(HttpMethod.Put, "/v1/hosts/" + made, new HostChange(hostName.Text ?? "", [new Address("", (hostAddress.Text ?? "").Trim(), 1)]), Json.Default.HostChange);
+                at = made;
+            }
             var newKey = key.Text is { Length: > 0 } k ? k : clear.IsChecked == true ? "" : null;
             await session.Client.Do(HttpMethod.Put, "/v1/services/" + (old?.Id ?? Id.New()),
-                new ServiceChange(name.Text ?? "", types[type.SelectedIndex].Id, hosts[host.SelectedIndex].Id, scheme.SelectedIndex == 1 ? "https" : "http", n, path.Text ?? "", keep.IsChecked == true, newKey, anyAnswer.IsChecked == true), Json.Default.ServiceChange);
+                new ServiceChange(name.Text ?? "", types[type.SelectedIndex].Id, at, scheme.SelectedIndex == 1 ? "https" : "http", n, path.Text ?? "", keep.IsChecked == true, newKey, anyAnswer.IsChecked == true), Json.Default.ServiceChange);
             await session.Refresh();
             return true;
         }, delete);
@@ -68,9 +87,10 @@ static class ServiceDialog
 /// <summary>A host has addresses in the order they are tried.</summary>
 static class HostDialog
 {
-    public static void Open(Control from, Session session, ServiceHost? old, Action? then = null)
+    /// <param name="watch">Has the agent read the machine too, or null if it does.</param>
+    public static void Open(Control from, Session session, ServiceHost old, Action? watch)
     {
-        var name = Ui.Input(old?.Name, "Such as Home server");
+        var name = Ui.Input(old.Name);
         var rows = new StackPanel { Spacing = 8 };
         void Number()
         {
@@ -91,24 +111,28 @@ static class HostDialog
             }));
             Number();
         }
-        foreach (var a in old?.Addresses.OrderBy(a => a.Priority).ToList() ?? []) Add(a);
+        foreach (var a in old.Addresses.OrderBy(a => a.Priority)) Add(a);
         if (rows.Children.Count == 0) Add(null);
 
         Sheet? sheet = null;
-        var delete = old is null ? null : Ui.Button("Delete", () => Sheet.Ask(from, $"Delete {old.Name}?", "The services on it have to be moved or deleted first.", "Delete", async () =>
+        var delete = Ui.Button("Delete", () => Sheet.Ask(from, $"Delete the addresses of {old.Name}?", "The services on it have to be moved or deleted first.", "Delete", async () =>
         {
             await session.Client.Do(HttpMethod.Delete, "/v1/hosts/" + old.Id);
             sheet?.Close();
             await session.Refresh();
         }), "danger");
-        sheet = Sheet.Open(from, old?.Name ?? "Add a machine", Ui.Column(14, Ui.Field("Name", name),
-            Ui.Column(8, Ui.Label("Addresses, tried from the top", "section"), rows, Ui.Row(0, Ui.Button("Add an address", () => Add(null), icon: Icons.Add)))), "Save", async () =>
+        sheet = Sheet.Open(from, old.Name, Ui.Column(14, Ui.Field("Name", name),
+            Ui.Column(8, Ui.Label("Addresses, tried from the top", "section"), rows, Ui.Row(0, Ui.Button("Add an address", () => Add(null), icon: Icons.Add))),
+            watch is null ? null : Ui.Setting("Only its address is known", "The agent can also read its processor, memory, disks and containers.", Ui.Button("Watch it", () =>
+            {
+                sheet!.Close();
+                watch();
+            }, "small"))), "Save", async () =>
         {
-            await session.Client.Do(HttpMethod.Put, "/v1/hosts/" + (old?.Id ?? Id.New()), new HostChange(name.Text ?? "", [.. rows.Children.Cast<AddressRow>().Select((r, i) => r.Read(i + 1))]), Json.Default.HostChange);
+            await session.Client.Do(HttpMethod.Put, "/v1/hosts/" + old.Id, new HostChange(name.Text ?? "", [.. rows.Children.Cast<AddressRow>().Select((r, i) => r.Read(i + 1))]), Json.Default.HostChange);
             await session.Refresh();
             return true;
         }, delete, 540);
-        if (then is not null) sheet.Closed = () => { if (session.Catalog?.Hosts.Count > 0) then(); };
     }
 }
 

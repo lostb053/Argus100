@@ -1,6 +1,7 @@
 using Argus.Desktop.Controls;
 using Argus.Desktop.Dialogs;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 
@@ -15,6 +16,9 @@ public sealed class Machines : Page
     readonly ContentControl tabs = new(), body = new();
     readonly StackPanel edit = Ui.Row(6);
     readonly Button pause;
+    readonly Tiles hostTiles;
+    readonly Keyed<ServiceHost, HostCard> hosts;
+    readonly StackPanel hostsPart;
     List<string> names = [];
     string? selected;
     MachineDetail? detail;
@@ -29,7 +33,19 @@ public sealed class Machines : Page
         edit.Children.Add(Ui.IconButton(Icons.Edit, "Change this machine", () => Try(async () => MachineDialog.Open(this, Session, Restarting, await Known(), selected))));
         edit.Children.Add(Ui.Button("Add a machine", Add, icon: Icons.Add));
         tabs.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-        Show(Ui.Column(16, Ui.Spread(Ui.Row(20, Ui.Label("Machines", "title"), tabs), edit), body));
+        hostTiles = new Tiles { MinTile = 290, Reordered = v => Try(() => Order(v)) };
+        hosts = new(hostTiles, h => h.Id, h => new HostCard(() => EditHost(h.Id)), (v, h) => v.Show(h, Session.Catalog?.Machines?.Exists(m => m.Host == h.Id) != false));
+        hostsPart = Ui.Column(12, Ui.Column(2, Ui.Label("Addresses", "heading"), Ui.Label("Where your services are reached. The first address of a machine that answers is used.", "muted small", wrap: true)), hostTiles);
+        Show(Ui.Column(16, Ui.Spread(Ui.Row(20, Ui.Label("Machines", "title"), tabs), edit), body, hostsPart));
+    }
+
+    Task Order(IReadOnlyList<Control> h) => Session.Client.Do(HttpMethod.Put, "/v1/order", new Order([.. h.Cast<HostCard>().Select(x => x.Id)], null), Json.Default.Order);
+
+    void EditHost(string id)
+    {
+        if (Session.Catalog?.Hosts.Find(h => h.Id == id) is not { } host) return;
+        var watched = Session.Catalog.Machines?.Exists(m => m.Host == id) != false;
+        HostDialog.Open(this, Session, host, watched ? null : () => Try(async () => MachineDialog.Open(this, Session, Restarting, await Known(), null, host)));
     }
 
     async Task<Setup> Known() => await Session.Client.Get("/v1/setup", Json.Default.Setup);
@@ -45,6 +61,11 @@ public sealed class Machines : Page
 
     public override void Refresh()
     {
+        if (Session.Catalog is { } c && !hostTiles.Dragging)
+        {
+            hosts.Show(c.Hosts);
+            hostsPart.IsVisible = c.Hosts.Count > 0;
+        }
         if (Session.Status is not { } s) return;
         var now = s.Hosts.Select(h => h.Name).ToList();
         if (!now.Contains(selected!)) selected = now.FirstOrDefault();
@@ -152,7 +173,7 @@ sealed class MachineDetail : UserControl
         drives.Show(m.Drives ?? []);
         var list = (m.Units ?? []).OrderBy(UnitRow.Rank).ThenBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList();
         unitsCard.IsVisible = list.Count > 0 || !string.IsNullOrEmpty(m.UnitsError);
-        unitsTitle.Text = $"Containers and services   {list.Count(u => u.Up)} of {list.Count} up";
+        unitsTitle.Text = $"Containers and system services   {list.Count(u => u.Up)} of {list.Count} up";
         Note(unitsNote, m.UnitsError);
         units.Show(list);
     }
@@ -256,5 +277,33 @@ sealed class UnitRow : UserControl
         facts.Text = string.Join("  ·  ", new[] { u.Detail ?? u.State, u.Project, u.Ports is { Count: > 0 } p ? string.Join(", ", p) : null }.Where(x => !string.IsNullOrEmpty(x)));
         use.Text = u.Up && u.Memory > 0 ? $"{u.CpuPercent ?? 0:0.0}%  {Text.Bytes(u.Memory)}" : "";
         ToolTip.SetTip(this, u.Image);
+    }
+}
+
+/// <summary>A machine that services are on, by its addresses.</summary>
+sealed class HostCard : Card
+{
+    readonly TextBlock name = Ui.Label("", "heading");
+    readonly StackPanel addresses = new() { Spacing = 4 };
+    readonly TextBlock alone = Ui.Label("Only its address is known. Its processor, disks and containers are not watched.", "muted small", wrap: true);
+
+    public string Id { get; private set; } = "";
+
+    public HostCard(Action edit)
+    {
+        Ui.Clickable(this, "Machine", edit);
+        Child = Ui.Column(10, name, addresses, alone);
+    }
+
+    public void Show(ServiceHost h, bool watched)
+    {
+        Id = h.Id;
+        alone.IsVisible = !watched;
+        name.Text = h.Name;
+        AutomationProperties.SetName(this, h.Name);
+        addresses.Children.Clear();
+        var n = 0;
+        foreach (var a in h.Addresses.OrderBy(a => a.Priority))
+            addresses.Children.Add(Ui.Row(10, Ui.Mono((++n).ToString(System.Globalization.CultureInfo.InvariantCulture), color: Palette.InkTertiary), Ui.Mono(a.Value, 13, Palette.InkMuted), Ui.Label(a.Label, "muted small")));
     }
 }

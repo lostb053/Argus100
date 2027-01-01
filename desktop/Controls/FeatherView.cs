@@ -8,7 +8,7 @@ using Avalonia.Threading;
 
 namespace Argus.Desktop.Controls;
 
-/// <summary>Where the feathers of the tail are. The phone app has the same (Tail.kt).</summary>
+/// <summary>Where the feathers of the tail are. The phone app has the same (FeatherView.kt).</summary>
 public static class Plumage
 {
     const double Span = 172;
@@ -57,14 +57,14 @@ public static class Plumage
 /// peacock's tail, look at the pointer, blink now and then, and sway when time
 /// is dragged along.
 /// </summary>
-public sealed class Tail : Panel
+public sealed class FeatherView : Panel
 {
     readonly Ground ground = new() { IsHitTestVisible = false, CacheMode = new BitmapCache() };
     readonly Feathers feathers = new();
     readonly Eye eye = new() { IsHitTestVisible = false };
     readonly Callout callout = new() { IsHitTestVisible = false, IsVisible = false };
 
-    public Tail()
+    public FeatherView()
     {
         Children.AddRange([ground, feathers, eye, callout]);
         feathers.Picked += (w, at) =>

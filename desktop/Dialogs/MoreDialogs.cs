@@ -16,11 +16,11 @@ static class FindDialog
             sheet.Close();
             if (found.Count == 0)
             {
-                Sheet.Say(from, "Nothing new", session.Catalog?.Hosts.Count == 0 ? "Add a machine first: the agent looks for services on the machines you have." : "No service was found that isn't on your list already.");
+                Sheet.Say(from, "Nothing new", "No service was found that isn't on your list already.");
                 return;
             }
             var hosts = session.Catalog!.Hosts.ToDictionary(h => h.Id, h => h.Name);
-            var boxes = found.Select(s => new CheckBox { IsChecked = true, Tag = s, Content = Ui.Row(10, Ui.Label(s.Name, "", Palette.Ink), Ui.Label($"{hosts.GetValueOrDefault(s.Host)}, port {s.Port}", "muted small")) }).ToList();
+            var boxes = found.Select(s => new CheckBox { IsChecked = true, Tag = s, Content = Ui.Row(10, Ui.Label(s.Name, "", Palette.Ink), Ui.Label($"{hosts.GetValueOrDefault(s.Host) ?? s.Host[(s.Host.IndexOf(':', StringComparison.Ordinal) + 1)..]}, port {s.Port}", "muted small")) }).ToList();
             Sheet.Open(from, "Found " + Text.Count(found.Count, "service"), Ui.Column(4, [.. boxes]), "Add them", async () =>
             {
                 foreach (var s in boxes.Where(b => b.IsChecked == true).Select(b => (FoundService)b.Tag!))
@@ -47,7 +47,7 @@ static class KeysDialog
             return box;
         }).ToList();
         Sheet.Open(from, "Fetch API keys", Ui.Column(14,
-            Ui.Label("The agent signs in to the services you tick with this name and password and saves the keys it gets, so check that their addresses are right. The password is not kept.", "muted", wrap: true),
+            Ui.Label("The agent signs in to the services you tick with this name and password and saves the keys it gets, so check that their addresses are right. AdGuard Home and Navidrome have no key of their own, so the agent keeps the name and password for those, encrypted. For the others the password is not kept.", "muted", wrap: true),
             Ui.Field("User name", user), Ui.Field("Password", password), Ui.Column(4, [.. boxes])), "Fetch", async () =>
         {
             var results = (await session.Client.Do(HttpMethod.Post, "/v1/keys/fetch", new FetchKeys((user.Text ?? "").Trim(), password.Text ?? "", [.. boxes.Where(b => b.IsChecked == true).Select(b => (string)b.Tag!)]), Json.Default.FetchKeys, Json.Default.KeyResults)).Results ?? [];

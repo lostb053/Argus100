@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lostb053/Argus100/agent/internal/access"
@@ -16,6 +19,7 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/fix"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/missing"
+	"github.com/lostb053/Argus100/agent/internal/pairing"
 	"github.com/lostb053/Argus100/agent/internal/pause"
 	"github.com/lostb053/Argus100/agent/internal/services"
 	"github.com/lostb053/Argus100/agent/internal/sshaccess"
@@ -119,7 +123,8 @@ const (
 // and to manage:
 //
 //	GET    /v1/manage             service types and settings
-//	PUT    /v1/services/{id}      add or change; DELETE removes
+//	PUT    /v1/services/{id}      add or change; DELETE removes. The host "machine:NAME"
+//	                              is a machine that the agent reads
 //	PUT    /v1/hosts/{id}         add or change; DELETE removes
 //	PUT    /v1/order              the order of hosts and services, by ID
 //	POST   /v1/services/discover  look for services at their usual ports
@@ -168,7 +173,7 @@ func (s Services) register(mux *http.ServeMux, g gate) {
 	})
 	local("POST /v1/services/discover", func(w http.ResponseWriter, r *http.Request) {
 		slow(w)
-		found := s.Monitor.Discover(r.Context())
+		found := s.Monitor.Discover(r.Context(), s.newHosts())
 		if found == nil {
 			found = []services.Service{}
 		}
@@ -233,15 +238,40 @@ func (s Services) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hosts, terminals := services.Terminals(l.Hosts, s.Logins)
+	var machines []pause.Machine
+	if who(r).manages() {
+		machines = s.machines(l.Hosts)
+	}
 	writeJSON(w, http.StatusOK, struct {
 		*services.List
 		// TerminalHosts are the hosts of SSH that are not among Hosts, so the
 		// page doesn't offer to edit them.
 		TerminalHosts []services.Host     `json:"terminalHosts"`
 		SSH           []services.Terminal `json:"ssh"`
+		// Machines are those the agent reads, for whoever may add services to them.
+		Machines []pause.Machine `json:"machines,omitempty"`
 		// CanManage tells the page whether to offer changes.
 		CanManage bool `json:"canManage"`
-	}{l, hosts[len(l.Hosts):], terminals, who(r).manages()})
+	}{l, hosts[len(l.Hosts):], terminals, machines, who(r).manages()})
+}
+
+// machines lists what the agent reads, with the addresses that services on it
+// would be found at.
+func (s Services) machines(hosts []services.Host) []pause.Machine {
+	all := s.Pauses.Machines(hosts)
+	for i := range all {
+		if !all[i].Local {
+			continue
+		}
+		own, _ := pairing.Addresses([]string{":0"})
+		if len(own) == 0 {
+			own = []pairing.Address{{Address: "localhost"}}
+		}
+		for n, a := range own {
+			all[i].Addresses = append(all[i].Addresses, services.Address{Label: a.Label, Address: a.Address, Priority: n + 1})
+		}
+	}
+	return all
 }
 
 func (s Services) keys(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +302,48 @@ func (s Services) putService(w http.ResponseWriter, r *http.Request) {
 	if in.APIKey != nil {
 		in.Service.APIKey = *in.APIKey
 	}
-	s.done(w, s.Store.PutService(in.Service, in.APIKey == nil))
+	undo, err := s.settle(&in.Service)
+	if err == nil {
+		if err = s.Store.PutService(in.Service, in.APIKey == nil); err != nil {
+			undo()
+		}
+	}
+	s.done(w, err)
+}
+
+// newHosts are the machines that the agent reads and no service was put on yet.
+func (s Services) newHosts() []services.Host {
+	var out []services.Host
+	for _, m := range s.machines(s.Store.Hosts()) {
+		if m.Host == "" {
+			out = append(out, services.Host{ID: services.MachinePrefix + m.Name, Name: m.Name, Addresses: m.Addresses})
+		}
+	}
+	return out
+}
+
+// settle makes the host for a service on a machine that has none yet, so that
+// nobody has to enter the same machine twice. undo takes it away again.
+func (s Services) settle(v *services.Service) (undo func(), err error) {
+	undo = func() {}
+	name, ok := strings.CutPrefix(v.Host, services.MachinePrefix)
+	if !ok {
+		return undo, nil
+	}
+	all := s.machines(s.Store.Hosts())
+	i := slices.IndexFunc(all, func(m pause.Machine) bool { return strings.EqualFold(m.Name, name) })
+	if i < 0 {
+		return undo, fmt.Errorf("there is no machine %q", name)
+	}
+	if v.Host = all[i].Host; v.Host != "" {
+		return undo, nil
+	}
+	h := services.Host{ID: strings.ToLower(rand.Text()[:10]), Name: all[i].Name, Addresses: all[i].Addresses}
+	if err := s.Store.PutHost(h); err != nil {
+		return undo, err
+	}
+	v.Host = h.ID
+	return func() { _ = s.Store.DeleteHost(h.ID) }, nil
 }
 
 func (s Services) putHost(w http.ResponseWriter, r *http.Request) {

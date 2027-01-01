@@ -5,7 +5,6 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Argus.Desktop;
@@ -170,76 +169,10 @@ public static class Ui
     }
 }
 
-/// <summary>
-/// A horizontal StackPanel that stays within its width. The plain one lets its children be
-/// as wide as they like, so that a long text runs under whatever comes next to it.
-/// </summary>
-sealed class Line : StackPanel
-{
-    const double Least = 24;
-
-    public Line() => Orientation = Orientation.Horizontal;
-
-    protected override Type StyleKeyOverride => typeof(StackPanel);
-
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        var size = base.MeasureOverride(availableSize);
-        var over = size.Width - availableSize.Width;
-        if (!(over > 0.5)) return size;
-        // Only texts give way, the longest first. Buttons, badges and signs stay whole.
-        foreach (var c in Children.Where(c => c.IsVisible && c is TextBlock or Panel).OrderByDescending(c => c.DesiredSize.Width).ToList())
-        {
-            var was = c.DesiredSize.Width;
-            c.Measure(availableSize.WithWidth(Math.Max(Least, was - over)));
-            over -= was - c.DesiredSize.Width;
-            if (over <= 0.5) break;
-        }
-        return new Size(availableSize.Width + Math.Max(0, over), Children.Where(c => c.IsVisible).Max(c => c.DesiredSize.Height));
-    }
-}
-
-/// <summary>Files of this computer, chosen in the dialog of Windows.</summary>
-public static class Files
-{
-    public static async Task<List<string>> Pick(Visual from, string title, bool several, params string[] endings)
-    {
-        if (TopLevel.GetTopLevel(from)?.StorageProvider is not { CanOpen: true } files) return [];
-        List<FilePickerFileType> kinds = endings.Length == 0 ? [] : [new(title) { Patterns = endings }];
-        var chosen = await files.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = several, FileTypeFilter = [.. kinds, FilePickerFileTypes.All] });
-        return [.. chosen.Select(f => f.TryGetLocalPath()).OfType<string>()];
-    }
-}
-
 /// <summary>A card with a class of its own. It is styled like any other.</summary>
 public abstract class Card : Border
 {
     protected override Type StyleKeyOverride => typeof(Border);
 
     protected Card() => Classes.Add("card");
-}
-
-/// <summary>Icons drawn like those of Lucide (lucide.dev, ISC licence), 24 by 24.</summary>
-public static class Icons
-{
-    public const string
-        Overview = "M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z",
-        Machines = "M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM6 6h.01M6 18h.01",
-        Services = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zM12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20",
-        Reliability = "M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.3a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.3 8.3A2 2 0 0 1 4.5 12H2",
-        Phone = "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01",
-        Settings = "M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4",
-        Play = "M6 4.5v15a1 1 0 0 0 1.5.9l12.5-7.5a1 1 0 0 0 0-1.8L7.5 3.6a1 1 0 0 0-1.5.9z", Pause = "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
-        Checks = "M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.7 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2l4-4",
-        Again = "M3 12a9 9 0 0 1 9-9a9.8 9.8 0 0 1 6.7 2.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9a9.8 9.8 0 0 1-6.7-2.7L3 16M8 16H3v5",
-        Add = "M5 12h14M12 5v14", Search = "M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM21 21l-4.3-4.3", Out = "M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
-        Edit = "M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5zM15 5l4 4",
-        Up = "M5 12l7-7l7 7M12 19V5", Down = "M12 5v14M19 12l-7 7l-7-7", Close = "M18 6L6 18M6 6l12 12",
-        Key = "M15.5 7.5l2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4M21 2l-9.6 9.6M7.5 10a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z",
-        Copy = "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2",
-        Stop = "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
-        Log = "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8",
-        Container = "M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7zM3.3 7L12 12l8.7-5M12 22V12",
-        Program = "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM2 9h20M6 6.5h.01M9 6.5h.01",
-        Find = "M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z";
 }
