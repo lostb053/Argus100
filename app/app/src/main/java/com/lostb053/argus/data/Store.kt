@@ -93,7 +93,7 @@ class Store(private val context: Context) {
             val o = JSONObject(raw)
             o.keys().asSequence().associateWith { o.getBoolean(it) }
         } catch (e: JSONException) {
-            android.util.Log.w("Argus", "last states are unreadable", e)
+            android.util.Log.w(LOG, "last states are unreadable", e)
             // Only used to detect changes: a bad copy just means one round without change alerts.
             emptyMap()
         }
@@ -111,7 +111,7 @@ class Store(private val context: Context) {
             val o = JSONObject(raw)
             o.keys().asSequence().associateWith { o.getString(it) }
         } catch (e: JSONException) {
-            android.util.Log.w("Argus", "last problems are unreadable", e)
+            android.util.Log.w(LOG, "last problems are unreadable", e)
             emptyMap() // then they are said once more
         }
     }
@@ -207,6 +207,7 @@ class Store(private val context: Context) {
     private fun hasOldStore() = context.getSharedPreferences(OLD_STORE, Context.MODE_PRIVATE).all.isNotEmpty()
 
     private companion object {
+        const val LOG = "Argus"
         const val KEY_CONFIG = "config"
         const val KEY_HOMES = "homes"
         const val KEY_HEALTH = "last_health"
@@ -225,7 +226,7 @@ class Store(private val context: Context) {
         fun openEncrypted(context: Context): Vault? = try {
             Vault.open(context.getSharedPreferences("argus_vault", Context.MODE_PRIVATE))
         } catch (e: Exception) { // skipcq: KT-W1009, KT-W1005
-            android.util.Log.w("Argus", "Secure storage unavailable", e)
+            android.util.Log.w(LOG, "Secure storage unavailable", e)
             null
         }
     }

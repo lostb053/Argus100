@@ -242,7 +242,7 @@ object BrowserTabs {
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                 (app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
                 Toast.makeText(app, "Downloading $name", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
+            } catch (e: Exception) { // A page can name anything to download, and every refusal is shown. skipcq: KT-W1009
                 Toast.makeText(app, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }

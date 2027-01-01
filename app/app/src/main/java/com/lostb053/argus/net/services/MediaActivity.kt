@@ -34,6 +34,8 @@ data class NowData(
 }
 
 object Activity {
+    private const val TITLE = "title"
+
     suspend fun fetch(cfg: Config, status: Map<String, ServiceStatus>): NowData = withContext(Dispatchers.IO) {
         val relevant = setOf(ServiceType.SABNZBD, ServiceType.SONARR, ServiceType.RADARR, ServiceType.JELLYFIN)
         val needsKey = cfg.services.filter { it.type in relevant && !KeyFetcher.usable(it.apiKey) }.map { it.name }
@@ -144,10 +146,10 @@ object Activity {
             val e = a.getJSONObject(i)
             val at = e.optString("airDateUtc").takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return@mapNotNull null
             if (at.isBefore(now) || e.optBoolean("hasFile")) return@mapNotNull null
-            val series = e.optJSONObject("series")?.optString("title").orEmpty()
+            val series = e.optJSONObject("series")?.optString(TITLE).orEmpty()
             NowItem(
-                title = series.ifBlank { e.optString("title") },
-                subtitle = "S%02dE%02d · %s".format(e.optInt("seasonNumber"), e.optInt("episodeNumber"), e.optString("title")),
+                title = series.ifBlank { e.optString(TITLE) },
+                subtitle = "S%02dE%02d · %s".format(e.optInt("seasonNumber"), e.optInt("episodeNumber"), e.optString(TITLE)),
                 tag = whenText(at),
                 serviceId = id,
                 sortKey = at.toEpochMilli(),
@@ -167,7 +169,7 @@ object Activity {
                 .mapNotNull { (f, label) -> m.optString(f).takeIf { it.isNotBlank() }?.let { s -> runCatching { label to Instant.parse(s) }.getOrNull() } }
                 .firstOrNull { it.second.isAfter(start) && it.second.isBefore(end) } ?: return@mapNotNull null
             NowItem(
-                title = m.optString("title"),
+                title = m.optString(TITLE),
                 subtitle = "${m.optInt("year")} · $kind release",
                 tag = whenText(at),
                 serviceId = id,

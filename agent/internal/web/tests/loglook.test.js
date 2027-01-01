@@ -1,5 +1,7 @@
 "use strict";
 
+/* eslint-env node */
+
 // Run with: node --test agent/internal/web/tests/*.test.js
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -15,7 +17,7 @@ const samples = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../../tes
 
 for (const { line, parts } of samples) {
   test(`taken apart: ${line || "an empty line"}`, () => {
-    const kinds = [...page.logKinds(line)];
+    const kinds = Array.from(page.logKinds(line));
     const found = [];
     kinds.forEach((kind, i) => {
       if (!kind) return;

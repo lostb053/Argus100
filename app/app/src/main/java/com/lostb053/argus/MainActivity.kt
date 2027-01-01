@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ArgusTheme {
                 CompositionLocalProvider(LocalLock provides lock) {
-                    val screen = rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: "dashboard") } // kept while it is locked
+                    val screen = rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: DASHBOARD) } // kept while it is locked
                     if (vm.guard.open) Screens(screen) else Locked("Show that this is your phone") { }
                 }
             }
@@ -96,37 +96,29 @@ class MainActivity : ComponentActivity() {
                 requestedScreen.value = null
             }
         }
-        val termTabs by Sessions.tabs.collectAsState()
         val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
         fun go(s: String) {
             screen = s
             scope.launch { drawer.close() }
         }
         AskOnceNeeded()
-        BackHandler(enabled = screen != "dashboard") { screen = "dashboard" }
+        BackHandler(enabled = screen != DASHBOARD) { screen = DASHBOARD }
         ModalNavigationDrawer(
             drawerState = drawer,
-            gesturesEnabled = drawer.isOpen || screen == "dashboard" || screen == "settings",
+            gesturesEnabled = drawer.isOpen || screen == DASHBOARD || screen == SETTINGS,
             drawerContent = {
                 ModalDrawerSheet {
                     Text("Argus", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
                     listOf(
-                        Triple("dashboard", "Overview", Icons.Filled.Home),
-                        Triple("browse", "Browse", Icons.Filled.Search),
-                        Triple("terminals", "Terminals", Icons.Filled.PlayArrow),
-                        Triple("settings", "Settings", Icons.Filled.Settings),
+                        Triple(DASHBOARD, "Overview", Icons.Filled.Home),
+                        Triple(BROWSE, "Browse", Icons.Filled.Search),
+                        Triple(TERMINALS, "Terminals", Icons.Filled.PlayArrow),
+                        Triple(SETTINGS, "Settings", Icons.Filled.Settings),
                     ).forEach { (id, label, icon) ->
                         NavigationDrawerItem(
                             label = { Text(label) },
                             icon = { Icon(icon, null) },
-                            badge = {
-                                val n = when (id) {
-                                    "browse" -> BrowserTabs.tabs.count { !it.isEmpty }
-                                    "terminals" -> termTabs.size
-                                    else -> 0
-                                }
-                                if (n > 0) Text("$n")
-                            },
+                            badge = { Count(id) },
                             selected = screen == id,
                             onClick = { go(id) },
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -136,26 +128,38 @@ class MainActivity : ComponentActivity() {
             },
         ) {
             when (screen) {
-                "settings" -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
-                "terminals" -> if (vm.guard.shell) {
+                SETTINGS -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
+                TERMINALS -> if (vm.guard.shell) {
                     TerminalsScreen(vm, openDrawer = openDrawer)
                 } else {
                     Locked("To use the terminals") { vm.guard.enterShell() }
                 }
-                "browse" -> BrowseScreen(vm, openDrawer = openDrawer)
+                BROWSE -> BrowseScreen(vm, openDrawer = openDrawer)
                 else -> DashboardScreen(
                     vm,
                     openDrawer = openDrawer,
                     onOpenInTab = { url ->
                         BrowserTabs.restore(this@MainActivity)
                         BrowserTabs.openUrl(this@MainActivity, url, vm.addresses())
-                        screen = "browse"
+                        screen = BROWSE
                     },
-                    onTerminals = { screen = "terminals" },
-                    onSettings = { screen = "settings" },
+                    onTerminals = { screen = TERMINALS },
+                    onSettings = { screen = SETTINGS },
                 )
             }
         }
+    }
+
+    /** How many tabs or terminals are open. */
+    @Composable
+    private fun Count(screen: String) {
+        val terminals by Sessions.tabs.collectAsState()
+        val n = when (screen) {
+            BROWSE -> BrowserTabs.tabs.count { !it.isEmpty }
+            TERMINALS -> terminals.size
+            else -> 0
+        }
+        if (n > 0) Text("$n")
     }
 
     private val requestedScreen = mutableStateOf<String?>(null)
@@ -212,5 +216,13 @@ class MainActivity : ComponentActivity() {
         val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         asked += missing
         if (missing.isNotEmpty()) networkPermissions.launch(missing.toTypedArray())
+    }
+
+    private companion object {
+        // The screens, as an intent names them too.
+        const val DASHBOARD = "dashboard"
+        const val BROWSE = "browse"
+        const val TERMINALS = "terminals"
+        const val SETTINGS = "settings"
     }
 }

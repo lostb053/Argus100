@@ -57,10 +57,12 @@ data class PairingCode(
         val o = JSONObject(answer.orEmpty())
         if (status !in 200..299) return null to o.optString("error").ifBlank { "the agent answered HTTP $status" }
         val secret = Base64.getUrlEncoder().withoutPadding().encodeToString(Base64.getDecoder().decode(o.getString("secret")))
-        return Login(Pin.join(o.getString("token"), fingerprint), secret) to ""
+        return Login(Pin.join(o.getString(TOKEN), fingerprint), secret) to ""
     }
 
     companion object {
+        private const val TOKEN = "token"
+
         private val ADDRESS = Regex("[A-Za-z0-9.:_-]+")
         private const val MAX_PORT = 65_535
 
@@ -85,7 +87,7 @@ data class PairingCode(
             if (port !in 1..MAX_PORT || addresses.isEmpty()) return null
             val name = one("name").ifBlank { "Argus Agent" }
             return when {
-                one("v") == "1" && one("token").isNotBlank() -> PairingCode(name, port, addresses, "", "", Login(one("token"), one("secret")))
+                one("v") == "1" && one(TOKEN).isNotBlank() -> PairingCode(name, port, addresses, "", "", Login(one(TOKEN), one("secret")))
                 one("v") == "2" && one("code").isNotBlank() && Pin.split(Pin.join("", one("fp"))).second != null -> PairingCode(
                     name,
                     port,

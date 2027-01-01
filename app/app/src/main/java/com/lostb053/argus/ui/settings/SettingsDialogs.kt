@@ -72,103 +72,112 @@ import com.lostb053.argus.ui.common.Tok
 import com.lostb053.argus.ui.services.where
 import java.io.IOException
 
+private const val MACHINE = "Machine"
+
 @Composable
 internal fun EditDialogs(vm: MainViewModel, cfg: Config, ui: SettingsUi, onNeedWifiName: () -> Unit) {
-    ui.editHost?.let { h ->
-        HostDialog(
-            h,
-            onDismiss = { ui.editHost = null },
-            onDelete = {
-                ui.editHost = null
-                if (cfg.host(h.id) != null) ui.removing = removalOf(h, vm)
-            },
-            onSave = { nh ->
-                ui.save(
-                    vm,
-                    cfg.copy(hosts = cfg.hosts.upsert(nh) { it.id }),
-                    if (AgentServices.newAddress(h, nh)) cfg.services.filter { it.hostId == h.id } else emptyList(),
-                )
-                ui.editHost = null
-                if (nh.addresses.any { it.ssid.isNotBlank() }) onNeedWifiName()
-            },
-        )
-    }
-    ui.editService?.let { s ->
-        ServiceDialog(
-            s,
-            cfg,
-            onDismiss = { ui.editService = null },
-            onDelete = {
-                ui.editService = null
-                val brings = vm.servicesFrom(s.id)
-                if (cfg.services.any {
-                        it.id == s.id
-                    }
-                ) {
-                    ui.removing =
-                        Removal(
-                            s.name,
-                            "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
-                            alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } },
-                        )
-                }
-            },
-            onSave = {
-                val moved = it.apiKey == s.apiKey && (it.hostId != s.hostId || it.port != s.port || it.scheme != s.scheme)
-                ui.save(vm, cfg.copy(services = cfg.services.upsert(it) { x -> x.id }), if (moved) listOf(it) else emptyList())
-                ui.editService = null
-            },
-        )
-    }
+    ui.editHost?.let { EditHost(vm, cfg, ui, it, onNeedWifiName) }
+    ui.editService?.let { EditService(vm, cfg, ui, it) }
+    ui.editSsh?.let { EditTerminal(vm, cfg, ui, it) }
     ui.removing?.let { RemovalDialog(it) { ui.removing = null } }
-    ui.moving?.let { m ->
-        val keys = if (m.services.size == 1) "key" else "keys"
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Send the saved $keys there?") },
-            text = {
-                Text(
-                    "The address has changed. From the next look on, the $keys of ${m.services.joinToString { it.name }} would go to the new one. Is it still the same server?",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    ui.moving = null
-                    m.with()
-                }) { Text("Yes, send") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    ui.moving = null
-                    m.without()
-                }) { Text("No, remove the $keys") }
-            },
-        )
-    }
-    ui.editSsh?.let { t ->
-        SshDialog(
-            t,
-            cfg,
-            onDismiss = { ui.editSsh = null },
-            onDelete = {
-                ui.editSsh = null
-                if (cfg.ssh.any {
-                        it.id == t.id
-                    }
-                ) {
-                    ui.removing = Removal(
-                        t.name,
-                        "Its login is removed from this phone. The server itself stays as it is, and so do keys that it knows.",
-                        alone = { vm.config.value.let { c -> vm.update(c.copy(ssh = c.ssh.filter { it.id != t.id })) } },
+    ui.moving?.let { MovedDialog(ui, it) }
+}
+
+@Composable
+private fun EditHost(vm: MainViewModel, cfg: Config, ui: SettingsUi, h: Host, onNeedWifiName: () -> Unit) {
+    HostDialog(
+        h,
+        onDismiss = { ui.editHost = null },
+        onDelete = {
+            ui.editHost = null
+            if (cfg.host(h.id) != null) ui.removing = removalOf(h, vm)
+        },
+        onSave = { nh ->
+            ui.save(
+                vm,
+                cfg.copy(hosts = cfg.hosts.upsert(nh) { it.id }),
+                if (AgentServices.newAddress(h, nh)) cfg.services.filter { it.hostId == h.id } else emptyList(),
+            )
+            ui.editHost = null
+            if (nh.addresses.any { it.ssid.isNotBlank() }) onNeedWifiName()
+        },
+    )
+}
+
+@Composable
+private fun EditService(vm: MainViewModel, cfg: Config, ui: SettingsUi, s: Service) {
+    ServiceDialog(
+        s,
+        cfg,
+        onDismiss = { ui.editService = null },
+        onDelete = {
+            ui.editService = null
+            val brings = vm.servicesFrom(s.id)
+            if (cfg.services.any { it.id == s.id }) {
+                ui.removing =
+                    Removal(
+                        s.name,
+                        "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
+                        alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } },
                     )
-                }
-            },
-            onSave = {
-                vm.update(cfg.copy(ssh = cfg.ssh.upsert(it) { x -> x.id }))
-                ui.editSsh = null
-            },
-        )
-    }
+            }
+        },
+        onSave = {
+            val moved = it.apiKey == s.apiKey && (it.hostId != s.hostId || it.port != s.port || it.scheme != s.scheme)
+            ui.save(vm, cfg.copy(services = cfg.services.upsert(it) { x -> x.id }), if (moved) listOf(it) else emptyList())
+            ui.editService = null
+        },
+    )
+}
+
+@Composable
+private fun EditTerminal(vm: MainViewModel, cfg: Config, ui: SettingsUi, t: SshTarget) {
+    SshDialog(
+        t,
+        cfg,
+        onDismiss = { ui.editSsh = null },
+        onDelete = {
+            ui.editSsh = null
+            if (cfg.ssh.any { it.id == t.id }) {
+                ui.removing = Removal(
+                    t.name,
+                    "Its login is removed from this phone. The server itself stays as it is, and so do keys that it knows.",
+                    alone = { vm.config.value.let { c -> vm.update(c.copy(ssh = c.ssh.filter { it.id != t.id })) } },
+                )
+            }
+        },
+        onSave = {
+            vm.update(cfg.copy(ssh = cfg.ssh.upsert(it) { x -> x.id }))
+            ui.editSsh = null
+        },
+    )
+}
+
+/** Asks whether saved keys may go to an address that changed. */
+@Composable
+private fun MovedDialog(ui: SettingsUi, m: NewHome) {
+    val keys = if (m.services.size == 1) "key" else "keys"
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Send the saved $keys there?") },
+        text = {
+            Text(
+                "The address has changed. From the next look on, the $keys of ${m.services.joinToString { it.name }} would go to the new one. Is it still the same server?",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                ui.moving = null
+                m.with()
+            }) { Text("Yes, send") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                ui.moving = null
+                m.without()
+            }) { Text("No, remove the $keys") }
+        },
+    )
 }
 
 private fun removalOf(h: Host, vm: MainViewModel): Removal {
@@ -430,9 +439,9 @@ internal fun named(name: String, instead: String?, kind: String): String = name.
 private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Host) -> Unit) {
     var name by remember { mutableStateOf(h.name) }
     val addrs = remember { h.addresses.toMutableStateList() }
-    EditDialog("Machine", onDismiss, onDelete, onSave = {
+    EditDialog(MACHINE, onDismiss, onDelete, onSave = {
         val known = addrs.filter { it.address.isNotBlank() }
-        onSave(h.copy(name = named(name, known.firstOrNull()?.address, "Machine"), addresses = known))
+        onSave(h.copy(name = named(name, known.firstOrNull()?.address, MACHINE), addresses = known))
     }) {
         Field("Name", name) { name = it }
         addrs.forEachIndexed { i, a ->
@@ -481,7 +490,7 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
     }) {
         Field("Name", name) { name = it }
         Picker("Type", ServiceType.entries, type, { it.label }) { type = it }
-        Picker("Machine", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
+        Picker(MACHINE, cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
         Picker("Scheme", listOf("http", "https"), scheme, { it }) { scheme = it }
         Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
         Field("Base path (optional, e.g. /sonarr)", path) { path = it }
@@ -531,7 +540,7 @@ private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete
         )
     }) {
         Field("Name", name) { name = it }
-        Picker("Machine", cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
+        Picker(MACHINE, cfg.hosts, cfg.host(hostId), { it.name }) { hostId = it.id }
         Field("Port", port, number = true) { port = it.filter(Char::isDigit) }
         Field("Username", user) { user = it }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -612,7 +621,7 @@ internal fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val known = vm.config.collectAsState().value.let { c -> c.services.filter { it.type in KeyFetcher.supported }.map { it to c.host(it.hostId) } }
     val picked = remember { known.filter { (s, _) -> !KeyFetcher.usable(s.apiKey) }.map { it.first.id }.toMutableStateList() }
     var running by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<com.lostb053.argus.net.services.KeyFetcher.Result>?>(null) }
+    var results by remember { mutableStateOf<List<KeyFetcher.Result>?>(null) }
     AlertDialog(
         onDismissRequest = { if (!running) onDismiss() },
         title = { Text("Fetch API keys") },
@@ -629,31 +638,11 @@ internal fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     Field("Password", pass, secret = true) { pass = it }
                     if (known.isEmpty()) Text("None of the services on this phone has a key to read.")
                     known.forEach { (s, h) ->
-                        val on = s.id in picked
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(on, enabled = !running, role = Role.Checkbox) { if (it) picked += s.id else picked -= s.id },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(on, null, Modifier.padding(8.dp))
-                            Column {
-                                Text(s.name, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "${s.scheme}://${h?.let(::hostAddresses) ?: "?"}:${s.port}" + if (KeyFetcher.usable(s.apiKey)) ", has a key" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Tok.InkSubtle,
-                                )
-                            }
-                        }
+                        KeyRow(s, h, s.id in picked, enabled = !running) { if (it) picked += s.id else picked -= s.id }
                     }
                     if (running) Text("Working…", color = Tok.Sky)
                 } else {
-                    r.forEach { res ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (res.key != null) "✓" else "✕", color = if (res.key != null) Online else Offline, modifier = Modifier.width(22.dp))
-                            Text(res.service.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text(res.message, style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
-                        }
-                    }
+                    r.forEach { FetchedRow(it) }
                 }
             }
         },
@@ -672,4 +661,30 @@ internal fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         },
         dismissButton = { if (results == null) TextButton(enabled = !running, onClick = onDismiss) { Text(CANCEL) } },
     )
+}
+
+/** A service whose key can be read, to tick. */
+@Composable
+private fun KeyRow(s: Service, h: Host?, on: Boolean, enabled: Boolean, onTick: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(on, enabled, role = Role.Checkbox, onValueChange = onTick), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(on, null, Modifier.padding(8.dp))
+        Column {
+            Text(s.name, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${s.scheme}://${h?.let(::hostAddresses) ?: "?"}:${s.port}" + if (KeyFetcher.usable(s.apiKey)) ", has a key" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.InkSubtle,
+            )
+        }
+    }
+}
+
+/** How reading the key of one service went. */
+@Composable
+private fun FetchedRow(res: KeyFetcher.Result) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (res.key != null) "✓" else "✕", color = if (res.key != null) Online else Offline, modifier = Modifier.width(22.dp))
+        Text(res.service.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(res.message, style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle)
+    }
 }

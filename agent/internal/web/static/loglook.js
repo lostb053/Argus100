@@ -1,5 +1,7 @@
 "use strict";
 
+/* exported logKinds */
+
 // What the parts of a log line are, whatever program wrote it. The window does the
 // same in LogLook.cs, and the app in LogLook.kt. All three are tested with the lines
 // in testdata/log-lines.json.

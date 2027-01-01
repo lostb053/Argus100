@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,11 +76,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import com.lostb053.argus.browser.BrowserTabs
+import com.lostb053.argus.browser.WebTab
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.common.Panel
 import com.lostb053.argus.ui.common.Tok
 import com.lostb053.argus.ui.overview.colorOf
+
+private const val NEW_TAB = "New tab"
+private const val ADDRESS_HINT = "Address or service name"
+
+private fun nameOf(tab: WebTab): String = tab.title.value.ifBlank { if (tab.isEmpty) NEW_TAB else hostOf(tab.url.value) }
 
 @Composable
 fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
@@ -90,7 +97,6 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
     }
     val tab = BrowserTabs.current()
     var stripOpen by remember { mutableStateOf(true) }
-    var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
 
     var pendingFiles by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
@@ -117,52 +123,9 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, "Menu", tint = Tok.InkSubtle) }
                 if (editing && tab != null) {
-                    var text by remember(tab.id) { mutableStateOf(tab.url.value) }
-                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                    LaunchedEffect(Unit) { focus.requestFocus() }
-                    androidx.compose.foundation.text.BasicTextField(
-                        text, { text = it }, singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Tok.Ink),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Tok.Primary),
-                        modifier = Modifier.weight(1f).focusRequester(focus),
-                        decorationBox = { inner ->
-                            Box(
-                                Modifier.clip(RoundedCornerShape(8.dp)).background(Tok.Surface1).border(1.dp, Tok.HairlineStrong, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
-                                if (text.isEmpty()) Text("Address or service name", style = MaterialTheme.typography.bodyMedium, color = Tok.InkTertiary)
-                                inner()
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            resolveInput(vm, text)?.let { BrowserTabs.load(ctx, tab, it) }
-                            editing = false
-                        }),
-                    )
-                    IconButton(onClick = { editing = false }) { Icon(Icons.Filled.Close, "Cancel", tint = Tok.InkSubtle) }
+                    AddressField(vm, tab) { editing = false }
                 } else {
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Tok.Surface1).border(1.dp, Tok.Hairline, RoundedCornerShape(8.dp))
-                            .clickable { editing = true }.padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            tab?.title?.value?.ifBlank { null } ?: if (tab?.isEmpty != false) "Address or service name" else tab.url.value,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (tab?.isEmpty != false) Tok.InkTertiary else Tok.Ink,
-                        )
-                        if (tab != null && !tab.isEmpty) {
-                            Text(
-                                hostOf(tab.url.value),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
-                                color = Tok.InkSubtle,
-                            )
-                        }
-                    }
+                    AddressButton(tab) { editing = true }
                     Spacer(Modifier.width(6.dp))
                     Surface(
                         onClick = { stripOpen = !stripOpen },
@@ -176,46 +139,13 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                             Icon(if (stripOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, "Tabs", Modifier.size(18.dp))
                         }
                     }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Tok.InkSubtle) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Reload") },
-                            leadingIcon = { Icon(Icons.Filled.Refresh, null) },
-                            onClick = {
-                                menu = false
-                                tab?.webView?.reload()
-                            },
-                        )
-                        DropdownMenuItem(text = { Text("Forward") }, onClick = {
-                            menu = false
-                            tab?.webView?.goForward()
-                        })
-                        DropdownMenuItem(text = { Text("Open in Chrome / other app") }, onClick = {
-                            menu = false
-                            tab?.url?.value?.takeIf { it.isNotBlank() }?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) }
-                        })
-                        DropdownMenuItem(
-                            text = { Text(if (tab?.desktop?.value == true) "Mobile site" else "Desktop site") },
-                            onClick = {
-                                menu = false
-                                tab?.let { BrowserTabs.setDesktop(it, !it.desktop.value) }
-                            },
-                        )
-                        DropdownMenuItem(text = { Text("New tab") }, onClick = {
-                            menu = false
-                            BrowserTabs.newTab(ctx)
-                        })
-                        DropdownMenuItem(text = { Text("Close tab") }, onClick = {
-                            menu = false
-                            tab?.let { BrowserTabs.close(ctx, it.id) }
-                        })
-                    }
+                    PageMenu(tab)
                 }
             }
             // Collapsible tab strip
             AnimatedVisibility(stripOpen) {
                 TabStrip(
-                    items = BrowserTabs.tabs.map { TabItem(it.id, it.title.value.ifBlank { if (it.isEmpty) "New tab" else hostOf(it.url.value) }, null) },
+                    items = BrowserTabs.tabs.map { TabItem(it.id, nameOf(it), null) },
                     activeId = tab?.id,
                     onSelect = {
                         BrowserTabs.active.value = it
@@ -228,9 +158,7 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                     },
                 )
             }
-            if (tab != null &&
-                tab.progress.floatValue < 1f
-            ) {
+            if (tab != null && tab.progress.floatValue < 1f) {
                 LinearProgressIndicator(progress = { tab.progress.floatValue }, modifier = Modifier.fillMaxWidth().height(2.dp))
             }
 
@@ -303,6 +231,103 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                 }) { Text("Go back") }
             },
         )
+    }
+}
+
+/** Where the address is typed. */
+@Composable
+private fun RowScope.AddressField(vm: MainViewModel, tab: WebTab, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var text by remember(tab.id) { mutableStateOf(tab.url.value) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    androidx.compose.foundation.text.BasicTextField(
+        text, { text = it }, singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Tok.Ink),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Tok.Primary),
+        modifier = Modifier.weight(1f).focusRequester(focus),
+        decorationBox = { inner ->
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(Tok.Surface1).border(1.dp, Tok.HairlineStrong, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                if (text.isEmpty()) Text(ADDRESS_HINT, style = MaterialTheme.typography.bodyMedium, color = Tok.InkTertiary)
+                inner()
+            }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = {
+            resolveInput(vm, text)?.let { BrowserTabs.load(ctx, tab, it) }
+            onDone()
+        }),
+    )
+    IconButton(onClick = onDone) { Icon(Icons.Filled.Close, "Cancel", tint = Tok.InkSubtle) }
+}
+
+/** What the page is called and where it is. A tap edits the address. */
+@Composable
+private fun RowScope.AddressButton(tab: WebTab?, onEdit: () -> Unit) {
+    val empty = tab == null || tab.isEmpty
+    Column(
+        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Tok.Surface1).border(1.dp, Tok.Hairline, RoundedCornerShape(8.dp))
+            .clickable(onClick = onEdit).padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            tab?.title?.value?.ifBlank { null } ?: if (empty) ADDRESS_HINT else tab.url.value,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (empty) Tok.InkTertiary else Tok.Ink,
+        )
+        if (tab != null && !tab.isEmpty) {
+            Text(
+                hostOf(tab.url.value),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+                color = Tok.InkSubtle,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PageMenu(tab: WebTab?) {
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Tok.InkSubtle) }
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenuItem(
+            text = { Text("Reload") },
+            leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+            onClick = {
+                menu = false
+                tab?.webView?.reload()
+            },
+        )
+        DropdownMenuItem(text = { Text("Forward") }, onClick = {
+            menu = false
+            tab?.webView?.goForward()
+        })
+        DropdownMenuItem(text = { Text("Open in Chrome / other app") }, onClick = {
+            menu = false
+            tab?.url?.value?.takeIf { it.isNotBlank() }?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) }
+        })
+        DropdownMenuItem(
+            text = { Text(if (tab?.desktop?.value == true) "Mobile site" else "Desktop site") },
+            onClick = {
+                menu = false
+                tab?.let { BrowserTabs.setDesktop(it, !it.desktop.value) }
+            },
+        )
+        DropdownMenuItem(text = { Text(NEW_TAB) }, onClick = {
+            menu = false
+            BrowserTabs.newTab(ctx)
+        })
+        DropdownMenuItem(text = { Text("Close tab") }, onClick = {
+            menu = false
+            tab?.let { BrowserTabs.close(ctx, it.id) }
+        })
     }
 }
 
@@ -386,7 +411,7 @@ fun TabStrip(items: List<TabItem>, activeId: String?, onSelect: (String) -> Unit
                 contentColor = Tok.InkSubtle,
                 border = androidx.compose.foundation.BorderStroke(1.dp, Tok.Hairline),
             ) {
-                Icon(Icons.Filled.Add, "New tab", Modifier.padding(horizontal = 10.dp, vertical = 5.dp).size(18.dp))
+                Icon(Icons.Filled.Add, NEW_TAB, Modifier.padding(horizontal = 10.dp, vertical = 5.dp).size(18.dp))
             }
         }
     }

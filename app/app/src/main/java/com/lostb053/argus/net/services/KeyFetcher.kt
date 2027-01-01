@@ -75,47 +75,54 @@ object KeyFetcher {
             } else {
                 Result(s, key, "key saved")
             }
-        } catch (e: Exception) {
+        } catch (e: Exception) { // No connection, or an answer that isn't what it should be: both are shown. skipcq: KT-W1009
             Result(s, null, StatusChecker.words(e) ?: e.message?.take(80) ?: e.javaClass.simpleName)
         }
     }
 
+    private const val API_KEY = "apiKey"
+    private const val AUTHORIZATION = "Authorization"
     private val ARR_KEY = Regex("""apiKey["']?\s*[:=]\s*["']([A-Za-z0-9]{20,})["']""")
 
     /** Sonarr/Radarr/Prowlarr serve their key to the web UI in /initialize.json (v4+) or /initialize.js (older). */
     private fun arr(base: String, user: String, pass: String): String? {
         val jar = Jar()
         val c = client(jar)
-        fun tryRead(auth: String?): String? {
-            for (path in listOf("/initialize.json", "/initialize.js")) {
-                val b = Request.Builder().url(base + path)
-                if (auth != null) b.header("Authorization", auth)
-                val (code, body) = c.text(b.build())
-                if (code != 200) continue
-                val k = (if (body.trimStart().startsWith("{")) JSONObject(body).optString("apiKey") else null)
-                    ?.takeIf { it.isNotBlank() } ?: ARR_KEY.find(body)?.groupValues?.get(1)
-                if (k != null) return k
-            }
-            return null
-        }
-        tryRead(null)?.let { return it }
+        initialized(c, base, null)?.let { return it }
         if (user.isBlank()) return null
-        tryRead(Credentials.basic(user, pass))?.let { return it }
+        initialized(c, base, Credentials.basic(user, pass))?.let { return it }
         // Forms login sets a cookie, after which the UI endpoints work.
         c.text(
             Request.Builder().url("$base/login?returnUrl=%2F")
                 .post(FormBody.Builder().add("username", user).add("password", pass).add("rememberMe", "true").build()).build(),
         )
         if (jar.all.isEmpty()) lastNote.set("login rejected (no session cookie)")
-        tryRead(null)?.let { return it }
-        // Newer builds (Sonarr v5, Radarr 7) may leave the key out of initialize.json; the host settings API still returns it to a logged-in browser.
-        for (v in listOf("v3", "v1")) {
-            val (code, body) = c.text(Request.Builder().url("$base/api/$v/config/host").header("X-Requested-With", "XMLHttpRequest").build())
-            if (code == 200 && body.trimStart().startsWith("{")) JSONObject(body).optString("apiKey").takeIf { it.isNotBlank() }?.let { return it }
-            if (jar.all.isNotEmpty()) lastNote.set("logged in, but key not exposed (HTTP $code)")
+        initialized(c, base, null)?.let { return it }
+        return fromHostSettings(c, base, loggedIn = jar.all.isNotEmpty())
+    }
+
+    /** The key in what the web UI loads first. */
+    private fun initialized(c: OkHttpClient, base: String, auth: String?): String? {
+        for (path in listOf("/initialize.json", "/initialize.js")) {
+            val b = Request.Builder().url(base + path)
+            if (auth != null) b.header(AUTHORIZATION, auth)
+            val (code, body) = c.text(b.build())
+            if (code == 200) (keyIn(body) ?: ARR_KEY.find(body)?.groupValues?.get(1))?.let { return it }
         }
         return null
     }
+
+    /** Newer builds (Sonarr v5, Radarr 7) may leave the key out of initialize.json; the host settings API still returns it to a logged-in browser. */
+    private fun fromHostSettings(c: OkHttpClient, base: String, loggedIn: Boolean): String? {
+        for (v in listOf("v3", "v1")) {
+            val (code, body) = c.text(Request.Builder().url("$base/api/$v/config/host").header("X-Requested-With", "XMLHttpRequest").build())
+            if (code == 200) keyIn(body)?.let { return it }
+            if (loggedIn) lastNote.set("logged in, but key not exposed (HTTP $code)")
+        }
+        return null
+    }
+
+    private fun keyIn(body: String): String? = if (body.trimStart().startsWith("{")) JSONObject(body).optString(API_KEY).takeIf { it.isNotBlank() } else null
 
     /**
      * Prowlarr keeps the API key of every Sonarr/Radarr it syncs to. Returns keys by "port/path" of each app's base URL.
@@ -130,7 +137,7 @@ object KeyFetcher {
             val map = (0 until fields.length()).associate { fields.getJSONObject(it).let { f -> f.optString("name") to f.optString("value") } }
             val url = map["baseUrl"]?.toHttpUrlOrNull() ?: continue
             // Newer Prowlarr masks stored keys as "********"; those are useless.
-            val key = map["apiKey"]?.takeIf { usable(it) } ?: continue
+            val key = map[API_KEY]?.takeIf { usable(it) } ?: continue
             out["${url.port}${url.encodedPath.trimEnd('/')}"] = key
         }
         return out
@@ -182,13 +189,13 @@ object KeyFetcher {
         val hdr = """MediaBrowser Client="Argus", Device="Android", DeviceId="argus-app", Version="1""""
         val (code, body) = c.text(
             Request.Builder().url("$base/Users/AuthenticateByName")
-                .header("Authorization", hdr)
+                .header(AUTHORIZATION, hdr)
                 .post(JSONObject().put("Username", user).put("Pw", pass).toString().toByteArray().toRequestBody("application/json".toMediaType())).build(),
         )
         if (code != 200) return null
         val token = JSONObject(body).optString("AccessToken").ifBlank { return null }
         fun existing(): String? {
-            val (kc, kb) = c.text(Request.Builder().url("$base/Auth/Keys").header("Authorization", jellyfinAuth(token)).build())
+            val (kc, kb) = c.text(Request.Builder().url("$base/Auth/Keys").header(AUTHORIZATION, jellyfinAuth(token)).build())
             if (kc != 200) return null
             val items = JSONObject(kb).optJSONArray("Items") ?: return null
             return (0 until items.length()).map { items.getJSONObject(it) }
@@ -196,7 +203,7 @@ object KeyFetcher {
         }
         existing()?.let { return it }
         c.text(
-            Request.Builder().url("$base/Auth/Keys?app=Argus").header("Authorization", jellyfinAuth(token))
+            Request.Builder().url("$base/Auth/Keys?app=Argus").header(AUTHORIZATION, jellyfinAuth(token))
                 .post(ByteArray(0).toRequestBody(null)).build(),
         )
         return existing() ?: token
@@ -207,7 +214,7 @@ object KeyFetcher {
         if (user.isBlank()) return null
         val (code, _) = client(Jar()).text(
             Request.Builder().url("$base/control/status")
-                .header("Authorization", Credentials.basic(user, pass)).build(),
+                .header(AUTHORIZATION, Credentials.basic(user, pass)).build(),
         )
         return if (code == 200) "$user:$pass" else null
     }

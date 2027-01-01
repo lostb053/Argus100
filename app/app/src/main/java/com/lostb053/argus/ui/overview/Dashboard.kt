@@ -1,9 +1,11 @@
 package com.lostb053.argus.ui.overview
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -174,8 +176,6 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     @Composable
     fun Title(text: String, count: String?, key: String) = SectionTitle(text, count, key in cfg.folded, onHold = { arrangeParts = true }) { vm.fold(key) }
 
-    fun editService(s: Service) = vm.agentOf(s.id)?.let { agentToast(ctx, s.name, it) } ?: run { edit.editService = s }
-
     Scaffold(
         containerColor = Tok.Canvas,
         topBar = {
@@ -193,7 +193,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                 state = arrange.grid,
                 modifier = with(arrange) { Modifier.fillMaxSize().watchFinger() },
             ) {
-                asked?.let { id -> wide("network") { WhoseNetwork(id) { mine -> vm.answerNetwork(id, mine) } } }
+                networkSection(asked, vm::answerNetwork)
                 if (eyes.isNotEmpty()) {
                     wide("overview") {
                         Overview(eyes, away, fixing, vm, look) { e ->
@@ -209,7 +209,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
                     when (part) {
                         Part.NOW -> nowSection(now, folded, title) { id -> sheetFor = cfg.services.firstOrNull { it.id == id } }
                         Part.SERVICES -> serviceSections(cfg, status, { text, count, key -> Title(text, count, key) }) { s ->
-                            Arrangeable(arrange, s.orderKey, onHold = { editService(s) }) { drag ->
+                            Arrangeable(arrange, s.orderKey, onHold = { edit.open(s, vm, ctx) }) { drag ->
                                 ServiceCard(s.name, s.type.label, status[s.id], uptime[s.id], drag) { sheetFor = s }
                             }
                         }
@@ -238,57 +238,68 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
 
     EditDialogs(vm, own, edit) {}
     if (arrangeParts) ArrangeDialog(vm) { arrangeParts = false }
-
-    fun openOutside(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-    sheetFor?.let { s ->
-        ServiceSheet(
-            s, status[s.id], uptime[s.id], mend = {
-                FixService(s, eyes, fixing)
-            }, runs = {
-                HowItRuns(vm, s, fixing)
-                PausePart(vm, s, cfg.host(s.hostId)?.name)
-            }, onDismiss = { sheetFor = null },
-            onOpen = { url ->
-                sheetFor = null
-                onOpenInTab(url)
-            },
-            onOpenExternal = ::openOutside,
-            onAction = { a -> vm.runAction(s, a) { msg -> android.widget.Toast.makeText(ctx, "${s.name}: $msg", android.widget.Toast.LENGTH_SHORT).show() } },
-        )
+    Picked(vm, sheetFor, eyeFor, eyes, fixing, onOpenInTab) {
+        sheetFor = null
+        eyeFor = null
     }
+}
 
-    eyeFor?.let { e ->
-        val check = remember(e, checks) { checks.firstOrNull { it.key == e.key } }
-        AboutEye(
-            asItIs(e, eyes),
-            check,
-            hosts,
-            fixing,
-            onDismiss = { eyeFor = null },
-            onOpen = { url ->
-                eyeFor = null
-                onOpenInTab(url)
-            },
-            onOpenExternal = ::openOutside,
-        )
+private fun LazyGridScope.networkSection(asked: String?, onAnswer: (String, Boolean) -> Unit) {
+    if (asked != null) wide("network") { WhoseNetwork(asked) { mine -> onAnswer(asked, mine) } }
+}
+
+/** All about the service or the feather that was tapped. */
+@Composable
+private fun Picked(vm: MainViewModel, service: Service?, eye: Eye?, eyes: List<Eye>, fixing: FixState, onOpenInTab: (String) -> Unit, onDismiss: () -> Unit) {
+    val open = { url: String ->
+        onDismiss()
+        onOpenInTab(url)
     }
+    service?.let { PickedService(vm, it, eyes, fixing, onDismiss, open) }
+    eye?.let { AboutEye(vm, asItIs(it, eyes), fixing, onDismiss, open) }
+}
+
+/** Edits [s], unless it comes from an agent and is edited there. */
+private fun SettingsUi.open(s: Service, vm: MainViewModel, ctx: Context) {
+    val agent = vm.agentOf(s.id)
+    if (agent == null) editService = s else agentToast(ctx, s.name, agent)
+}
+
+/** Opens [url] outside of Argus. */
+private fun Context.openOutside(url: String) = startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+
+@Composable
+private fun PickedService(vm: MainViewModel, s: Service, eyes: List<Eye>, fixing: FixState, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
+    val cfg by vm.view.collectAsState()
+    val status by vm.status.collectAsState()
+    val uptime by vm.uptime.collectAsState()
+    val ctx = LocalContext.current
+    ServiceSheet(
+        s,
+        status[s.id],
+        uptime[s.id],
+        mend = { FixService(s, eyes, fixing) },
+        runs = {
+            HowItRuns(vm, s, fixing)
+            PausePart(vm, s, cfg.host(s.hostId)?.name)
+        },
+        onDismiss = onDismiss,
+        onOpen = onOpen,
+        onOpenExternal = ctx::openOutside,
+        onAction = { a -> vm.runAction(s, a) { msg -> Toast.makeText(ctx, "${s.name}: $msg", Toast.LENGTH_SHORT).show() } },
+    )
 }
 
 /** What is known about something that isn't a service. */
 @Composable
-private fun AboutEye(
-    e: Eye,
-    check: Check?,
-    hosts: List<Pair<String, HostHealth>>,
-    fixing: FixState,
-    onDismiss: () -> Unit,
-    onOpen: (String) -> Unit,
-    onOpenExternal: (String) -> Unit,
-) {
+private fun AboutEye(vm: MainViewModel, e: Eye, fixing: FixState, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
+    val cfg by vm.view.collectAsState()
+    val reports by vm.reports.collectAsState()
+    val check = reports.values.flatMap { it.checks }.firstOrNull { it.key == e.key }
     if (check != null) {
-        CheckSheet(check, onDismiss, onOpen, onOpenExternal)
+        CheckSheet(check, onDismiss, onOpen, LocalContext.current::openOutside)
     } else {
-        EyeSheet(e, hosts.firstOrNull { it.second.name == e.host }?.second, fixing, onDismiss)
+        EyeSheet(e, agentHosts(cfg, reports).firstOrNull { it.second.name == e.host }?.second, fixing, onDismiss)
     }
 }
 
