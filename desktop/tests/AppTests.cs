@@ -33,6 +33,8 @@ public sealed class AppTests
     static async Task<MainWindow> Open(FakeAgent agent)
     {
         Application.Current!.RequestedThemeVariant = Light ? ThemeVariant.Light : ThemeVariant.Dark;
+        // The size that a test before this one gave the window.
+        File.Delete(Path.Combine(AppContext.BaseDirectory, "..", "window.json"));
         var window = new MainWindow(new Session(agent.Client()));
         window.Show();
         await Until(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Version 1.3.0"));
@@ -976,11 +978,11 @@ public sealed class AppTests
         await Until(() => Says(w, "When it goes down"));
         over.AddRange(await Settled("service"));
         await Picture(w, "long-service" + (narrow ? "-narrow" : ""));
-        Assert.Empty(over);
+        Assert.True(over.Count == 0, string.Join("\n", over));
         w.Close();
     }
 
-    // Texts that end beyond where the next column begins.
+    // Texts that end beyond where the next column begins. A scroll bar lies over the page on purpose.
     static IEnumerable<string> Overlaps(MainWindow w, string where) =>
         from g in w.GetVisualDescendants().OfType<Grid>()
         where g.IsEffectivelyVisible && g.ColumnDefinitions.Count > 1 && g.Children.Count > 1
@@ -988,6 +990,7 @@ public sealed class AppTests
         from t in first.GetVisualDescendants().OfType<TextBlock>().Concat(first is TextBlock own ? [own] : [])
         where t.IsEffectivelyVisible
         from next in g.Children.Skip(1)
+        where next is not Avalonia.Controls.Primitives.ScrollBar
         where Grid.GetColumn(next) > Grid.GetColumn(first) && Grid.GetRow(next) == Grid.GetRow(first) && next.Bounds.Width > 0
         let end = t.TranslatePoint(new(t.Bounds.Width, 0), g)
         where end?.X > next.Bounds.X + 1
