@@ -14,7 +14,7 @@ sealed class ServicePanel : UserControl
     readonly Session session;
     readonly string id;
     readonly Avalonia.Controls.Shapes.Ellipse dot = Ui.Dot(Palette.InkTertiary, 9);
-    readonly TextBlock state = Ui.Label("", ""), about = Ui.Label("", "muted small"), uptime = Ui.Label("", "small", Palette.InkMuted);
+    readonly TextBlock state = Ui.Label("", "", wrap: true), about = Ui.Label("", "muted small", wrap: true), uptime = Ui.Label("", "small", Palette.InkMuted);
     readonly UptimeBar bar = new();
     readonly WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8 };
     readonly Button pause;
@@ -30,14 +30,15 @@ sealed class ServicePanel : UserControl
         this.id = id;
         said.IsVisible = false;
         AutomationProperties.SetLiveSetting(said, AutomationLiveSetting.Polite);
-        actionsPart = Ui.Column(8, Ui.Label("Ask it to", "section"), actions);
+        actionsPart = Ui.Column(8, Ui.Label("Actions", "section"), actions);
         actionsPart.IsVisible = false;
         pause = PauseDialog.Button(session, () => "service:" + id, () => Service?.Name ?? "it");
         var open = Ui.Button("Open", () => Ui.Browse(this, Url()), "primary", Icons.Out);
         AutomationProperties.SetName(open, "Open in the browser");
         open.IsVisible = Url().Length > 0;
         Content = Ui.Column(18,
-            Ui.Spread(Ui.Column(3, Ui.Row(9, dot, state), about), pause, Ui.Button("Logs", () => LogDialog.Open(this, session, id), icon: Icons.Log), open),
+            Ui.Column(3, Ui.Row(9, dot, state), about),
+            Ui.Row(8, open, Ui.Button("Logs", () => LogDialog.Open(this, session, id), icon: Icons.Log), pause),
             Ui.Column(6, bar, uptime),
             actionsPart,
             Ui.Column(10, runs, pulse, said));

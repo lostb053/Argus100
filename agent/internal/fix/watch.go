@@ -9,8 +9,8 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/services"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 const (
@@ -28,8 +28,8 @@ const (
 	updateFor = 30 * time.Second
 )
 
-// watched is how it goes with a service that starts again by itself.
-type watched struct {
+// autoRestart is how it goes with a service that starts again by itself.
+type autoRestart struct {
 	// armed means that it was well once, and nobody stopped it since.
 	armed bool
 	// handled is when someone last did something about it. What was seen before
@@ -64,7 +64,7 @@ func (f *Fixer) watch(ctx context.Context) {
 		}
 		w := f.watched[s.ID]
 		if w == nil {
-			w = &watched{}
+			w = &autoRestart{}
 			f.watched[s.ID] = w
 		}
 		if f.Paused(s.ID) {
@@ -86,7 +86,7 @@ const comesBack = 2 * time.Minute
 func (f *Fixer) loadArmed() error {
 	err := data.Setting(f.db, data.SettingArmed, &f.armed)
 	for _, id := range f.armed {
-		f.watched[id] = &watched{armed: true, next: f.now().Add(comesBack)}
+		f.watched[id] = &autoRestart{armed: true, next: f.now().Add(comesBack)}
 	}
 	return err
 }
@@ -112,7 +112,7 @@ func (f *Fixer) saveArmed() {
 
 // see takes in how a service is doing, and reports whether it is time to start
 // it again.
-func (w *watched) see(st services.Status, now time.Time) bool {
+func (w *autoRestart) see(st services.Status, now time.Time) bool {
 	if st.CheckedAt.Before(w.handled) || w.trying {
 		return false
 	}
@@ -131,7 +131,7 @@ func (w *watched) see(st services.Status, now time.Time) bool {
 }
 
 // again starts a service once more, or runs its fix.
-func (f *Fixer) again(ctx context.Context, id, name string, w *watched, own string) {
+func (f *Fixer) again(ctx context.Context, id, name string, w *autoRestart, own string) {
 	key := "service:" + id
 	most, what, end := maxTries, "", fmt.Sprintf("is still down after Argus started it %d times, so it leaves it alone", maxTries)
 	look := func() (bool, time.Duration) { return f.gone(ctx, id, key) }
@@ -169,7 +169,7 @@ func (f *Fixer) again(ctx context.Context, id, name string, w *watched, own stri
 	}
 	w.gaveUp, w.tries = true, most
 	f.log.Warn("not starting it any more", "service", name)
-	if err := eyes.Add(f.db, eyes.Event{At: f.now().Unix(), Key: key, Kind: eyes.EventUnfixed, Name: name, Text: end}); err != nil {
+	if err := watched.Add(f.db, watched.Event{At: f.now().Unix(), Key: key, Kind: watched.EventUnfixed, Name: name, Text: end}); err != nil {
 		f.log.Error("remembering that", "err", err)
 	}
 }
@@ -205,7 +205,7 @@ func (f *Fixer) gone(ctx context.Context, id, key string) (ready bool, later tim
 func (f *Fixer) byHand(j *job, err error) {
 	for id, w := range f.watched {
 		if "service:"+id == j.thing.key {
-			*w = watched{armed: j.what != collect.DoStop && err == nil, handled: f.now(), trying: w.trying}
+			*w = autoRestart{armed: j.what != collect.DoStop && err == nil, handled: f.now(), trying: w.trying}
 		}
 	}
 	f.saveArmed()

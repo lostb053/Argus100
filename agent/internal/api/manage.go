@@ -12,14 +12,14 @@ import (
 
 	"github.com/lostb053/Argus100/agent/internal/access"
 	"github.com/lostb053/Argus100/agent/internal/alert"
-	"github.com/lostb053/Argus100/agent/internal/calm"
-	"github.com/lostb053/Argus100/agent/internal/doors"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
+	"github.com/lostb053/Argus100/agent/internal/checks"
 	"github.com/lostb053/Argus100/agent/internal/fix"
-	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/health"
-	"github.com/lostb053/Argus100/agent/internal/roll"
+	"github.com/lostb053/Argus100/agent/internal/missing"
+	"github.com/lostb053/Argus100/agent/internal/pause"
 	"github.com/lostb053/Argus100/agent/internal/services"
+	"github.com/lostb053/Argus100/agent/internal/sshaccess"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 // Services is the service list and its monitor. Both are nil when the list
@@ -27,15 +27,15 @@ import (
 type Services struct {
 	Store   *services.Store
 	Monitor *services.Monitor
-	// Guard may be nil, for no checks of logins and backups.
-	Guard *guard.Watch
+	// Checks may be nil, for no checks of logins and backups.
+	Checks *checks.Checker
 	// Fixes may be nil, for none.
 	Fixes *fix.Fixer
 	// Alerts may be nil, for none.
 	Alerts *alert.Sender
-	// Calm knows what is paused, and Roll what was there. Both may be nil.
-	Calm *calm.Keeper
-	Roll *roll.Book
+	// Pauses knows what is paused, and Missing what was there. Both may be nil.
+	Pauses  *pause.Keeper
+	Missing *missing.Tracker
 	// Broken says what doesn't work about the agent itself, in words that follow
 	// "Argus". Its own data matters most: without it, most of this is nil.
 	Broken []string
@@ -43,8 +43,8 @@ type Services struct {
 	News func() string
 	// Access knows who may read and change all this. It is never nil.
 	Access *access.Keeper
-	// Doors has machines let phones in over SSH. It may be nil.
-	Doors *doors.Keeper
+	// SSHAccess has machines let phones in over SSH. It may be nil.
+	SSHAccess *sshaccess.Keeper
 	// Listen is where the agent listens, for the pairing code.
 	Listen []string
 	// Logins are the SSH logins offered to the app as terminals.
@@ -75,14 +75,14 @@ func (s Services) Problems() []health.Problem {
 	if s.Monitor != nil {
 		out = append(out, s.Monitor.Problems()...)
 	}
-	if s.Guard != nil {
-		out = append(out, s.Guard.Problems()...)
+	if s.Checks != nil {
+		out = append(out, s.Checks.Problems()...)
 	}
 	return out
 }
 
 // Look adds the services and the checks to a scene.
-func (s Services) Look(to *eyes.Scene) {
+func (s Services) Look(to *watched.Scene) {
 	to.Services, to.Checks = s.now(), s.checks()
 	if s.Monitor != nil {
 		to.About = s.Monitor.About()
@@ -96,11 +96,11 @@ func (s Services) now() *services.List {
 	return s.Monitor.Now()
 }
 
-func (s Services) checks() []eyes.Eye {
-	if s.Guard == nil {
+func (s Services) checks() []watched.Item {
+	if s.Checks == nil {
 		return nil
 	}
-	return s.Guard.Eyes()
+	return s.Checks.Items()
 }
 
 const (
@@ -180,7 +180,7 @@ func (s Services) register(mux *http.ServeMux, g gate) {
 		var in struct{ On bool }
 		if readJSON(w, r, &in) {
 			err := s.Store.SetSharing(in.On)
-			s.Doors.Changed()
+			s.SSHAccess.Changed()
 			s.done(w, err)
 		}
 	})

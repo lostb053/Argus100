@@ -108,7 +108,7 @@ func TestCustomFixesRun(t *testing.T) {
 	if err := f.PutCustom(Custom{ID: "a", Name: "Mount", Script: "mount /films"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Fix(t.Context(), "custom:a", ""); !errors.Is(err, ErrOff) || len(b.ran) != 0 || len(f.Offers()) != 0 {
+	if _, err := f.Do(t.Context(), "custom:a", "", ""); !errors.Is(err, ErrOff) || len(b.ran) != 0 || len(f.Offers()) != 0 {
 		t.Errorf("fixes are off, but it ran %v: %v", b.ran, err)
 	}
 	if err := f.Switch(t.Context(), true); err != nil {
@@ -117,25 +117,25 @@ func TestCustomFixesRun(t *testing.T) {
 	if o := f.Offers(); len(o) != 1 || o[0] != (Offer{Key: "custom:a", Name: "Mount", Host: "pc"}) {
 		t.Errorf("got %+v", o)
 	}
-	text, err := f.Fix(t.Context(), "custom:a", "")
+	text, err := f.Do(t.Context(), "custom:a", "", "")
 	if err != nil || !strings.HasPrefix(text, "Mount is done after ") || !strings.HasSuffix(text, ": secret two") || !slices.Equal(b.ran, []string{"mount /films"}) {
 		t.Errorf("got %q, %v after %v", text, err, b.ran)
 	}
-	if text, err := f.Fix(t.Context(), "custom:a", FromPhone); err != nil || strings.Contains(text, "secret") {
+	if text, err := f.Do(t.Context(), "custom:a", "", FromPhone); err != nil || strings.Contains(text, "secret") {
 		t.Errorf("a phone gets %q, %v", text, err)
 	}
 	b.err = collect.ErrScript
-	if _, err := f.Fix(t.Context(), "custom:a", FromPhone); err == nil || strings.Contains(err.Error(), "secret") {
+	if _, err := f.Do(t.Context(), "custom:a", "", FromPhone); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("a phone gets %v", err)
 	}
-	if _, err := f.Fix(t.Context(), "custom:a", ""); err == nil || !strings.Contains(err.Error(), "secret two") {
+	if _, err := f.Do(t.Context(), "custom:a", "", ""); err == nil || !strings.Contains(err.Error(), "secret two") {
 		t.Errorf("got %v", err)
 	}
 	if l := f.List().Custom; l[0].Last == nil || l[0].Last.Well || !strings.Contains(l[0].Last.Output, "one") {
 		t.Errorf("got %+v", l[0].Last)
 	}
 	for _, key := range []string{"custom:b", "custom:"} {
-		if _, err := f.Fix(t.Context(), key, ""); !errors.Is(err, ErrUnknown) {
+		if _, err := f.Do(t.Context(), key, "", ""); !errors.Is(err, ErrUnknown) {
 			t.Errorf("%s: got %v", key, err)
 		}
 	}
@@ -172,10 +172,10 @@ func TestCustomFixesTakeTheirTime(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		if _, err := f.Fix(ctx, "custom:a", ""); !errors.Is(err, ErrStillRuns) {
+		if _, err := f.Do(ctx, "custom:a", "", ""); !errors.Is(err, ErrStillRuns) {
 			t.Errorf("got %v", err)
 		}
-		if _, err := f.Fix(t.Context(), "custom:a", ""); err == nil || !strings.Contains(err.Error(), "already") || !f.Offers()[0].Busy {
+		if _, err := f.Do(t.Context(), "custom:a", "", ""); err == nil || !strings.Contains(err.Error(), "already") || !f.Offers()[0].Busy {
 			t.Errorf("got %v", err)
 		}
 		time.Sleep(fixTimeout)

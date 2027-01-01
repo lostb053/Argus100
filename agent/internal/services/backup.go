@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lostb053/Argus100/agent/internal/sealed"
+	"github.com/lostb053/Argus100/agent/internal/encryption"
 )
 
 // ParseBackup reads a backup made by the Argus app (Settings > Export backup)
@@ -14,7 +14,7 @@ func ParseBackup(raw []byte, password string) ([]Host, []Service, error) {
 	var b struct {
 		Format    string `json:"format"`
 		Encrypted bool   `json:"encrypted"`
-		sealed.Box
+		encryption.Box
 	}
 	if err := json.Unmarshal(raw, &b); err != nil || !b.Encrypted || b.Format != "argus-backup" {
 		return nil, nil, errors.New("not an Argus backup")

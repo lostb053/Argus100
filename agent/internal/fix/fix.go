@@ -21,9 +21,9 @@ import (
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
 	"github.com/lostb053/Argus100/agent/internal/elevated"
-	"github.com/lostb053/Argus100/agent/internal/eyes"
 	"github.com/lostb053/Argus100/agent/internal/health"
 	"github.com/lostb053/Argus100/agent/internal/services"
+	"github.com/lostb053/Argus100/agent/internal/watched"
 )
 
 // What can be done about a problem.
@@ -118,7 +118,7 @@ type Fixer struct {
 	// chosen is what people set for a service, and watched how it goes with
 	// those that start again by themselves. Both are by the service's ID.
 	chosen  map[string]Choice
-	watched map[string]*watched
+	watched map[string]*autoRestart
 	// custom are the fixes that people wrote and that belong to no service. With
 	// customErr they are there, but can't be read. last is how each went, by its ID,
 	// and how those of services went, see ranKey.
@@ -137,7 +137,7 @@ type Fixer struct {
 
 // New returns a fixer. snaps are the latest snapshots of all machines.
 func New(db *data.DB, machines []Machine, svc Services, snaps func() []collect.Snapshot, log *slog.Logger) (*Fixer, error) {
-	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*watched{}, last: map[string]*Outcome{}, Paused: func(string) bool { return false }, Stopped: func(string, string) {}}
+	f := &Fixer{db: db, log: log, now: time.Now, started: time.Now(), machines: machines, services: svc, snaps: snaps, pause: wellEvery, busy: map[string]bool{}, chosen: map[string]Choice{}, watched: map[string]*autoRestart{}, last: map[string]*Outcome{}, Paused: func(string) bool { return false }, Stopped: func(string, string) {}}
 	if err := data.Setting(db, data.SettingFixes, &f.on); err != nil {
 		return nil, err
 	}
@@ -722,14 +722,10 @@ const (
 	ByItself  = ", all by itself"
 )
 
-// Fix gets what has this problem going again, and waits until it is well. The
-// text says how that went. from is empty, FromPhone or ByItself.
-func (f *Fixer) Fix(ctx context.Context, key, from string) (string, error) {
-	return f.Do(ctx, key, "", from)
-}
-
 // Do starts, stops or restarts something, whether or not there is a problem, or
-// runs a fix of a service. Without what it is Fix.
+// runs a fix of a service. Without what it gets what has the problem key going
+// again, and waits until it is well. The text says how that went. from is empty,
+// FromPhone or ByItself.
 func (f *Fixer) Do(ctx context.Context, key, what, from string) (string, error) {
 	if id, ok := strings.CutPrefix(key, customPrefix); ok {
 		if what != "" {
@@ -900,19 +896,19 @@ func done(what string) string {
 // end notes how it went.
 func (f *Fixer) end(j *job, from string, err error) {
 	if !j.began.IsZero() && !errors.Is(err, collect.ErrUpdating) && !errors.Is(err, elevated.ErrDeclined) {
-		kind, text := eyes.EventFix, done(j.what)
+		kind, text := watched.EventFix, done(j.what)
 		switch {
 		case err != nil:
-			kind, text = eyes.EventUnfixed, "couldn't be "+text
+			kind, text = watched.EventUnfixed, "couldn't be "+text
 		case j.what == collect.DoStop:
-			kind = eyes.EventStopped
+			kind = watched.EventStopped
 		}
 		if j.what == "" {
 			text += " again"
 		}
 		text += " by Argus" + from
 		f.log.Info("fix", "what", j.thing.name, "host", j.thing.machine.Name, "kind", j.known.Way.Kind, "result", text, "err", err)
-		if err := eyes.Add(f.db, eyes.Event{At: j.began.Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
+		if err := watched.Add(f.db, watched.Event{At: j.began.Unix(), Key: j.thing.key, Kind: kind, Name: j.thing.name, Host: j.thing.host, Text: text}); err != nil {
 			f.log.Error("remembering a fix", "err", err)
 		}
 	}

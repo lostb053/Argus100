@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/lostb053/Argus100/agent/internal/guard"
+	"github.com/lostb053/Argus100/agent/internal/checks"
 )
 
 // registerChecks adds, only for requests from the agent's own computer:
@@ -20,7 +20,7 @@ import (
 //
 // Each answers with the list as it is then.
 func (s Services) registerChecks(local func(string, http.HandlerFunc)) {
-	if s.Guard == nil {
+	if s.Checks == nil {
 		return
 	}
 	do := func(change func(ctx context.Context, w http.ResponseWriter, r *http.Request) error) http.HandlerFunc {
@@ -30,31 +30,31 @@ func (s Services) registerChecks(local func(string, http.HandlerFunc)) {
 			defer cancel()
 			switch err := change(ctx, w, r); {
 			case errors.Is(err, errAnswered):
-			case errors.Is(err, guard.ErrNotFound):
+			case errors.Is(err, checks.ErrNotFound):
 				fail(w, http.StatusNotFound, err.Error())
 			case errors.Is(err, os.ErrPermission):
 				failChange(w, err)
 			case err != nil:
 				fail(w, http.StatusBadRequest, err.Error())
 			default:
-				writeJSON(w, http.StatusOK, map[string]any{"checks": s.Guard.List(), "machines": s.Guard.Machines()})
+				writeJSON(w, http.StatusOK, map[string]any{"checks": s.Checks.List(), "machines": s.Checks.Machines()})
 			}
 		}
 	}
 	local("GET /v1/checks", do(func(context.Context, http.ResponseWriter, *http.Request) error { return nil }))
 	local("PUT /v1/checks/{id}", do(func(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
-		var c guard.Check
+		var c checks.Check
 		if !readJSON(w, r, &c) {
 			return errAnswered
 		}
 		c.ID = r.PathValue("id")
-		return s.Guard.Put(ctx, c)
+		return s.Checks.Put(ctx, c)
 	}))
 	local("DELETE /v1/checks/{id}", do(func(_ context.Context, _ http.ResponseWriter, r *http.Request) error {
-		return s.Guard.Delete(r.PathValue("id"))
+		return s.Checks.Delete(r.PathValue("id"))
 	}))
 	local("POST /v1/checks/{id}/look", do(func(ctx context.Context, _ http.ResponseWriter, r *http.Request) error {
-		return s.Guard.Look(ctx, r.PathValue("id"))
+		return s.Checks.Look(ctx, r.PathValue("id"))
 	}))
 }
 

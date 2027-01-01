@@ -102,8 +102,8 @@ CREATE INDEX IF NOT EXISTS eye_log_at ON eye_log (at);
 CREATE TABLE IF NOT EXISTS events (
 	id   INTEGER PRIMARY KEY,
 	at   INTEGER NOT NULL, -- Unix seconds
-	key  TEXT    NOT NULL, -- of the eye it happened to
-	kind TEXT    NOT NULL, -- such as "restart"; see package eyes
+	key  TEXT    NOT NULL, -- of the item it happened to
+	kind TEXT    NOT NULL, -- such as "restart"; see package watched
 	name TEXT    NOT NULL,
 	host TEXT    NOT NULL,
 	text TEXT    NOT NULL

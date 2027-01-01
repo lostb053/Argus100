@@ -425,7 +425,7 @@ func TestStartingByItself(t *testing.T) {
 		h.mu.Lock()
 		h.heals = func(x *home) { x.set("music", true) }
 		h.mu.Unlock()
-		if _, err := f.Fix(t.Context(), "service:music", ""); err != nil {
+		if _, err := f.Do(t.Context(), "service:music", "", ""); err != nil {
 			t.Fatal(err)
 		}
 		if c, _ := f.Control(t.Context(), "music"); c.GaveUp {

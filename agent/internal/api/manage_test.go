@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lostb053/Argus100/agent/internal/checks"
 	"github.com/lostb053/Argus100/agent/internal/collect"
 	"github.com/lostb053/Argus100/agent/internal/data"
-	"github.com/lostb053/Argus100/agent/internal/guard"
 	"github.com/lostb053/Argus100/agent/internal/services"
 )
 
@@ -39,11 +39,11 @@ func managed(t *testing.T) http.Handler {
 	t.Helper()
 	db, st := openStore(t)
 	m := services.NewMonitor(st, db, slog.New(slog.DiscardHandler))
-	g, err := guard.New(db, []guard.Machine{{Name: "pc", Local: true, Folders: collect.NewLocal(nil, nil)}}, slog.New(slog.DiscardHandler))
+	g, err := checks.New(db, []checks.Machine{{Name: "pc", Local: true, Folders: collect.NewLocal(nil, nil)}}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return opened(t, staticSource{}, Logs{}, Services{Store: st, Access: keeper(t, db), Monitor: m, Guard: g, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, "1", time.Unix(0, 0))
+	return opened(t, staticSource{}, Logs{}, Services{Store: st, Access: keeper(t, db), Monitor: m, Checks: g, Listen: []string{"192.0.2.7:7780"}, Logins: []services.Login{{Name: "server", Address: "192.0.2.9:22", User: "me"}}}, "1", time.Unix(0, 0))
 }
 
 func call(h http.Handler, method, path, body, from, auth string) *httptest.ResponseRecorder {
