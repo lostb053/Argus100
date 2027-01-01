@@ -1,11 +1,9 @@
 using Argus.Desktop.Controls;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
-using Avalonia.Media;
 
 namespace Argus.Desktop.Dialogs;
 

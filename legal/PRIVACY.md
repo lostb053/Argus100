@@ -1,6 +1,6 @@
 # Privacy policy
 
-This covers the Argus app for Android, the Argus Agent for Windows and Linux, and the agent's window. It describes version 1.7.0, from 30 December 2026.
+This covers the Argus app for Android, the Argus Agent for Windows and Linux, and the agent's window. It describes version 1.7.9, from 1 January 2027.
 
 **In short**
 

@@ -67,7 +67,7 @@ Both can update themselves from their settings, and show there what changed in e
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 
-To let the agent start things again, switch on **Settings > Restart what stopped** in its window or on its page, or run `argus-agent fixes on`. You can also add [custom fixes](docs/agent.md#custom-fixes) there: a name, and the script that is run for it. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
+To let the agent start things again, switch on **Settings > Let Argus start and stop things** in its window or on its page, or run `argus-agent fixes on`. You can also add [custom fixes](docs/agent.md#custom-fixes) there: a name, and the script that is run for it. If your containers come from a Compose file, **Services > More > Fill in from a Compose file** tells the agent which one belongs to which service. Logins and backups to look after are added under **Checks**, or with `argus-agent check`.
 
 Everything else about the agent is in [docs/agent.md](docs/agent.md).
 
@@ -79,7 +79,7 @@ Sonarr, Radarr, Prowlarr, SABnzbd, Jellyfin, AdGuard Home, Navidrome, Vaultwarde
 
 - **Services:** tap one to see how it is doing, what it can be asked to do, how it runs, and its logs.
 - **Rearrange:** hold a card and move it. Hold it and let go to edit it.
-- **The dashboard's parts:** tap a title to fold it. Hold it to change the order.
+- **The overview's parts:** tap a title to fold it. Hold it to change the order.
 - **Addresses:** a machine can have several, such as home Wi-Fi and VPN. Argus uses the first one that answers.
 - **Alerts:** switch them on in Settings to hear when something goes down or comes back. The app then looks every 15 minutes. With only an agent set up and alerts off, it does nothing in the background. Each problem has a notification of its own, and that it is over takes its place. You can pause a service or a whole machine for up to 24 hours. Where the agent may start things again, the alert has a button for it. The agent can also write to you by itself, through ntfy, Telegram or a webhook, if you set that up in its settings.
 - **Feathers:** touch one to see what it is and how it is doing. Drag the waveform below them to look back, or press play.
@@ -108,7 +108,7 @@ cd agent && go build ./cmd/argus-agent          # needs Go
 cd desktop && dotnet publish -r win-x64         # the Windows app; needs .NET 10 and the C++ build tools
 ```
 
-Pushing a tag such as `v1.3.0` builds and publishes a release.
+Pushing a tag such as `v1.3.0` builds and publishes a release. [CONTRIBUTING.md](CONTRIBUTING.md) says where everything is, and how to run the tests and the formatters.
 
 ## Licence
 

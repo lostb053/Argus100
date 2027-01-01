@@ -1,4 +1,3 @@
-using Argus.Desktop.Controls;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;

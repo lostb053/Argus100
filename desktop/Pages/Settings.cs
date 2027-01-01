@@ -1,6 +1,5 @@
 using Argus.Desktop.Controls;
 using Argus.Desktop.Dialogs;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 

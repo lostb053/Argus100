@@ -3,7 +3,6 @@ using Argus.Desktop.Dialogs;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Media;
 
 namespace Argus.Desktop.Pages;
 

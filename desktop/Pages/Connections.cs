@@ -1,5 +1,4 @@
 using Argus.Desktop.Controls;
-using Avalonia;
 using Avalonia.Controls;
 
 namespace Argus.Desktop.Pages;
