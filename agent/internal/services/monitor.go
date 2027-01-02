@@ -28,7 +28,6 @@ const (
 	// downFor keeps extra checks after a change from adding up to an alert.
 	downFor     = 30 * time.Second
 	keepHistory = 30 * 24 * time.Hour
-	buckets     = 24
 )
 
 // Status is how a service is doing.
@@ -48,18 +47,6 @@ type Status struct {
 	failures int
 }
 
-// Uptime is the share of checks that succeeded, from 0 to 1. The fields match
-// History.Summary in the Argus app; null means no data.
-type Uptime struct {
-	Day   *float64 `json:"day"`
-	Week  *float64 `json:"week"`
-	Month *float64 `json:"month"`
-	// Buckets covers the last 24 hours, oldest first.
-	Buckets []*float64 `json:"buckets"`
-	// Levels say how good each of them is, so that everything shows the same colour.
-	Levels []health.Level `json:"levels"`
-}
-
 // Monitor checks every service once a minute and keeps the history.
 type Monitor struct {
 	store  *Store
@@ -75,6 +62,7 @@ type Monitor struct {
 	status map[string]Status
 	about  map[string]About
 	pruned time.Time
+	uptime uptimeCache
 
 	refresh chan struct{}
 	changed chan struct{}
@@ -268,9 +256,14 @@ func (m *Monitor) record(list []Service, results []Status) {
 	if err := m.save(next); err != nil {
 		m.log.Error("uptime write", "err", err)
 	}
-	if now := m.now(); now.Sub(m.pruned) > 24*time.Hour {
+	now := m.now()
+	if err := m.sumUpDays(list, now); err != nil {
+		m.log.Error("uptime of the days before", "err", err)
+	}
+	m.uptime.stale()
+	if now.Sub(m.pruned) > 24*time.Hour {
 		m.pruned = now
-		if _, err := m.db.Exec(`DELETE FROM checks WHERE at < ?`, now.Add(-keepHistory).Unix()); err != nil {
+		if err := m.prune(now); err != nil {
 			m.log.Error("uptime prune", "err", err)
 		}
 	}
@@ -292,65 +285,12 @@ func (m *Monitor) save(round map[string]Status) error {
 	return tx.Commit()
 }
 
-// uptimes works out every service's uptime in one pass over the history.
-func (m *Monitor) uptimes(ctx context.Context) (map[string]Uptime, error) {
-	now := m.now()
-	day, week := now.Add(-24*time.Hour).Unix(), now.Add(-7*24*time.Hour).Unix()
-	const span = 24 * 3600 / buckets
-	// Bucket -1 is anything older than a day.
-	rows, err := m.db.QueryContext(ctx, `
-		SELECT service, CASE WHEN at > ?1 THEN MIN((at - ?1 - 1) / ?2, ?3) ELSE -1 END AS bucket, at > ?4, COUNT(*), SUM(up)
-		FROM checks WHERE at > ?5 GROUP BY 1, 2, 3`,
-		day, span, buckets-1, week, now.Add(-keepHistory).Unix())
-	if err != nil {
-		return nil, err
+func (m *Monitor) prune(now time.Time) error {
+	if _, err := m.db.Exec(`DELETE FROM checks WHERE at < ?`, now.Add(-keepHistory).Unix()); err != nil {
+		return err
 	}
-	defer func() { _ = rows.Close() }()
-	type sums struct{ day, week, month [2]int64 }
-	totals := map[string]*sums{}
-	out := map[string]Uptime{}
-	for rows.Next() {
-		var id string
-		var bucket int
-		var inWeek bool
-		var n, up int64
-		if err := rows.Scan(&id, &bucket, &inWeek, &n, &up); err != nil {
-			return nil, err
-		}
-		t := totals[id]
-		if t == nil {
-			t = &sums{}
-			totals[id] = t
-			out[id] = Uptime{Buckets: make([]*float64, buckets)}
-		}
-		add := func(s *[2]int64) { s[0] += n; s[1] += up }
-		add(&t.month)
-		if inWeek {
-			add(&t.week)
-		}
-		if bucket >= 0 {
-			add(&t.day)
-			out[id].Buckets[bucket] = ratio([2]int64{n, up})
-		}
-	}
-	for id, t := range totals {
-		u := out[id]
-		u.Day, u.Week, u.Month = ratio(t.day), ratio(t.week), ratio(t.month)
-		u.Levels = make([]health.Level, len(u.Buckets))
-		for i, b := range u.Buckets {
-			u.Levels[i] = health.ShareLevel(b)
-		}
-		out[id] = u
-	}
-	return out, rows.Err()
-}
-
-func ratio(s [2]int64) *float64 {
-	if s[0] == 0 {
-		return nil
-	}
-	r := float64(s[1]) / float64(s[0])
-	return &r
+	_, err := m.db.Exec(`DELETE FROM check_days WHERE day < ?`, dayOf(now.Add(-keepHistory)))
+	return err
 }
 
 // Public is a service as clients see it: without its key.
@@ -371,15 +311,13 @@ type List struct {
 
 // List returns the hosts and services with their state and uptime.
 func (m *Monitor) List(ctx context.Context) (*List, error) {
-	up, err := m.uptimes(ctx)
+	up, err := m.uptimes(ctx, m.store.snapshot().Services)
 	if err != nil {
 		return nil, err
 	}
 	l := m.Now()
 	for i := range l.Services {
-		if u, ok := up[l.Services[i].ID]; ok {
-			l.Services[i].Uptime = &u
-		}
+		l.Services[i].Uptime = up[l.Services[i].ID]
 	}
 	return l, nil
 }
