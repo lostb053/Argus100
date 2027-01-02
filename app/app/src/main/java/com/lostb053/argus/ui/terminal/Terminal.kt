@@ -33,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -111,7 +110,7 @@ import com.termux.terminal.TextStyle as TStyle
 private const val ESCAPE = "\u001b"
 
 @Composable
-fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
+fun TerminalsScreen(vm: MainViewModel) {
     val tabs by Sessions.tabs.collectAsState()
     val activeId by Sessions.active.collectAsState()
     val cfg by vm.config.collectAsState()
@@ -125,7 +124,7 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TerminalBar(tab, cfg.snippets, openDrawer, onTitle = { stripOpen = !stripOpen }) { close ->
+            TerminalBar(tab, cfg.snippets, onTitle = { stripOpen = !stripOpen }) { close ->
                 MenuItem(if (stripOpen) "Hide tabs" else "Show tabs", close) { stripOpen = !stripOpen }
                 if (tab != null) SessionItems(vm, tab, close, onPick = { picking = true }, onPhoneKey = { offerKey.value = true })
                 DropdownMenuItem(text = { Text("Larger text") }, onClick = { vm.resizeTerm(1) })
@@ -169,16 +168,9 @@ fun TerminalsScreen(vm: MainViewModel, openDrawer: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TerminalBar(
-    tab: TermTab?,
-    snippets: List<String>,
-    openDrawer: () -> Unit,
-    onTitle: () -> Unit,
-    menuItems: @Composable (close: () -> Unit) -> Unit,
-) {
+private fun TerminalBar(tab: TermTab?, snippets: List<String>, onTitle: () -> Unit, menuItems: @Composable (close: () -> Unit) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
-        navigationIcon = { IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, "Menu") } },
         title = {
             Column(Modifier.clickable(onClick = onTitle)) {
                 Text(tab?.title ?: "Terminals", maxLines = 1, style = MaterialTheme.typography.titleMedium)
@@ -271,7 +263,7 @@ private fun TerminalTabs(tabs: List<TermTab>, activeId: String?, onAdd: () -> Un
 /** The servers to open a terminal on. */
 @Composable
 private fun TargetList(targets: List<SshTarget>, onOpen: (SshTarget) -> Unit) {
-    if (targets.isEmpty()) Text("Add an SSH terminal in Settings first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (targets.isEmpty()) Text("Add a terminal to a machine in Settings first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     targets.forEach { t ->
         Surface(
             onClick = { onOpen(t) },

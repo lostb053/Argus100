@@ -40,7 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -142,7 +141,7 @@ private fun GettingStarted(onSettings: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (String) -> Unit, onTerminals: () -> Unit, onSettings: () -> Unit) {
+fun DashboardScreen(vm: MainViewModel, onOpenInTab: (String) -> Unit, onTerminals: () -> Unit, onSettings: () -> Unit) {
     val cfg by vm.view.collectAsState()
     val status by vm.status.collectAsState()
     val sshUp by vm.sshReachable.collectAsState()
@@ -179,7 +178,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     Scaffold(
         containerColor = Tok.Canvas,
         topBar = {
-            DashboardBar(openDrawer, onRefresh = vm::refreshNow) {
+            DashboardBar(onRefresh = vm::refreshNow) {
                 BarBadges(cfg, status, away, network)
             }
         },
@@ -358,16 +357,15 @@ private fun rememberFixState(vm: MainViewModel): FixState {
 }
 
 @Composable
-private fun DashboardBar(openDrawer: () -> Unit, onRefresh: () -> Unit, badges: @Composable () -> Unit) {
+private fun DashboardBar(onRefresh: () -> Unit, badges: @Composable () -> Unit) {
     Column(Modifier.background(Tok.Canvas).statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, "Menu", tint = Tok.InkSubtle) }
             Text(
                 "Argus",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(Tok.Sky, Tok.Primary)),
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
             )
             IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, "Refresh", tint = Tok.InkSubtle) }
         }
@@ -475,7 +473,7 @@ private fun LazyGridScope.hints(cfg: Config, now: NowData, onSettings: () -> Uni
             )
         }
     }
-    if (cfg.ssh.isEmpty()) wide { Tip("add SSH terminals in Settings.", onSettings) }
+    if (cfg.ssh.isEmpty()) wide { Tip("add a terminal to a machine in Settings.", onSettings) }
 }
 
 /** Asks once about every network whether keys may travel over it without HTTPS. */

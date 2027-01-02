@@ -63,7 +63,7 @@ Both can update themselves from their settings, and show there what changed in e
    ```
 
 2. Add your other machines and services. On Windows, in the window: **Add a machine**, then **Services > More > Find services**. On Linux, on the agent's page, which can do nearly all that the window can, or with `argus-agent help` in a terminal. `sudo argus-agent access browser` shows the code to sign in to the page at `https://192.168.1.10:7780` from another computer.
-3. In the app, go to **Settings > Scan agent code** and scan the code under **Phone** in the window. On Linux it is under **Access** on the page, or `argus-agent pair` shows it in the terminal.
+3. In the app, go to **Settings > Connect an Argus Agent** and scan the code under **Phone** in the window. On Linux it is under **Access** on the page, or `argus-agent pair` shows it in the terminal.
 
 The phone has to reach the agent over your home network or a VPN. Don't expose the agent to the internet.
 

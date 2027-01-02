@@ -56,7 +56,7 @@ public sealed class Phone : Page
         var steps = Ui.Column(
             14,
             Step("1", "Open Argus on your phone"),
-            Step("2", "Settings, then Scan agent code"),
+            Step("2", "Settings, then Connect an Argus Agent"),
             Step("3", "Point it at this code"),
             Ui.Label(
                 "The code lets one phone in, once, within ten minutes. That phone can read the agent, and start things again where you allow that. Access lists every phone, and removes one.",

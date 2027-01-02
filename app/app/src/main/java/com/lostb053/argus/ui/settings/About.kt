@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,14 +29,15 @@ import androidx.compose.ui.unit.dp
 import com.lostb053.argus.net.Updates
 import com.lostb053.argus.net.services.StatusChecker
 import com.lostb053.argus.ui.MainViewModel
-import com.lostb053.argus.ui.common.Panel
+import com.lostb053.argus.ui.common.FeatherIcon
+import com.lostb053.argus.ui.common.LineIcons
 import com.lostb053.argus.ui.common.Tok
 import kotlinx.coroutines.launch
 import java.io.IOException
 
 /** The installed version, updating it, what changed in each, the privacy policy, and the licences of what it is built with. */
 @Composable
-internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
+internal fun AboutPage(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val installed = remember { Updates.installedVersion(ctx) }
@@ -63,34 +66,43 @@ internal fun AboutPanel(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         }
     }
 
-    Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
-        Text(note, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton(enabled = !busy, modifier = Modifier.padding(top = 8.dp), onClick = {
-            busy = true
-            scope.launch {
-                try {
-                    checkOrInstall()
-                } catch (
-                    e: IOException,
-                ) {
-                    note = StatusChecker.words(e)?.let { "GitHub can't be reached: $it" } ?: e.message ?: "GitHub can't be reached"
-                } finally {
-                    busy = false
-                }
+    fun act() {
+        busy = true
+        scope.launch {
+            try {
+                checkOrInstall()
+            } catch (
+                e: IOException,
+            ) {
+                note = StatusChecker.words(e)?.let { "GitHub can't be reached: $it" } ?: e.message ?: "GitHub can't be reached"
+            } finally {
+                busy = false
             }
-        }) { Text(if (found.isEmpty()) "Check for updates" else "Install $found") }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { changelog = true }) { Text("Changelog") }
-            TextButton(onClick = { privacy = true }) { Text("Privacy") }
-            TextButton(onClick = { licences = true }) { Text("Licences") }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Check once a day and notify me", style = MaterialTheme.typography.bodySmall, color = Tok.InkSubtle, modifier = Modifier.weight(1f))
-            Switch(daily, { on ->
-                if (on) onNeedNotifications()
-                vm.setUpdateCheck(on)
-            })
+    }
+
+    Group {
+        Line("Argus", note, FeatherIcon)
+        Rule()
+        Line(
+            if (found.isEmpty()) "Check for updates" else "Install $found",
+            icon = Icons.Filled.Refresh,
+            color = if (busy) Tok.InkTertiary else Tok.Primary,
+            onClick = if (busy) null else ::act,
+        )
+        Rule()
+        SwitchLine("Check once a day", "Tells you about a new version", daily, LineIcons.Bell) { on ->
+            if (on) onNeedNotifications()
+            vm.setUpdateCheck(on)
         }
+    }
+    Hint("Updates come from Argus's page on GitHub. Nothing is looked up unless you ask for it.")
+    Group {
+        Line("Changelog", leads = true) { changelog = true }
+        Rule()
+        Line("Privacy", leads = true) { privacy = true }
+        Rule()
+        Line("Licences", leads = true) { licences = true }
     }
     if (changelog) ChangelogSheet(installed) { changelog = false }
     if (privacy) PrivacySheet { privacy = false }

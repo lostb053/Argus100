@@ -9,6 +9,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +41,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -66,6 +67,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,14 +85,43 @@ import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.common.Panel
 import com.lostb053.argus.ui.common.Tok
 import com.lostb053.argus.ui.overview.colorOf
+import kotlin.math.abs
 
 private const val NEW_TAB = "New tab"
 private const val ADDRESS_HINT = "Address or service name"
 
+/**
+ * Tells whether the finger drags the page up or down. It looks at the finger and not at the page, since many pages
+ * scroll a part of themselves. Nothing is taken from the page. Without a page, [id] is null and nobody is told.
+ */
+private fun Modifier.watchReading(id: String?, onReading: (Boolean) -> Unit): Modifier = if (id == null) {
+    this
+} else {
+    pointerInput(id) {
+        awaitEachGesture {
+            var from = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position.y
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val y = event.changes.first().position.y
+                // Two fingers zoom.
+                if (event.changes.size > 1) {
+                    from = y
+                } else if (abs(y - from) > READING_DRAG.toPx()) {
+                    onReading(y < from)
+                    from = y
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+private val READING_DRAG = 48.dp
+
 private fun nameOf(tab: WebTab): String = tab.title.value.ifBlank { if (tab.isEmpty) NEW_TAB else hostOf(tab.url.value) }
 
+/** [onReading] hears whether a page is being scrolled down, so that it can have all the room, or back up. */
 @Composable
-fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
+fun BrowseScreen(vm: MainViewModel, onReading: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         BrowserTabs.restore(ctx)
@@ -115,13 +147,13 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
         onDispose { BrowserTabs.fileChooser = null }
     }
 
+    LaunchedEffect(tab?.id, tab?.url?.value) { onReading(false) } // another page starts with the bar
     BackHandler(enabled = tab?.canGoBack?.value == true) { tab?.webView?.goBack() }
 
     Surface(color = Tok.Canvas, contentColor = Tok.Ink, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             // Address bar
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, "Menu", tint = Tok.InkSubtle) }
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (editing && tab != null) {
                     AddressField(vm, tab) { editing = false }
                 } else {
@@ -162,7 +194,7 @@ fun BrowseScreen(vm: MainViewModel, openDrawer: () -> Unit) {
                 LinearProgressIndicator(progress = { tab.progress.floatValue }, modifier = Modifier.fillMaxWidth().height(2.dp))
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().watchReading(tab?.takeUnless { it.isEmpty }?.id, onReading)) {
                 when {
                     tab == null -> {}
                     tab.isEmpty -> NewTabPage(vm) { url -> BrowserTabs.load(ctx, tab, url) }

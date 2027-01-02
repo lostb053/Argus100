@@ -18,8 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -59,8 +57,6 @@ import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.data.SshTarget
-import com.lostb053.argus.data.orderKey
-import com.lostb053.argus.data.parts
 import com.lostb053.argus.net.agent.AgentServices
 import com.lostb053.argus.net.agent.Pin
 import com.lostb053.argus.net.services.KeyFetcher
@@ -112,15 +108,7 @@ private fun EditService(vm: MainViewModel, cfg: Config, ui: SettingsUi, s: Servi
         onDismiss = { ui.editService = null },
         onDelete = {
             ui.editService = null
-            val brings = vm.servicesFrom(s.id)
-            if (cfg.services.any { it.id == s.id }) {
-                ui.removing =
-                    Removal(
-                        s.name,
-                        "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
-                        alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } },
-                    )
-            }
+            if (cfg.services.any { it.id == s.id }) ui.removing = removalOf(s, vm)
         },
         onSave = {
             val moved = it.apiKey == s.apiKey && (it.hostId != s.hostId || it.port != s.port || it.scheme != s.scheme)
@@ -180,7 +168,16 @@ private fun MovedDialog(ui: SettingsUi, m: NewHome) {
     )
 }
 
-private fun removalOf(h: Host, vm: MainViewModel): Removal {
+internal fun removalOf(s: Service, vm: MainViewModel): Removal {
+    val brings = vm.servicesFrom(s.id)
+    return Removal(
+        s.name,
+        "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
+        alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } },
+    )
+}
+
+internal fun removalOf(h: Host, vm: MainViewModel): Removal {
     val (services, terminals) = vm.config.value.let { c -> c.services.filter { it.hostId == h.id } to c.ssh.filter { it.hostId == h.id } }
     fun remove(all: Boolean) = vm.config.value.let { c ->
         vm.update(
@@ -224,35 +221,6 @@ private fun RemovalDialog(r: Removal, onDismiss: () -> Unit) = AlertDialog(
         }
     },
 )
-
-/** Moves the sections of the dashboard up and down. */
-@Composable
-internal fun ArrangeDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    val cfg by vm.view.collectAsState()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Order of the sections") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                cfg.parts().forEach { p ->
-                    val mover = mover(vm, cfg, p.orderKey)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        MoveButton(Icons.Filled.KeyboardArrowUp, "Move ${p.title} up", mover.up)
-                        MoveButton(Icons.Filled.KeyboardArrowDown, "Move ${p.title} down", mover.down)
-                    }
-                }
-                Text(
-                    "A section only shows once there is something in it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Tok.InkSubtle,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
 
 /** Saves [next], once it is clear whether the keys of the services that [moved] may go with them. An agent proves itself, so its login may. */
 internal fun SettingsUi.save(vm: MainViewModel, next: Config, moved: List<Service>) {
