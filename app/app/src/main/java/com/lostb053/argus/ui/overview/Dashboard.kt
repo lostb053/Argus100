@@ -86,10 +86,8 @@ import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.orderKey
 import com.lostb053.argus.data.parts
 import com.lostb053.argus.net.agent.AgentServices
-import com.lostb053.argus.net.agent.Check
 import com.lostb053.argus.net.agent.Eye
 import com.lostb053.argus.net.agent.Eyes
-import com.lostb053.argus.net.agent.HostHealth
 import com.lostb053.argus.net.agent.ServiceAction
 import com.lostb053.argus.net.network.Away
 import com.lostb053.argus.net.network.KeyRoad
@@ -101,6 +99,7 @@ import com.lostb053.argus.net.services.ServiceStatus
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.common.Arrangeable
 import com.lostb053.argus.ui.common.Badge
+import com.lostb053.argus.ui.common.FormDialog
 import com.lostb053.argus.ui.common.LocalLock
 import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.common.Offline
@@ -730,30 +729,27 @@ private fun NowRow(item: NowItem, color: Color, onClick: () -> Unit) {
 internal fun PasswordDialog(t: SshTarget, onDismiss: () -> Unit, onConnect: (String, Boolean) -> Unit) {
     var pw by remember { mutableStateOf(t.password) }
     var save by remember { mutableStateOf(t.savePassword) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text("Connect to ${t.name}") },
-        text = {
-            Column {
-                Text("${t.username}@${t.name}", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    pw,
-                    { pw = it },
-                    label = { Text(if (t.privateKey.isNotBlank()) "Key passphrase / password" else "Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { save = !save }) {
-                    Checkbox(save, { save = it })
-                    Text("Save password on this phone")
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onConnect(pw, save) }) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        confirm = { TextButton(onClick = { onConnect(pw, save) }) { Text("Connect") } },
+        cancel = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        Text("${t.username}@${t.name}", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            pw,
+            { pw = it },
+            label = { Text(if (t.privateKey.isNotBlank()) "Key passphrase / password" else "Password") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { save = !save }) {
+            Checkbox(save, { save = it })
+            Text("Save password on this phone")
+        }
+    }
 }
 
 /** What a service is, the way it answered and what's wrong with it, in one line. */

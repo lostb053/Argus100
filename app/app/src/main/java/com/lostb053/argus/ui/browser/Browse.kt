@@ -81,6 +81,7 @@ import androidx.core.net.toUri
 import com.lostb053.argus.browser.BrowserTabs
 import com.lostb053.argus.browser.WebTab
 import com.lostb053.argus.ui.MainViewModel
+import com.lostb053.argus.ui.common.FormDialog
 import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.common.Panel
 import com.lostb053.argus.ui.common.Tok
@@ -209,37 +210,34 @@ fun BrowseScreen(vm: MainViewModel, onReading: (Boolean) -> Unit) {
     BrowserTabs.auth.value?.let { req ->
         var user by remember { mutableStateOf("") }
         var pass by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = {
+        FormDialog(
+            onDismiss = {
                 req.handler.cancel()
                 BrowserTabs.auth.value = null
             },
             title = { Text("Sign in to ${req.host}") },
-            text = {
-                Column {
-                    OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true)
-                    OutlinedTextField(
-                        pass,
-                        { pass = it },
-                        label = { Text("Password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                }
-            },
-            confirmButton = {
+            confirm = {
                 TextButton(onClick = {
                     req.handler.proceed(user, pass)
                     BrowserTabs.auth.value = null
                 }) { Text("Sign in") }
             },
-            dismissButton = {
+            cancel = {
                 TextButton(onClick = {
                     req.handler.cancel()
                     BrowserTabs.auth.value = null
                 }) { Text("Cancel") }
             },
-        )
+        ) {
+            OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true)
+            OutlinedTextField(
+                pass,
+                { pass = it },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+        }
     }
     LeaveDialog()
     BrowserTabs.ssl.value?.let { req ->

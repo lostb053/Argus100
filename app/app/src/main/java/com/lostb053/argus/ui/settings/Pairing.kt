@@ -23,6 +23,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.net.agent.PairingCode
 import com.lostb053.argus.ui.MainViewModel
+import com.lostb053.argus.ui.common.FormDialog
 import com.lostb053.argus.ui.common.LineIcons
 import com.lostb053.argus.ui.common.Tok
 
@@ -74,13 +75,12 @@ data class PairResult(val message: String, val replaceable: List<Service> = empt
 @Composable
 private fun PasteDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text("Paste agent code") },
-        text = { OutlinedTextField(text, { text = it }, label = { Text("argus-agent://…") }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onOk(text) }) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        confirm = { TextButton(enabled = text.isNotBlank(), onClick = { onOk(text) }) { Text("Connect") } },
+        cancel = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) { OutlinedTextField(text, { text = it }, label = { Text("argus-agent://…") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
 }
 
 @Composable

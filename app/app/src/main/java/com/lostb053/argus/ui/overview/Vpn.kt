@@ -9,11 +9,8 @@ import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,12 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.lostb053.argus.net.agent.Eye
 import com.lostb053.argus.net.network.Away
 import com.lostb053.argus.net.network.WireGuard
 import com.lostb053.argus.ui.MainViewModel
+import com.lostb053.argus.ui.common.FormDialog
 
 /** The card at the top of the dashboard, with a button for the VPN while that is what is missing. */
 @Composable
@@ -104,22 +101,19 @@ private fun openVpnSettings(ctx: Context) = try {
 internal fun TunnelDialog(name: String, ok: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     val ctx = LocalContext.current
     var tunnel by remember { mutableStateOf(name) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text("Turn on WireGuard from here") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("1. In WireGuard's settings, switch on \"Allow remote control apps\".", style = MaterialTheme.typography.bodyMedium)
-                Text("2. Type the name of your tunnel as WireGuard shows it.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(tunnel, { tunnel = it }, label = { Text("Tunnel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { TextButton(onClick = { onOk(tunnel.trim()) }) { Text(ok) } },
-        dismissButton = {
+        confirm = { TextButton(onClick = { onOk(tunnel.trim()) }) { Text(ok) } },
+        cancel = {
             Row {
                 WireGuard.appIntent(ctx)?.let { app -> TextButton(onClick = { ctx.startActivity(app) }) { Text("Open WireGuard") } }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
-    )
+    ) {
+        Text("1. In WireGuard's settings, switch on \"Allow remote control apps\".", style = MaterialTheme.typography.bodyMedium)
+        Text("2. Type the name of your tunnel as WireGuard shows it.", style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(tunnel, { tunnel = it }, label = { Text("Tunnel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
 }
