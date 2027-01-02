@@ -85,14 +85,7 @@ fun SettingsScreen(vm: MainViewModel, path: String, onPath: (String) -> Unit, on
             TopAppBar(
                 title = { Text(page?.let { titleOf(it, view) } ?: "Settings", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (page != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = {
-                    when (page?.topic) {
-                        Topic.MACHINES -> TextButton(onClick = { open(Page(Topic.ARRANGE_MACHINES)) }) { Text(ARRANGE) }
-                        Topic.SERVICES -> TextButton(onClick = { open(Page(Topic.ARRANGE_SERVICES)) }) { Text(ARRANGE) }
-                        Topic.ARRANGE_MACHINES, Topic.ARRANGE_SERVICES -> TextButton(onClick = back) { Text("Done") }
-                        else -> {}
-                    }
-                },
+                actions = { page?.let { Actions(it.topic, open, back) } },
             )
         },
     ) { pad ->
@@ -124,6 +117,17 @@ fun SettingsScreen(vm: MainViewModel, path: String, onPath: (String) -> Unit, on
 
 private const val ARRANGE = "Arrange"
 
+/** What a page has at the top besides its title. */
+@Composable
+private fun Actions(topic: Topic, open: (Page) -> Unit, back: () -> Unit) {
+    when (topic) {
+        Topic.MACHINES -> TextButton(onClick = { open(Page(Topic.ARRANGE_MACHINES)) }) { Text(ARRANGE) }
+        Topic.SERVICES -> TextButton(onClick = { open(Page(Topic.ARRANGE_SERVICES)) }) { Text(ARRANGE) }
+        Topic.ARRANGE_MACHINES, Topic.ARRANGE_SERVICES -> TextButton(onClick = back) { Text("Done") }
+        else -> {}
+    }
+}
+
 /** Whether what [page] shows is still there. */
 private fun Config.has(page: Page): Boolean = when (page.topic) {
     Topic.MACHINE -> host(page.id) != null
@@ -148,12 +152,10 @@ private fun PageContent(
     onNeedNotifications: () -> Unit,
 ) {
     when (page.topic) {
-        Topic.AGENT -> cfg.services.firstOrNull { it.id == page.id }?.let { AgentPage(vm, cfg, it, ui, open) }
+        Topic.AGENT, Topic.SERVICE, Topic.MACHINE -> ThingPage(vm, cfg, page, ui, open)
         Topic.CONNECT -> ConnectPage(vm)
         Topic.MACHINES -> MachinesPage(vm, cfg, ui, onNeedWifiName, open)
-        Topic.MACHINE -> cfg.host(page.id)?.let { MachinePage(vm, cfg, it, ui, open) }
         Topic.SERVICES -> ServicesPage(vm, cfg, ui, open)
-        Topic.SERVICE -> cfg.services.firstOrNull { it.id == page.id }?.let { ServicePage(vm, cfg, it) }
         Topic.SNIPPETS -> SnippetsPage(cfg, ui)
         Topic.ALERTS -> AlertsPage(vm, onNeedNotifications)
         Topic.NETWORK -> NetworkPage(vm, cfg, ui, onNeedWifiName)
@@ -161,6 +163,17 @@ private fun PageContent(
         Topic.ABOUT -> AboutPage(vm, onNeedNotifications)
         Topic.ARRANGE_MACHINES, Topic.ARRANGE_SERVICES, Topic.OVERVIEW -> {} // these scroll by themselves
     }
+}
+
+/** The page of one machine, service or agent. */
+@Composable
+private fun ThingPage(vm: MainViewModel, cfg: Config, page: Page, ui: SettingsUi, open: (Page) -> Unit) {
+    if (page.topic == Topic.MACHINE) {
+        cfg.host(page.id)?.let { MachinePage(vm, cfg, it, ui, open) }
+        return
+    }
+    val service = cfg.services.firstOrNull { it.id == page.id } ?: return
+    if (page.topic == Topic.AGENT) AgentPage(vm, cfg, service, ui, open) else ServicePage(vm, cfg, service)
 }
 
 /** Everything there is to set, each with how it is set. */

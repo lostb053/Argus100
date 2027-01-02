@@ -36,7 +36,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /** Things that are arranged among themselves, by their keys in Order.kt, with their names. */
-internal class Arranged(val title: String, val rows: List<Pair<String, String>>)
+internal data class Arranged(val title: String, val rows: List<Pair<String, String>>)
 
 internal fun partsOf(cfg: Config) = listOf(Arranged("", cfg.parts().map { it.orderKey to it.title }))
 

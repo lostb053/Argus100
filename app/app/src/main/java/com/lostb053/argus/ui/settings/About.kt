@@ -38,6 +38,13 @@ import java.io.IOException
 /** The installed version, updating it, what changed in each, the privacy policy, and the licences of what it is built with. */
 @Composable
 internal fun AboutPage(vm: MainViewModel, onNeedNotifications: () -> Unit) {
+    VersionGroup(vm, onNeedNotifications)
+    Hint("Updates come from Argus's page on GitHub. Nothing is looked up unless you ask for it.")
+    Documents()
+}
+
+@Composable
+private fun VersionGroup(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val installed = remember { Updates.installedVersion(ctx) }
@@ -45,9 +52,6 @@ internal fun AboutPage(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     var note by remember { mutableStateOf("Version $installed") }
     var found by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var changelog by remember { mutableStateOf(false) }
-    var privacy by remember { mutableStateOf(false) }
-    var licences by remember { mutableStateOf(false) }
 
     suspend fun checkOrInstall() {
         if (found.isEmpty()) {
@@ -96,7 +100,14 @@ internal fun AboutPage(vm: MainViewModel, onNeedNotifications: () -> Unit) {
             vm.setUpdateCheck(on)
         }
     }
-    Hint("Updates come from Argus's page on GitHub. Nothing is looked up unless you ask for it.")
+}
+
+@Composable
+private fun Documents() {
+    val ctx = LocalContext.current
+    var changelog by remember { mutableStateOf(false) }
+    var privacy by remember { mutableStateOf(false) }
+    var licences by remember { mutableStateOf(false) }
     Group {
         Line("Changelog", leads = true) { changelog = true }
         Rule()
@@ -104,7 +115,7 @@ internal fun AboutPage(vm: MainViewModel, onNeedNotifications: () -> Unit) {
         Rule()
         Line("Licences", leads = true) { licences = true }
     }
-    if (changelog) ChangelogSheet(installed) { changelog = false }
+    if (changelog) ChangelogSheet(remember { Updates.installedVersion(ctx) }) { changelog = false }
     if (privacy) PrivacySheet { privacy = false }
     if (licences) LicencesDialog { licences = false }
 }
