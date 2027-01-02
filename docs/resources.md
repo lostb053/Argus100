@@ -1,6 +1,38 @@
 # What the agent needs
 
-Measured on 22 December 2026 with a build of 1.1 on a Windows 11 PC with 12 threads, watching itself, a Linux server over SSH, 17 services and the PC's Docker containers. Processor use is of **one core**: 1% of a core is under 0.1% of that PC.
+Processor use on this page is a share of **one thread**. The PC has 12 of them, so 1% here is under 0.1% of that PC. Memory is what Task Manager calls the working set.
+
+## Version 1.7.10
+
+Measured on 2 January 2027, for three minutes each, with a sample every five seconds.
+
+| | Version | Processor, average | Processor, peak | Memory |
+|---|---|---|---|---|
+| Agent, window closed | 1.7.9 | 0.54% | 4.4% | 57 MB |
+| Agent, window open | 1.7.9 | 15.8% | 25% | 66 MB |
+| Agent, window open | **1.7.10** | **2.0%** | **7.2%** | 47 MB |
+| The window itself | 1.7.9 | 2.2% | not noted | 75 MB |
+| The window itself | **1.7.10** | **2.1%** | not noted | 69 MB |
+
+With the window open, agent and window of 1.7.10 together take about 4% of one thread, or 0.3% of the whole PC.
+
+- **Why 1.7.9 took more:** the open window asks for the services every five seconds, and each time the agent counted a month of checks again to work out the uptimes. Since 1.7.10 it keeps one sum for each day and never counts a finished day twice.
+- **Memory varies by a few MB from run to run**, so the differences between the two versions say little.
+- **Not measured:** 1.7.10 with its window closed. The change is about what the open window asks for, so 1.7.9 is the nearest figure for that.
+
+### The PC
+
+| | |
+|---|---|
+| Processor | AMD Ryzen 5 4600H, 6 cores with 12 threads, 3.0 GHz base speed |
+| Memory | 32 GB |
+| System | Windows 11 Pro |
+
+**The processor was probably running slowly.** Windows was set to save power, and shortly after the tests the processor ran at about 1.4 GHz. The speed during the tests wasn't recorded. The same work takes a larger share of a slow thread, so expect lower percentages at full speed.
+
+## Earlier versions
+
+Version 1.1 was measured more closely, on 22 December 2026 on a Windows 11 PC with 12 threads. It was watching itself, a Linux server over SSH, 17 services and the PC's Docker containers.
 
 | | Processor | Memory in use |
 |---|---|---|
