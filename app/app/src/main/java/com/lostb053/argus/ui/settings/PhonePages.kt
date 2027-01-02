@@ -30,7 +30,7 @@ internal fun networkLine(tunnel: String, mine: Set<String>): String = listOf(
 @Composable
 internal fun AlertSwitch(vm: MainViewModel, onNeedNotifications: () -> Unit, icon: ImageVector? = null, onMore: (() -> Unit)? = null) {
     val alerts by vm.alerts.collectAsState()
-    SwitchLine("Alerts", "When something goes down or comes back", alerts, icon, onMore = onMore) { on ->
+    SwitchLine("Alerts", "When something goes down", alerts, icon, onMore = onMore) { on ->
         if (on) onNeedNotifications()
         vm.setAlerts(on)
     }
@@ -51,7 +51,9 @@ internal fun LockSwitch(vm: MainViewModel) {
 @Composable
 internal fun AlertsPage(vm: MainViewModel, onNeedNotifications: () -> Unit) {
     Group { AlertSwitch(vm, onNeedNotifications) }
-    Hint("Argus looks every 15 minutes. It stays quiet when nothing at all can be reached, for example with the VPN off. An agent is only asked what it found.")
+    Hint(
+        "Argus looks every 15 minutes, and also says when it is over. It stays quiet when nothing at all can be reached, for example with the VPN off. An agent is only asked what it found.",
+    )
     Title("While alerts are off")
     Hint("Nothing runs in the background, unless you added services to this phone yourself. Argus keeps checking those for their uptime.")
 }

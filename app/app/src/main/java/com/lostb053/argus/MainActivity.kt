@@ -86,8 +86,9 @@ class MainActivity : ComponentActivity() {
         var settings by rememberSaveable { mutableStateOf("") }
         var reading by remember { mutableStateOf(false) }
         val requested by requestedScreen
-        fun go(s: Screen) {
-            if (s == screen) settings = ""
+        // Not a local function: a reference to one counts as unchanged, so the bar would keep an old one.
+        val go: (Screen) -> Unit = { s ->
+            if (s == Screen.of(shown.value)) settings = ""
             shown.value = s.id
             reading = false
         }
@@ -104,9 +105,9 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize()) {
             // With the bar, the edge at the bottom is its own. Without, each screen leaves room for it.
             Box(Modifier.weight(1f).then(if (bar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
-                Shown(screen, ::go, settings, { settings = it }) { reading = it }
+                Shown(screen, go, settings, { settings = it }) { reading = it }
             }
-            if (bar) BottomBar(screen, { openOn(it, terminals.size) }, ::go)
+            if (bar) BottomBar(screen, { openOn(it, terminals.size) }, go)
         }
     }
 

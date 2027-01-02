@@ -58,9 +58,9 @@ internal fun Hint(text: String, color: Color = Tok.InkSubtle) =
     Text(text, Modifier.padding(horizontal = 2.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = color)
 
 @Composable
-private fun RowScope.Words(title: String, sub: String, color: Color, subColor: Color) = Column(Modifier.weight(1f)) {
+private fun RowScope.Words(title: String, sub: String, color: Color, subColor: Color, subLines: Int) = Column(Modifier.weight(1f)) {
     Text(title, style = MaterialTheme.typography.labelLarge, color = color)
-    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = subColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = subColor, maxLines = subLines, overflow = TextOverflow.Ellipsis)
 }
 
 /**
@@ -76,6 +76,7 @@ internal fun Line(
     color: Color = Tok.Ink,
     subColor: Color = Tok.InkSubtle,
     leads: Boolean = false,
+    subLines: Int = 2,
     onClick: (() -> Unit)? = null,
 ) {
     Row(
@@ -100,7 +101,7 @@ internal fun Line(
                 },
             )
         }
-        Words(title, sub, color, subColor)
+        Words(title, sub, color, subColor, subLines)
         if (value.isNotEmpty()) {
             Text(
                 value,
@@ -138,7 +139,7 @@ internal fun SwitchLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = Tok.InkSubtle)
-        Words(title, sub, Tok.Ink, Tok.InkSubtle)
+        Words(title, sub, Tok.Ink, Tok.InkSubtle, 2)
         Switch(
             on,
             if (onMore != null) onSwitch else null,

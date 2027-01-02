@@ -169,7 +169,7 @@ private fun FirstPage(vm: MainViewModel, cfg: Config, open: (Page) -> Unit, onNe
     val networks by vm.networks.collectAsState()
 
     @Composable
-    fun Entry(topic: Topic, sub: String, icon: ImageVector) = Line(topic.title, sub, icon, leads = true) { open(Page(topic)) }
+    fun Entry(topic: Topic, sub: String, icon: ImageVector) = Line(topic.title, sub, icon, leads = true, subLines = 1) { open(Page(topic)) }
 
     AgentLines(vm, cfg, open)
     Group {
