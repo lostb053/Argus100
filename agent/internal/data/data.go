@@ -74,6 +74,13 @@ CREATE INDEX IF NOT EXISTS polls_at ON polls (at);`
 // added is what came later. An older agent doesn't look at it, so the version
 // stays the same and going back to one keeps working.
 const added = `
+CREATE TABLE IF NOT EXISTS check_days (
+	service TEXT    NOT NULL,
+	day     INTEGER NOT NULL, -- days since 1970, in UTC; only those that are over
+	checks  INTEGER NOT NULL,
+	up      INTEGER NOT NULL, -- how many of them succeeded
+	PRIMARY KEY (service, day)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS disk_use (
 	host  TEXT    NOT NULL,
 	mount TEXT    NOT NULL,
