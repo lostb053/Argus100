@@ -4,9 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -20,20 +18,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.lostb053.argus.data.Service
-import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.net.agent.PairingCode
-import com.lostb053.argus.net.agent.Pin
 import com.lostb053.argus.ui.MainViewModel
-import com.lostb053.argus.ui.common.Panel
+import com.lostb053.argus.ui.common.FormDialog
+import com.lostb053.argus.ui.common.LineIcons
 import com.lostb053.argus.ui.common.Tok
 
-/** Settings entry that connects an argus-agent by scanning the QR code it shows. */
+/** Connects an argus-agent by scanning the QR code it shows. */
 @Composable
-internal fun PairAgentPanel(vm: MainViewModel) {
+internal fun ConnectPage(vm: MainViewModel) {
     val ctx = LocalContext.current
     var typing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<PairResult?>(null) }
@@ -45,33 +41,20 @@ internal fun PairAgentPanel(vm: MainViewModel) {
             vm.pair(code) { result = it }
         }
     }
-    val cfg by vm.config.collectAsStateWithLifecycle()
-    val old = cfg.services.filter { it.type == ServiceType.AGENT && it.apiKey.isNotBlank() && it.scheme == "http" && Pin.split(it.apiKey).second == null }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(::pair) }
-    Panel(Modifier.fillMaxWidth().padding(vertical = 6.dp), padding = 12.dp) {
-        Text("Argus Agent", style = MaterialTheme.typography.labelLarge)
-        Text(
-            "Optional. On the agent's computer, open its window and choose Phone, or its page and choose Access, or run argus-agent pair. Argus then gets the health of your machines, services, uptime, terminals and shared keys from that one agent.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Tok.InkSubtle,
-        )
-        if (old.isNotEmpty()) {
-            Text(
-                "${old.joinToString { it.name }}: paired before version 1.7, so the connection isn't encrypted and the login is the same for all phones. Update the agent and scan a new code.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Tok.Warning,
+    Hint("On the agent's computer, open its window and choose Phone. It shows a code.")
+    Group {
+        Line("Scan the code", icon = LineIcons.Scan, color = Tok.Primary) {
+            scanner.launch(
+                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code that the agent shows")
+                    .setBeepEnabled(false).setOrientationLocked(false),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = {
-                scanner.launch(
-                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code that the agent shows")
-                        .setBeepEnabled(false).setOrientationLocked(false),
-                )
-            }) { Text("Scan agent code") }
-            TextButton(onClick = { typing = true }) { Text("Paste code") }
-        }
+        Rule()
+        Line("Paste the code", icon = LineIcons.Snippets, color = Tok.Primary) { typing = true }
     }
+    Hint("No window there? Open the agent's page and choose Access, or run argus-agent pair.")
+    Hint("Argus then gets the health of your machines, your services with their uptime, and, if you allow it there, terminals and shared keys.")
     if (typing) {
         PasteDialog(onDismiss = { typing = false }) {
             typing = false
@@ -92,13 +75,12 @@ data class PairResult(val message: String, val replaceable: List<Service> = empt
 @Composable
 private fun PasteDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text("Paste agent code") },
-        text = { OutlinedTextField(text, { text = it }, label = { Text("argus-agent://…") }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onOk(text) }) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        confirm = { TextButton(enabled = text.isNotBlank(), onClick = { onOk(text) }) { Text("Connect") } },
+        cancel = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) { OutlinedTextField(text, { text = it }, label = { Text("argus-agent://…") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
 }
 
 @Composable

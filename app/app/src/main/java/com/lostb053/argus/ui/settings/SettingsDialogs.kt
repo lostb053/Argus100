@@ -11,15 +11,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -59,12 +55,11 @@ import com.lostb053.argus.data.Host
 import com.lostb053.argus.data.Service
 import com.lostb053.argus.data.ServiceType
 import com.lostb053.argus.data.SshTarget
-import com.lostb053.argus.data.orderKey
-import com.lostb053.argus.data.parts
 import com.lostb053.argus.net.agent.AgentServices
 import com.lostb053.argus.net.agent.Pin
 import com.lostb053.argus.net.services.KeyFetcher
 import com.lostb053.argus.ui.MainViewModel
+import com.lostb053.argus.ui.common.FormDialog
 import com.lostb053.argus.ui.common.KeyFileButton
 import com.lostb053.argus.ui.common.Offline
 import com.lostb053.argus.ui.common.Online
@@ -88,10 +83,10 @@ private fun EditHost(vm: MainViewModel, cfg: Config, ui: SettingsUi, h: Host, on
     HostDialog(
         h,
         onDismiss = { ui.editHost = null },
-        onDelete = {
+        onDelete = fun() {
             ui.editHost = null
-            if (cfg.host(h.id) != null) ui.removing = removalOf(h, vm)
-        },
+            ui.removing = removalOf(h, vm)
+        }.takeIf { cfg.host(h.id) != null },
         onSave = { nh ->
             ui.save(
                 vm,
@@ -110,18 +105,10 @@ private fun EditService(vm: MainViewModel, cfg: Config, ui: SettingsUi, s: Servi
         s,
         cfg,
         onDismiss = { ui.editService = null },
-        onDelete = {
+        onDelete = fun() {
             ui.editService = null
-            val brings = vm.servicesFrom(s.id)
-            if (cfg.services.any { it.id == s.id }) {
-                ui.removing =
-                    Removal(
-                        s.name,
-                        "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
-                        alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } },
-                    )
-            }
-        },
+            ui.removing = removalOf(s, vm)
+        }.takeIf { cfg.services.any { it.id == s.id } },
         onSave = {
             val moved = it.apiKey == s.apiKey && (it.hostId != s.hostId || it.port != s.port || it.scheme != s.scheme)
             ui.save(vm, cfg.copy(services = cfg.services.upsert(it) { x -> x.id }), if (moved) listOf(it) else emptyList())
@@ -136,16 +123,14 @@ private fun EditTerminal(vm: MainViewModel, cfg: Config, ui: SettingsUi, t: SshT
         t,
         cfg,
         onDismiss = { ui.editSsh = null },
-        onDelete = {
+        onDelete = fun() {
             ui.editSsh = null
-            if (cfg.ssh.any { it.id == t.id }) {
-                ui.removing = Removal(
-                    t.name,
-                    "Its login is removed from this phone. The server itself stays as it is, and so do keys that it knows.",
-                    alone = { vm.config.value.let { c -> vm.update(c.copy(ssh = c.ssh.filter { it.id != t.id })) } },
-                )
-            }
-        },
+            ui.removing = Removal(
+                t.name,
+                "Its login is removed from this phone. The server itself stays as it is, and so do keys that it knows.",
+                alone = { vm.config.value.let { c -> vm.update(c.copy(ssh = c.ssh.filter { it.id != t.id })) } },
+            )
+        }.takeIf { cfg.ssh.any { it.id == t.id } },
         onSave = {
             vm.update(cfg.copy(ssh = cfg.ssh.upsert(it) { x -> x.id }))
             ui.editSsh = null
@@ -180,7 +165,16 @@ private fun MovedDialog(ui: SettingsUi, m: NewHome) {
     )
 }
 
-private fun removalOf(h: Host, vm: MainViewModel): Removal {
+internal fun removalOf(s: Service, vm: MainViewModel): Removal {
+    val brings = vm.servicesFrom(s.id)
+    return Removal(
+        s.name,
+        "Its settings and its key are removed from this phone." + if (brings > 0) " So are the $brings services that it brings." else "",
+        alone = { vm.config.value.let { c -> vm.update(c.copy(services = c.services.filter { it.id != s.id })) } },
+    )
+}
+
+internal fun removalOf(h: Host, vm: MainViewModel): Removal {
     val (services, terminals) = vm.config.value.let { c -> c.services.filter { it.hostId == h.id } to c.ssh.filter { it.hostId == h.id } }
     fun remove(all: Boolean) = vm.config.value.let { c ->
         vm.update(
@@ -224,35 +218,6 @@ private fun RemovalDialog(r: Removal, onDismiss: () -> Unit) = AlertDialog(
         }
     },
 )
-
-/** Moves the sections of the dashboard up and down. */
-@Composable
-internal fun ArrangeDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    val cfg by vm.view.collectAsState()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Order of the sections") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                cfg.parts().forEach { p ->
-                    val mover = mover(vm, cfg, p.orderKey)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        MoveButton(Icons.Filled.KeyboardArrowUp, "Move ${p.title} up", mover.up)
-                        MoveButton(Icons.Filled.KeyboardArrowDown, "Move ${p.title} down", mover.down)
-                    }
-                }
-                Text(
-                    "A section only shows once there is something in it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Tok.InkSubtle,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
 
 /** Saves [next], once it is clear whether the keys of the services that [moved] may go with them. An agent proves itself, so its login may. */
 internal fun SettingsUi.save(vm: MainViewModel, next: Config, moved: List<Service>) {
@@ -329,25 +294,24 @@ internal fun BackupDialogs(vm: MainViewModel, ui: SettingsUi) {
 @Composable
 internal fun SnippetsDialog(vm: MainViewModel, cfg: Config, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(cfg.snippets.joinToString("\n")) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text("Terminal snippets") },
-        text = {
-            OutlinedTextField(
-                text,
-                { text = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp),
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            )
-        },
-        confirmButton = {
+        confirm = {
             TextButton(onClick = {
                 vm.update(cfg.copy(snippets = text.lines().map { it.trim() }.filter { it.isNotEmpty() }))
                 onDismiss()
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
-    )
+        cancel = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    ) {
+        OutlinedTextField(
+            text,
+            { text = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp),
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        )
+    }
 }
 
 @Composable
@@ -375,18 +339,17 @@ private fun <T> List<T>.upsert(item: T, id: (T) -> String): List<T> =
 
 @Composable
 private fun EditDialog(title: String, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: () -> Unit, content: @Composable () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f))
                 if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Delete") }
             }
         },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() } },
-        confirmButton = { TextButton(onClick = onSave) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
-    )
+        confirm = { TextButton(onClick = onSave) { Text("Save") } },
+        cancel = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    ) { content() }
 }
 
 @Composable
@@ -436,7 +399,7 @@ private fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) 
 internal fun named(name: String, instead: String?, kind: String): String = name.trim().ifEmpty { instead?.ifBlank { null } ?: kind }
 
 @Composable
-private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Host) -> Unit) {
+private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Host) -> Unit) {
     var name by remember { mutableStateOf(h.name) }
     val addrs = remember { h.addresses.toMutableStateList() }
     EditDialog(MACHINE, onDismiss, onDelete, onSave = {
@@ -465,7 +428,7 @@ private fun HostDialog(h: Host, onDismiss: () -> Unit, onDelete: () -> Unit, onS
 }
 
 @Composable
-private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Service) -> Unit) {
+private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Service) -> Unit) {
     var name by remember { mutableStateOf(s.name) }
     var type by remember { mutableStateOf(s.type) }
     var hostId by remember { mutableStateOf(s.hostId) }
@@ -514,7 +477,7 @@ private fun ServiceDialog(s: Service, cfg: Config, onDismiss: () -> Unit, onDele
 }
 
 @Composable
-private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (SshTarget) -> Unit) {
+private fun SshDialog(t: SshTarget, cfg: Config, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (SshTarget) -> Unit) {
     var name by remember { mutableStateOf(t.name) }
     var hostId by remember { mutableStateOf(t.hostId) }
     var port by remember { mutableStateOf(t.port.toString()) }
@@ -586,32 +549,29 @@ private fun PasswordPrompt(title: String, hint: String, confirm: Boolean, onDism
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(hint, style = MaterialTheme.typography.bodySmall)
-                Field("Password", pw, secret = true) {
-                    pw = it
-                    error = null
-                }
-                if (confirm) {
-                    Field("Repeat password", pw2, secret = true) {
-                        pw2 = it
-                        error = null
-                    }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
+        confirm = {
             TextButton(onClick = {
                 error = if (confirm && pw != pw2) "Passwords don't match" else onOk(pw)
             }) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
-    )
+        cancel = { TextButton(onClick = onDismiss) { Text(CANCEL) } },
+    ) {
+        Text(hint, style = MaterialTheme.typography.bodySmall)
+        Field("Password", pw, secret = true) {
+            pw = it
+            error = null
+        }
+        if (confirm) {
+            Field("Repeat password", pw2, secret = true) {
+                pw2 = it
+                error = null
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 @Composable
@@ -622,31 +582,10 @@ internal fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val picked = remember { known.filter { (s, _) -> !KeyFetcher.usable(s.apiKey) }.map { it.first.id }.toMutableStateList() }
     var running by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<KeyFetcher.Result>?>(null) }
-    AlertDialog(
-        onDismissRequest = { if (!running) onDismiss() },
+    FormDialog(
+        onDismiss = { if (!running) onDismiss() },
         title = { Text("Fetch API keys") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val r = results
-                if (r == null) {
-                    Text(
-                        "Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key. It is sent to the services you tick, so check that their addresses are yours.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Tok.InkSubtle,
-                    )
-                    Field("Username", user) { user = it }
-                    Field("Password", pass, secret = true) { pass = it }
-                    if (known.isEmpty()) Text("None of the services on this phone has a key to read.")
-                    known.forEach { (s, h) ->
-                        KeyRow(s, h, s.id in picked, enabled = !running) { if (it) picked += s.id else picked -= s.id }
-                    }
-                    if (running) Text("Working…", color = Tok.Sky)
-                } else {
-                    r.forEach { FetchedRow(it) }
-                }
-            }
-        },
-        confirmButton = {
+        confirm = {
             if (results == null) {
                 TextButton(enabled = !running && picked.isNotEmpty(), onClick = {
                     running = true
@@ -659,8 +598,26 @@ internal fun FetchKeysDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss) { Text("Done") }
             }
         },
-        dismissButton = { if (results == null) TextButton(enabled = !running, onClick = onDismiss) { Text(CANCEL) } },
-    )
+        cancel = { if (results == null) TextButton(enabled = !running, onClick = onDismiss) { Text(CANCEL) } },
+    ) {
+        val r = results
+        if (r == null) {
+            Text(
+                "Use the login you use for these apps' web pages. Apps that don't ask for a login on your network work with it left blank. The login is only kept for AdGuard and Navidrome, where it is their key. It is sent to the services you tick, so check that their addresses are yours.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tok.InkSubtle,
+            )
+            Field("Username", user) { user = it }
+            Field("Password", pass, secret = true) { pass = it }
+            if (known.isEmpty()) Text("None of the services on this phone has a key to read.")
+            known.forEach { (s, h) ->
+                KeyRow(s, h, s.id in picked, enabled = !running) { if (it) picked += s.id else picked -= s.id }
+            }
+            if (running) Text("Working…", color = Tok.Sky)
+        } else {
+            r.forEach { FetchedRow(it) }
+        }
+    }
 }
 
 /** A service whose key can be read, to tick. */

@@ -305,7 +305,7 @@ Version 1.0 kept its data in three files. They are taken over at the first start
 
 ### Pairing a phone
 
-**Phone** in the window, **Access > Pair a phone** on the page and `argus-agent pair` show a QR code. Scan it in Argus under **Settings > Scan agent code**. It is good for one phone and ten minutes, and the phone gets a login of its own.
+**Phone** in the window, **Access > Pair a phone** on the page and `argus-agent pair` show a QR code. Scan it in Argus under **Settings > Connect an Argus Agent**. It is good for one phone and ten minutes, and the phone gets a login of its own.
 
 Phones that were paired up to version 1.6 share one token and are not encrypted. They go on working until you switch the shared login off, under **Access** or with `argus-agent access old off`. Pair each of them again first.
 

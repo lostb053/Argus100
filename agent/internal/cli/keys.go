@@ -118,6 +118,6 @@ func (c *cli) pair(args []string) error {
 	if err != nil {
 		return err
 	}
-	c.say("%s\nIn Argus: Settings, Scan agent code. It lets one phone in, until %s.\nIt covers %s.", art, code.Until.Local().Format("15:04"), strings.Join(args, ", "))
+	c.say("%s\nIn Argus: Settings, Connect an Argus Agent. It lets one phone in, until %s.\nIt covers %s.", art, code.Until.Local().Format("15:04"), strings.Join(args, ", "))
 	return nil
 }

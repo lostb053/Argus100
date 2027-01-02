@@ -11,20 +11,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,11 +26,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lostb053.argus.browser.BrowserTabs
 import com.lostb053.argus.net.network.Away
@@ -44,13 +37,14 @@ import com.lostb053.argus.ssh.Sessions
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.browser.BrowseScreen
 import com.lostb053.argus.ui.common.ArgusTheme
+import com.lostb053.argus.ui.common.BottomBar
 import com.lostb053.argus.ui.common.LocalLock
 import com.lostb053.argus.ui.common.Lock
 import com.lostb053.argus.ui.common.Locked
+import com.lostb053.argus.ui.common.Screen
 import com.lostb053.argus.ui.overview.DashboardScreen
 import com.lostb053.argus.ui.settings.SettingsScreen
 import com.lostb053.argus.ui.terminal.TerminalsScreen
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -77,89 +71,74 @@ class MainActivity : ComponentActivity() {
         setContent {
             ArgusTheme {
                 CompositionLocalProvider(LocalLock provides lock) {
-                    val screen = rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: DASHBOARD) } // kept while it is locked
+                    val screen = rememberSaveable { mutableStateOf(intent?.getStringExtra("screen") ?: Screen.OVERVIEW.id) } // kept while it is locked
                     if (vm.guard.open) Screens(screen) else Locked("Show that this is your phone") { }
                 }
             }
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun Screens(shown: MutableState<String>) {
-        val drawer = rememberDrawerState(DrawerValue.Closed)
-        val scope = rememberCoroutineScope()
-        var screen by shown
+        val screen = Screen.of(shown.value)
+        // Which pages of the settings are open, and whether the bar makes room for a web page that is read.
+        var settings by rememberSaveable { mutableStateOf("") }
+        var reading by remember { mutableStateOf(false) }
         val requested by requestedScreen
+        // Not a local function: a reference to one counts as unchanged, so the bar would keep an old one.
+        val go: (Screen) -> Unit = { s ->
+            if (s == Screen.of(shown.value)) settings = ""
+            shown.value = s.id
+            reading = false
+        }
         LaunchedEffect(requested) {
             requested?.let {
-                screen = it
+                shown.value = it
                 requestedScreen.value = null
             }
         }
-        val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
-        fun go(s: String) {
-            screen = s
-            scope.launch { drawer.close() }
-        }
         AskOnceNeeded()
-        BackHandler(enabled = screen != DASHBOARD) { screen = DASHBOARD }
-        ModalNavigationDrawer(
-            drawerState = drawer,
-            gesturesEnabled = drawer.isOpen || screen == DASHBOARD || screen == SETTINGS,
-            drawerContent = {
-                ModalDrawerSheet {
-                    Text("Argus", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
-                    listOf(
-                        Triple(DASHBOARD, "Overview", Icons.Filled.Home),
-                        Triple(BROWSE, "Browse", Icons.Filled.Search),
-                        Triple(TERMINALS, "Terminals", Icons.Filled.PlayArrow),
-                        Triple(SETTINGS, "Settings", Icons.Filled.Settings),
-                    ).forEach { (id, label, icon) ->
-                        NavigationDrawerItem(
-                            label = { Text(label) },
-                            icon = { Icon(icon, null) },
-                            badge = { Count(id) },
-                            selected = screen == id,
-                            onClick = { go(id) },
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                    }
-                }
-            },
-        ) {
-            when (screen) {
-                SETTINGS -> SettingsScreen(vm, openDrawer = openDrawer, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
-                TERMINALS -> if (vm.guard.shell) {
-                    TerminalsScreen(vm, openDrawer = openDrawer)
-                } else {
-                    Locked("To use the terminals") { vm.guard.enterShell() }
-                }
-                BROWSE -> BrowseScreen(vm, openDrawer = openDrawer)
-                else -> DashboardScreen(
-                    vm,
-                    openDrawer = openDrawer,
-                    onOpenInTab = { url ->
-                        BrowserTabs.restore(this@MainActivity)
-                        BrowserTabs.openUrl(this@MainActivity, url, vm.addresses())
-                        screen = BROWSE
-                    },
-                    onTerminals = { screen = TERMINALS },
-                    onSettings = { screen = SETTINGS },
-                )
+        BackHandler(enabled = screen != Screen.OVERVIEW) { go(Screen.OVERVIEW) }
+        val terminals by Sessions.tabs.collectAsState()
+        val bar = !WindowInsets.isImeVisible && !(reading && screen == Screen.BROWSE)
+        Column(Modifier.fillMaxSize()) {
+            // With the bar, the edge at the bottom is its own. Without, each screen leaves room for it.
+            Box(Modifier.weight(1f).then(if (bar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+                Shown(screen, go, settings, { settings = it }) { reading = it }
             }
+            if (bar) BottomBar(screen, { openOn(it, terminals.size) }, go)
         }
     }
 
-    /** How many tabs or terminals are open. */
     @Composable
-    private fun Count(screen: String) {
-        val terminals by Sessions.tabs.collectAsState()
-        val n = when (screen) {
-            BROWSE -> BrowserTabs.tabs.count { !it.isEmpty }
-            TERMINALS -> terminals.size
-            else -> 0
+    private fun Shown(screen: Screen, go: (Screen) -> Unit, settings: String, onSettings: (String) -> Unit, onReading: (Boolean) -> Unit) {
+        when (screen) {
+            Screen.SETTINGS -> SettingsScreen(vm, settings, onSettings, onNeedWifiName = ::askLocation, onNeedNotifications = ::askNotifications)
+            Screen.TERMINALS -> if (vm.guard.shell) {
+                TerminalsScreen(vm)
+            } else {
+                Locked("To use the terminals") { vm.guard.enterShell() }
+            }
+            Screen.BROWSE -> BrowseScreen(vm, onReading)
+            Screen.OVERVIEW -> DashboardScreen(
+                vm,
+                onOpenInTab = { url ->
+                    BrowserTabs.restore(this@MainActivity)
+                    BrowserTabs.openUrl(this@MainActivity, url, vm.addresses())
+                    go(Screen.BROWSE)
+                },
+                onTerminals = { go(Screen.TERMINALS) },
+                onSettings = { go(Screen.SETTINGS) },
+            )
         }
-        if (n > 0) Text("$n")
+    }
+
+    /** How many tabs or [terminals] are open. */
+    private fun openOn(screen: Screen, terminals: Int): Int = when (screen) {
+        Screen.BROWSE -> BrowserTabs.tabs.count { !it.isEmpty }
+        Screen.TERMINALS -> terminals
+        else -> 0
     }
 
     private val requestedScreen = mutableStateOf<String?>(null)
@@ -216,13 +195,5 @@ class MainActivity : ComponentActivity() {
         val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         asked += missing
         if (missing.isNotEmpty()) networkPermissions.launch(missing.toTypedArray())
-    }
-
-    private companion object {
-        // The screens, as an intent names them too.
-        const val DASHBOARD = "dashboard"
-        const val BROWSE = "browse"
-        const val TERMINALS = "terminals"
-        const val SETTINGS = "settings"
     }
 }

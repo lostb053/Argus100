@@ -40,7 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,10 +86,8 @@ import com.lostb053.argus.data.SshTarget
 import com.lostb053.argus.data.orderKey
 import com.lostb053.argus.data.parts
 import com.lostb053.argus.net.agent.AgentServices
-import com.lostb053.argus.net.agent.Check
 import com.lostb053.argus.net.agent.Eye
 import com.lostb053.argus.net.agent.Eyes
-import com.lostb053.argus.net.agent.HostHealth
 import com.lostb053.argus.net.agent.ServiceAction
 import com.lostb053.argus.net.network.Away
 import com.lostb053.argus.net.network.KeyRoad
@@ -102,6 +99,7 @@ import com.lostb053.argus.net.services.ServiceStatus
 import com.lostb053.argus.ui.MainViewModel
 import com.lostb053.argus.ui.common.Arrangeable
 import com.lostb053.argus.ui.common.Badge
+import com.lostb053.argus.ui.common.FormDialog
 import com.lostb053.argus.ui.common.LocalLock
 import com.lostb053.argus.ui.common.Mono
 import com.lostb053.argus.ui.common.Offline
@@ -142,7 +140,7 @@ private fun GettingStarted(onSettings: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (String) -> Unit, onTerminals: () -> Unit, onSettings: () -> Unit) {
+fun DashboardScreen(vm: MainViewModel, onOpenInTab: (String) -> Unit, onTerminals: () -> Unit, onSettings: () -> Unit) {
     val cfg by vm.view.collectAsState()
     val status by vm.status.collectAsState()
     val sshUp by vm.sshReachable.collectAsState()
@@ -179,7 +177,7 @@ fun DashboardScreen(vm: MainViewModel, openDrawer: () -> Unit, onOpenInTab: (Str
     Scaffold(
         containerColor = Tok.Canvas,
         topBar = {
-            DashboardBar(openDrawer, onRefresh = vm::refreshNow) {
+            DashboardBar(onRefresh = vm::refreshNow) {
                 BarBadges(cfg, status, away, network)
             }
         },
@@ -358,16 +356,15 @@ private fun rememberFixState(vm: MainViewModel): FixState {
 }
 
 @Composable
-private fun DashboardBar(openDrawer: () -> Unit, onRefresh: () -> Unit, badges: @Composable () -> Unit) {
+private fun DashboardBar(onRefresh: () -> Unit, badges: @Composable () -> Unit) {
     Column(Modifier.background(Tok.Canvas).statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, "Menu", tint = Tok.InkSubtle) }
             Text(
                 "Argus",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(Tok.Sky, Tok.Primary)),
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
             )
             IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, "Refresh", tint = Tok.InkSubtle) }
         }
@@ -475,7 +472,7 @@ private fun LazyGridScope.hints(cfg: Config, now: NowData, onSettings: () -> Uni
             )
         }
     }
-    if (cfg.ssh.isEmpty()) wide { Tip("add SSH terminals in Settings.", onSettings) }
+    if (cfg.ssh.isEmpty()) wide { Tip("add a terminal to a machine in Settings.", onSettings) }
 }
 
 /** Asks once about every network whether keys may travel over it without HTTPS. */
@@ -732,30 +729,27 @@ private fun NowRow(item: NowItem, color: Color, onClick: () -> Unit) {
 internal fun PasswordDialog(t: SshTarget, onDismiss: () -> Unit, onConnect: (String, Boolean) -> Unit) {
     var pw by remember { mutableStateOf(t.password) }
     var save by remember { mutableStateOf(t.savePassword) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    FormDialog(
+        onDismiss = onDismiss,
         title = { Text("Connect to ${t.name}") },
-        text = {
-            Column {
-                Text("${t.username}@${t.name}", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    pw,
-                    { pw = it },
-                    label = { Text(if (t.privateKey.isNotBlank()) "Key passphrase / password" else "Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { save = !save }) {
-                    Checkbox(save, { save = it })
-                    Text("Save password on this phone")
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onConnect(pw, save) }) { Text("Connect") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        confirm = { TextButton(onClick = { onConnect(pw, save) }) { Text("Connect") } },
+        cancel = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        Text("${t.username}@${t.name}", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            pw,
+            { pw = it },
+            label = { Text(if (t.privateKey.isNotBlank()) "Key passphrase / password" else "Password") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { save = !save }) {
+            Checkbox(save, { save = it })
+            Text("Save password on this phone")
+        }
+    }
 }
 
 /** What a service is, the way it answered and what's wrong with it, in one line. */

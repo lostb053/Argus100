@@ -862,7 +862,7 @@ async function pairDialog() {
           el(
             "p",
             { class: "muted" },
-            `In Argus: Settings, Scan agent code. It lets one phone in, once, until ${clock(code.until)}. That phone can read the agent, and start things again where you allow that.`,
+            `In Argus: Settings, Connect an Argus Agent. It lets one phone in, once, until ${clock(code.until)}. That phone can read the agent, and start things again where you allow that.`,
           ),
           el(
             "div",
